@@ -1,0 +1,143 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ExamStatus } from '@prisma/client';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import type { AuthUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { AddExamQuestionDto } from './dto/add-exam-question.dto';
+import { CreateExamDto } from './dto/create-exam.dto';
+import { CreateExamSectionDto } from './dto/create-section.dto';
+import { CreateQuestionGroupDto } from './dto/create-question-group.dto';
+import { UpdateExamDto } from './dto/update-exam.dto';
+import { UpdateExamSectionDto } from './dto/update-section.dto';
+import { ExamsService } from './exams.service';
+
+@ApiTags('exams')
+@Controller('exams')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@ApiBearerAuth()
+export class ExamsController {
+  constructor(private readonly exams: ExamsService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'Danh sách đề (STUDENT chỉ thấy PUBLISHED)' })
+  findAll(@CurrentUser() user: AuthUser, @Query('status') status?: ExamStatus) {
+    return this.exams.findAllForRole(user.role, status);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Chi tiết đề + phần + slot câu' })
+  findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.exams.findOne(id, user.role);
+  }
+
+  @Post()
+  @Roles('ADMIN', 'TEACHER')
+  @ApiOperation({ summary: 'Tạo đề (DRAFT)' })
+  create(@Body() dto: CreateExamDto, @CurrentUser('id') userId: string) {
+    return this.exams.create(dto, userId);
+  }
+
+  @Patch(':id')
+  @Roles('ADMIN', 'TEACHER')
+  @ApiOperation({ summary: 'Cập nhật đề' })
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateExamDto) {
+    return this.exams.update(id, dto);
+  }
+
+  @Delete(':id')
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Xóa đề' })
+  remove(@Param('id', ParseUUIDPipe) id: string) {
+    return this.exams.remove(id);
+  }
+
+  @Post(':id/publish')
+  @Roles('ADMIN', 'TEACHER')
+  @ApiOperation({ summary: 'Xuất bản đề' })
+  publish(@Param('id', ParseUUIDPipe) id: string) {
+    return this.exams.publish(id);
+  }
+
+  @Post(':id/sections')
+  @Roles('ADMIN', 'TEACHER')
+  @ApiOperation({ summary: 'Thêm phần thi' })
+  addSection(@Param('id', ParseUUIDPipe) examId: string, @Body() dto: CreateExamSectionDto) {
+    return this.exams.addSection(examId, dto);
+  }
+
+  @Patch('sections/:sectionId')
+  @Roles('ADMIN', 'TEACHER')
+  @ApiOperation({ summary: 'Sửa phần thi' })
+  updateSection(@Param('sectionId', ParseUUIDPipe) sectionId: string, @Body() dto: UpdateExamSectionDto) {
+    return this.exams.updateSection(sectionId, dto);
+  }
+
+  @Delete('sections/:sectionId')
+  @Roles('ADMIN', 'TEACHER')
+  @ApiOperation({ summary: 'Xóa phần thi' })
+  removeSection(@Param('sectionId', ParseUUIDPipe) sectionId: string) {
+    return this.exams.removeSection(sectionId);
+  }
+
+  @Post('sections/:sectionId/groups')
+  @Roles('ADMIN', 'TEACHER')
+  @ApiOperation({ summary: 'Tạo pool câu trong phần' })
+  addGroup(@Param('sectionId', ParseUUIDPipe) sectionId: string, @Body() dto: CreateQuestionGroupDto) {
+    return this.exams.addQuestionGroup(sectionId, dto);
+  }
+
+  @Post('groups/:groupId/members')
+  @Roles('ADMIN', 'TEACHER')
+  @ApiOperation({ summary: 'Thêm câu vào pool' })
+  addMember(@Param('groupId', ParseUUIDPipe) groupId: string, @Body() body: { questionId: string }) {
+    return this.exams.addGroupMember(groupId, body.questionId);
+  }
+
+  @Delete('groups/:groupId/members/:questionId')
+  @Roles('ADMIN', 'TEACHER')
+  @ApiOperation({ summary: 'Xóa câu khỏi pool' })
+  removeMember(
+    @Param('groupId', ParseUUIDPipe) groupId: string,
+    @Param('questionId', ParseUUIDPipe) questionId: string,
+  ) {
+    return this.exams.removeGroupMember(groupId, questionId);
+  }
+
+  @Post(':id/exam-questions')
+  @Roles('ADMIN', 'TEACHER')
+  @ApiOperation({ summary: 'Thêm slot câu (cố định hoặc pool)' })
+  addExamQuestion(@Param('id', ParseUUIDPipe) examId: string, @Body() dto: AddExamQuestionDto) {
+    return this.exams.addExamQuestion(examId, dto);
+  }
+
+  @Patch('exam-questions/:slotId')
+  @Roles('ADMIN', 'TEACHER')
+  @ApiOperation({ summary: 'Sửa slot câu trong đề' })
+  patchExamQuestion(
+    @Param('slotId', ParseUUIDPipe) slotId: string,
+    @Body() body: { orderIndex?: number; points?: number; snapshot?: unknown },
+  ) {
+    return this.exams.updateExamQuestionSlot(slotId, body);
+  }
+
+  @Delete('exam-questions/:slotId')
+  @Roles('ADMIN', 'TEACHER')
+  @ApiOperation({ summary: 'Xóa slot câu' })
+  deleteExamQuestion(@Param('slotId', ParseUUIDPipe) slotId: string) {
+    return this.exams.removeExamQuestionSlot(slotId);
+  }
+}

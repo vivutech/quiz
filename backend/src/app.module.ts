@@ -1,0 +1,54 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { join } from 'path';
+import { AuthModule } from './auth/auth.module';
+import { CategoriesModule } from './categories/categories.module';
+import { HealthModule } from './health/health.module';
+import { PrismaModule } from './prisma/prisma.module';
+import { QuestionsModule } from './questions/questions.module';
+import { QueueModule } from './queue/queue.module';
+import { RealtimeModule } from './realtime/realtime.module';
+import { RedisModule } from './redis/redis.module';
+import { StorageModule } from './storage/storage.module';
+import { TagsModule } from './tags/tags.module';
+import { TopicsModule } from './topics/topics.module';
+import { ExamsModule } from './exams/exams.module';
+import { ExamAttemptsModule } from './exam-attempts/exam-attempts.module';
+import { FeedbacksModule } from './feedbacks/feedbacks.module';
+import { UsersModule } from './users/users.module';
+import { DepartmentsModule } from './departments/departments.module';
+import { ImportJobsModule } from './import-jobs/import-jobs.module';
+import { SystemLogsModule } from './system-logs/system-logs.module';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      // Không phụ thuộc process.cwd() (tránh load nhầm .env khi chạy từ thư mục khác).
+      // Thứ tự: file sau ghi đè file trước trong merge dotenv của Nest — đặt repo root trước, backend sau.
+      envFilePath: [
+        join(__dirname, '..', '..', '.env'),
+        join(__dirname, '..', '.env'),
+      ],
+    }),
+    PrismaModule,
+    RedisModule,
+    HealthModule,
+    AuthModule,
+    CategoriesModule,
+    TopicsModule,
+    TagsModule,
+    QuestionsModule,
+    ExamsModule,
+    ExamAttemptsModule,
+    FeedbacksModule,
+    UsersModule,
+    DepartmentsModule,
+    ImportJobsModule,
+    SystemLogsModule,
+    StorageModule,
+    RealtimeModule,
+    QueueModule,
+  ],
+})
+export class AppModule {}

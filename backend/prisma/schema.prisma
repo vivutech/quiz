@@ -1,0 +1,408 @@
+// Khớp DB đã tạo bởi docs/migrations/001_init_squiz_sfb_erd.sql
+// Chạy: docker compose up -d postgres → prisma generate + seed
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  TEACHER
+  STUDENT
+
+  @@map("user_role")
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+
+  @@map("user_status")
+}
+
+enum FeedbackStatus {
+  PENDING
+  RESOLVED
+
+  @@map("feedback_status")
+}
+
+enum QuestionType {
+  SINGLE_CHOICE
+  MULTI_CHOICE
+  ESSAY
+  LISTENING_MC
+  READING_MC
+  ERROR_IDENTIFICATION
+  OFFICE_TASK
+
+  @@map("question_type")
+}
+
+enum QuestionDifficulty {
+  EASY
+  MEDIUM
+  HARD
+
+  @@map("question_difficulty")
+}
+
+enum ExamDisplayMode {
+  ONE_BY_ONE
+  ALL_IN_ONE
+
+  @@map("exam_display_mode")
+}
+
+enum ExamStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+
+  @@map("exam_status")
+}
+
+enum ExamAttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  PENDING_GRADING
+  COMPLETED
+  EXPIRED
+
+  @@map("exam_attempt_status")
+}
+
+enum ImportJobStatus {
+  PENDING
+  PROCESSING
+  DONE
+  FAILED
+
+  @@map("import_job_status")
+}
+
+model Department {
+  id    String @id @default(uuid()) @db.Uuid
+  name  String @db.VarChar(255)
+  users User[]
+
+  @@map("departments")
+}
+
+model User {
+  id             String       @id @default(uuid()) @db.Uuid
+  email          String       @unique @db.VarChar(255)
+  passwordHash   String       @map("password_hash") @db.VarChar(255)
+  fullName       String       @map("full_name") @db.VarChar(255)
+  phone          String?      @db.VarChar(50)
+  role           UserRole
+  departmentId   String?      @map("department_id") @db.Uuid
+  status         UserStatus   @default(ACTIVE)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  department     Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  systemLogs     SystemLog[]
+  feedbacks      Feedback[]
+  examsCreated   Exam[]       @relation("ExamCreatedBy")
+  examAttempts   ExamAttempt[]
+  submissionFiles SubmissionFile[]
+  importJobs     ImportJob[]
+
+  @@index([departmentId])
+  @@index([role])
+  @@map("users")
+}
+
+model SystemLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  action    String   @db.VarChar(100)
+  endpoint  String   @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([createdAt])
+  @@map("system_logs")
+}
+
+model Feedback {
+  id         String         @id @default(uuid()) @db.Uuid
+  userId     String         @map("user_id") @db.Uuid
+  content    String
+  status     FeedbackStatus @default(PENDING)
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  resolvedAt DateTime?      @map("resolved_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@map("feedbacks")
+}
+
+model Category {
+  id    String @id @default(uuid()) @db.Uuid
+  name  String @db.VarChar(255)
+  topics Topic[]
+
+  @@map("categories")
+}
+
+model Topic {
+  id         String   @id @default(uuid()) @db.Uuid
+  categoryId String   @map("category_id") @db.Uuid
+  name       String   @db.VarChar(255)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  questions  Question[]
+
+  @@index([categoryId])
+  @@map("topics")
+}
+
+model Tag {
+  id           String         @id @default(uuid()) @db.Uuid
+  name         String         @unique @db.VarChar(100)
+  questionTags QuestionTag[]
+
+  @@map("tags")
+}
+
+model Question {
+  id             String              @id @default(uuid()) @db.Uuid
+  type           QuestionType
+  topicId        String              @map("topic_id") @db.Uuid
+  content        String
+  mediaUrls      Json                @default("[]") @map("media_urls") @db.JsonB
+  difficulty     QuestionDifficulty
+  options        Json?               @db.JsonB
+  correctAnswer  Json?               @map("correct_answer") @db.JsonB
+  sampleAnswer   String?             @map("sample_answer")
+  explanation    String?
+  usageCount     Int                 @default(0) @map("usage_count")
+  correctRate    Decimal?            @map("correct_rate") @db.Decimal(5, 4)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  topic                    Topic                       @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  questionTags             QuestionTag[]
+  examQuestions            ExamQuestion[]
+  examQuestionGroupMembers ExamQuestionGroupMember[]
+  examAttemptQuestions     ExamAttemptQuestion[]
+  attemptDetails           AttemptDetail[]
+  submissionFiles          SubmissionFile[]
+
+  @@index([topicId])
+  @@index([type])
+  @@map("questions")
+}
+
+model QuestionTag {
+  questionId String @map("question_id") @db.Uuid
+  tagId      String @map("tag_id") @db.Uuid
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  tag      Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([questionId, tagId])
+  @@index([tagId])
+  @@map("question_tags")
+}
+
+model Exam {
+  id              String            @id @default(uuid()) @db.Uuid
+  title           String            @db.VarChar(500)
+  instruction     String?
+  timeLimitMins   Int?              @map("time_limit_mins")
+  isDynamic       Boolean           @default(false) @map("is_dynamic")
+  matrixConfig    Json?             @map("matrix_config") @db.JsonB
+  displayMode     ExamDisplayMode   @default(ONE_BY_ONE) @map("display_mode")
+  status          ExamStatus        @default(DRAFT)
+  createdById     String            @map("created_by") @db.Uuid
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  createdBy    User           @relation("ExamCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  sections     ExamSection[]
+  examQuestions ExamQuestion[]
+  attempts     ExamAttempt[]
+
+  @@index([createdById])
+  @@index([status])
+  @@map("exams")
+}
+
+model ExamSection {
+  id             String    @id @default(uuid()) @db.Uuid
+  examId         String    @map("exam_id") @db.Uuid
+  orderIndex     Int       @map("order_index")
+  code           String    @db.VarChar(50)
+  title          String    @db.VarChar(500)
+  instruction    String?
+  timeLimitMins  Int?      @map("time_limit_mins")
+  maxScore       Decimal?  @map("max_score") @db.Decimal(10, 2)
+
+  exam                Exam                 @relation(fields: [examId], references: [id], onDelete: Cascade)
+  examQuestions       ExamQuestion[]
+  examQuestionGroups  ExamQuestionGroup[]
+
+  @@unique([examId, orderIndex])
+  @@index([examId])
+  @@map("exam_sections")
+}
+
+model ExamQuestionGroup {
+  id         String @id @default(uuid()) @db.Uuid
+  sectionId  String @map("section_id") @db.Uuid
+  code       String @db.VarChar(50)
+  pickCount  Int    @default(1) @map("pick_count")
+
+  section   ExamSection                 @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  members   ExamQuestionGroupMember[]
+  examSlots ExamQuestion[]
+
+  @@index([sectionId])
+  @@map("exam_question_groups")
+}
+
+model ExamQuestionGroupMember {
+  groupId    String @map("group_id") @db.Uuid
+  questionId String @map("question_id") @db.Uuid
+
+  group    ExamQuestionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  question Question          @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, questionId])
+  @@index([questionId])
+  @@map("exam_question_group_members")
+}
+
+model ExamQuestion {
+  id          String   @id @default(uuid()) @db.Uuid
+  examId      String   @map("exam_id") @db.Uuid
+  sectionId   String   @map("section_id") @db.Uuid
+  questionId  String?  @map("question_id") @db.Uuid
+  orderIndex  Int      @map("order_index")
+  points      Decimal  @db.Decimal(10, 4)
+  snapshot    Json?    @db.JsonB
+  groupId     String?  @map("group_id") @db.Uuid
+
+  exam     Exam               @relation(fields: [examId], references: [id], onDelete: Cascade)
+  section  ExamSection        @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  question Question?          @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  group    ExamQuestionGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+
+  examAttemptQuestions ExamAttemptQuestion[]
+
+  @@index([examId])
+  @@index([sectionId])
+  @@index([questionId])
+  @@index([groupId])
+  @@map("exam_questions")
+}
+
+model ExamAttempt {
+  id            String             @id @default(uuid()) @db.Uuid
+  userId        String             @map("user_id") @db.Uuid
+  examId        String             @map("exam_id") @db.Uuid
+  status        ExamAttemptStatus  @default(IN_PROGRESS)
+  answersState  Json               @default("{}") @map("answers_state") @db.JsonB
+  totalScore    Decimal?           @map("total_score") @db.Decimal(10, 4)
+  startTime     DateTime           @default(now()) @map("start_time") @db.Timestamptz(6)
+  endTime       DateTime?          @map("end_time") @db.Timestamptz(6)
+
+  user                 User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exam                 Exam                   @relation(fields: [examId], references: [id], onDelete: Restrict)
+  examAttemptQuestions ExamAttemptQuestion[]
+  attemptDetails       AttemptDetail[]
+  submissionFiles      SubmissionFile[]
+
+  @@index([userId])
+  @@index([examId])
+  @@index([status])
+  @@map("exam_attempts")
+}
+
+model ExamAttemptQuestion {
+  id               String   @id @default(uuid()) @db.Uuid
+  attemptId        String   @map("attempt_id") @db.Uuid
+  examQuestionId   String?  @map("exam_question_id") @db.Uuid
+  questionId       String   @map("question_id") @db.Uuid
+  orderIndex       Int      @map("order_index")
+  snapshot         Json?    @db.JsonB
+  points           Decimal  @db.Decimal(10, 4)
+
+  attempt        ExamAttempt   @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  examQuestion   ExamQuestion? @relation(fields: [examQuestionId], references: [id], onDelete: SetNull)
+  question       Question      @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  attemptDetails AttemptDetail[]
+
+  @@index([attemptId])
+  @@index([questionId])
+  @@index([examQuestionId])
+  @@map("exam_attempt_questions")
+}
+
+model AttemptDetail {
+  id                     String   @id @default(uuid()) @db.Uuid
+  attemptId              String   @map("attempt_id") @db.Uuid
+  questionId             String   @map("question_id") @db.Uuid
+  examAttemptQuestionId  String?  @map("exam_attempt_question_id") @db.Uuid
+  studentAnswer          Json?    @map("student_answer") @db.JsonB
+  isCorrect              Boolean? @map("is_correct")
+  scoreEarned            Decimal? @map("score_earned") @db.Decimal(10, 4)
+  teacherComment         String?  @map("teacher_comment")
+
+  attempt             ExamAttempt            @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question            Question               @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  examAttemptQuestion ExamAttemptQuestion?   @relation(fields: [examAttemptQuestionId], references: [id], onDelete: SetNull)
+
+  @@index([attemptId])
+  @@index([questionId])
+  @@index([examAttemptQuestionId])
+  @@map("attempt_details")
+}
+
+model SubmissionFile {
+  id          String   @id @default(uuid()) @db.Uuid
+  attemptId   String   @map("attempt_id") @db.Uuid
+  questionId  String   @map("question_id") @db.Uuid
+  storageUrl  String   @map("storage_url")
+  fileName    String   @map("file_name") @db.VarChar(500)
+  mimeType    String?  @map("mime_type") @db.VarChar(255)
+  sizeBytes   BigInt?  @map("size_bytes")
+  uploadedById String  @map("uploaded_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  attempt    ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question   Question    @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  uploadedBy User        @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([attemptId])
+  @@index([questionId])
+  @@map("submission_files")
+}
+
+model ImportJob {
+  id             String           @id @default(uuid()) @db.Uuid
+  createdById    String           @map("created_by") @db.Uuid
+  status         ImportJobStatus  @default(PENDING)
+  sourceFileUrl  String           @map("source_file_url")
+  resultSummary  Json?            @map("result_summary") @db.JsonB
+  errorReport    Json?            @map("error_report") @db.JsonB
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([createdById])
+  @@index([status])
+  @@map("import_jobs")
+}

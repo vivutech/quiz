@@ -1,0 +1,458 @@
+import { ForbiddenException, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  ExamAttemptStatus,
+  ExamStatus,
+  Prisma,
+  Question,
+  QuestionType,
+} from '@prisma/client';
+import { parseMatrixRows } from '../common/utils/matrix-config.util';
+import { PrismaService } from '../prisma/prisma.service';
+import type { GradeDetailItemDto } from './dto/grade-attempt.dto';
+
+const AUTO_TYPES: QuestionType[] = [
+  'SINGLE_CHOICE',
+  'MULTI_CHOICE',
+  'LISTENING_MC',
+  'READING_MC',
+  'ERROR_IDENTIFICATION',
+  'OFFICE_TASK',
+];
+
+function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function pickRandom<T>(arr: T[], n: number): T[] {
+  if (n <= 0) return [];
+  const s = shuffle(arr);
+  return s.slice(0, Math.min(n, s.length));
+}
+
+function buildSnapshot(q: Question): Prisma.InputJsonValue {
+  return {
+    type: q.type,
+    content: q.content,
+    mediaUrls: q.mediaUrls,
+    options: q.options,
+    correctAnswer: q.correctAnswer,
+  } as unknown as Prisma.InputJsonValue;
+}
+
+function stripSnapshotForStudent(snap: unknown): unknown {
+  if (!snap || typeof snap !== 'object') return snap;
+  const o = { ...(snap as Record<string, unknown>) };
+  delete o.correctAnswer;
+  return o;
+}
+
+function jsonEqual(a: unknown, b: unknown): boolean {
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
+
+function answerMatches(student: unknown, correct: unknown, qType?: QuestionType): boolean {
+  if (qType === 'MULTI_CHOICE' && Array.isArray(correct)) {
+    const s = Array.isArray(student) ? student : [];
+    const a = [...s].map(String).sort();
+    const b = [...correct].map(String).sort();
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+  return jsonEqual(student, correct);
+}
+
+@Injectable()
+export class ExamAttemptsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async listMine(userId: string) {
+    return this.prisma.examAttempt.findMany({
+      where: { userId },
+      orderBy: { startTime: 'desc' },
+      include: {
+        exam: { select: { id: true, title: true, status: true, timeLimitMins: true } },
+      },
+    });
+  }
+
+  /** Giáo viên / admin: lượt thi theo đề */
+  async listByExam(examId: string) {
+    return this.prisma.examAttempt.findMany({
+      where: { examId },
+      orderBy: { startTime: 'desc' },
+      include: {
+        user: { select: { id: true, email: true, fullName: true, role: true } },
+      },
+    });
+  }
+
+  /** Lượt chờ chấm tay (tự luận / office task, …) */
+  async listPendingGrading() {
+    return this.prisma.examAttempt.findMany({
+      where: { status: ExamAttemptStatus.PENDING_GRADING },
+      orderBy: { endTime: 'desc' },
+      include: {
+        exam: { select: { id: true, title: true } },
+        user: { select: { id: true, email: true, fullName: true } },
+      },
+    });
+  }
+
+  async gradeAttempt(attemptId: string, details: GradeDetailItemDto[], _graderId: string) {
+    const att = await this.prisma.examAttempt.findUnique({
+      where: { id: attemptId },
+      include: { attemptDetails: true },
+    });
+    if (!att) throw new NotFoundException('Không tìm thấy lượt thi');
+    if (att.status !== ExamAttemptStatus.PENDING_GRADING) {
+      throw new BadRequestException('Chỉ chấm khi trạng thái PENDING_GRADING');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const d of details) {
+        const row = att.attemptDetails.find((x) => x.id === d.id);
+        if (!row) {
+          throw new BadRequestException(`Chi tiết ${d.id} không thuộc lượt này`);
+        }
+        await tx.attemptDetail.update({
+          where: { id: d.id },
+          data: {
+            scoreEarned: new Prisma.Decimal(d.scoreEarned),
+            teacherComment: d.teacherComment ?? null,
+          },
+        });
+      }
+      const all = await tx.attemptDetail.findMany({ where: { attemptId } });
+      let total = new Prisma.Decimal(0);
+      for (const row of all) {
+        if (row.scoreEarned != null) {
+          total = total.add(row.scoreEarned);
+        }
+      }
+      await tx.examAttempt.update({
+        where: { id: attemptId },
+        data: {
+          status: ExamAttemptStatus.COMPLETED,
+          totalScore: total,
+        },
+      });
+    });
+
+    return this.findOne(attemptId, _graderId, 'TEACHER');
+  }
+
+  /** Hết giờ làm bài (theo time_limit_mins của đề) → EXPIRED */
+  private async applyAttemptExpiryIfOverdue(attemptId: string): Promise<void> {
+    const row = await this.prisma.examAttempt.findUnique({
+      where: { id: attemptId },
+      select: { id: true, status: true, startTime: true, examId: true },
+    });
+    if (!row || row.status !== ExamAttemptStatus.IN_PROGRESS) return;
+    const exam = await this.prisma.exam.findUnique({
+      where: { id: row.examId },
+      select: { timeLimitMins: true },
+    });
+    const limit = exam?.timeLimitMins;
+    if (limit == null || limit <= 0) return;
+    const deadline = new Date(row.startTime.getTime() + limit * 60_000);
+    if (new Date() <= deadline) return;
+    await this.prisma.examAttempt.update({
+      where: { id: attemptId },
+      data: { status: ExamAttemptStatus.EXPIRED, endTime: deadline },
+    });
+  }
+
+  async registerSubmissionFile(
+    attemptId: string,
+    userId: string,
+    dto: {
+      questionId: string;
+      storageUrl: string;
+      fileName: string;
+      mimeType?: string;
+      sizeBytes?: string;
+    },
+  ) {
+    await this.applyAttemptExpiryIfOverdue(attemptId);
+    const att = await this.prisma.examAttempt.findUnique({
+      where: { id: attemptId },
+      include: {
+        examAttemptQuestions: { select: { questionId: true } },
+      },
+    });
+    if (!att) throw new NotFoundException('Không tìm thấy lượt thi');
+    if (att.userId !== userId) throw new ForbiddenException();
+    if (att.status !== ExamAttemptStatus.IN_PROGRESS) {
+      throw new BadRequestException('Chỉ đính kèm file khi lượt thi đang mở (IN_PROGRESS)');
+    }
+    const ok = att.examAttemptQuestions.some((q) => q.questionId === dto.questionId);
+    if (!ok) throw new BadRequestException('Câu hỏi không thuộc lượt thi này');
+    let sizeBig: bigint | null = null;
+    if (dto.sizeBytes != null && dto.sizeBytes.trim() !== '') {
+      try {
+        sizeBig = BigInt(dto.sizeBytes.trim());
+      } catch {
+        throw new BadRequestException('sizeBytes không hợp lệ');
+      }
+    }
+    return this.prisma.submissionFile.create({
+      data: {
+        attemptId,
+        questionId: dto.questionId,
+        storageUrl: dto.storageUrl,
+        fileName: dto.fileName,
+        mimeType: dto.mimeType ?? null,
+        sizeBytes: sizeBig,
+        uploadedById: userId,
+      },
+    });
+  }
+
+  async findOne(attemptId: string, userId: string, role: string) {
+    await this.applyAttemptExpiryIfOverdue(attemptId);
+    const att = await this.prisma.examAttempt.findUnique({
+      where: { id: attemptId },
+      include: {
+        exam: { select: { id: true, title: true, status: true, displayMode: true, timeLimitMins: true } },
+        user: { select: { id: true, email: true, fullName: true, role: true } },
+        examAttemptQuestions: {
+          orderBy: { orderIndex: 'asc' },
+          include: {
+            question: { select: { id: true, type: true, topicId: true } },
+          },
+        },
+        attemptDetails: true,
+        submissionFiles: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+    if (!att) throw new NotFoundException('Không tìm thấy lượt thi');
+    if (role === 'STUDENT' && att.userId !== userId) {
+      throw new ForbiddenException();
+    }
+    const presented = this.presentAttempt(att, role === 'STUDENT');
+    return {
+      ...presented,
+      startTime: att.startTime.toISOString(),
+    };
+  }
+
+  async start(examId: string, userId: string) {
+    const exam = await this.prisma.exam.findUnique({
+      where: { id: examId },
+      include: {
+        sections: { orderBy: { orderIndex: 'asc' } },
+        examQuestions: {
+          orderBy: [{ section: { orderIndex: 'asc' } }, { orderIndex: 'asc' }],
+          include: {
+            question: true,
+            group: { include: { members: { include: { question: true } } } },
+            section: true,
+          },
+        },
+      },
+    });
+    if (!exam) throw new NotFoundException('Không tìm thấy đề');
+    if (exam.status !== ExamStatus.PUBLISHED) {
+      throw new BadRequestException('Đề chưa được xuất bản');
+    }
+
+    const existing = await this.prisma.examAttempt.findFirst({
+      where: { userId, examId, status: ExamAttemptStatus.IN_PROGRESS },
+    });
+    if (existing) {
+      return this.findOne(existing.id, userId, 'STUDENT');
+    }
+
+    const useMatrix = exam.isDynamic && exam.examQuestions.length === 0;
+    const matrixRows = parseMatrixRows(exam.matrixConfig);
+
+    const attempt = await this.prisma.$transaction(async (tx) => {
+      const a = await tx.examAttempt.create({
+        data: { userId, examId, status: ExamAttemptStatus.IN_PROGRESS },
+      });
+
+      let orderIndex = 0;
+
+      if (useMatrix) {
+        if (!matrixRows.length) {
+          throw new BadRequestException('Đề động cần matrix_config.rows (topicId, count, points)');
+        }
+        const section = exam.sections[0];
+        if (!section) {
+          throw new BadRequestException('Đề động cần ít nhất một phần thi (exam_sections)');
+        }
+        for (const row of matrixRows) {
+          const pool = await tx.question.findMany({ where: { topicId: row.topicId } });
+          const picks = pickRandom(pool, row.count);
+          if (picks.length < row.count) {
+            throw new BadRequestException(
+              `Không đủ câu trong topic ${row.topicId} (cần ${row.count}, có ${picks.length})`,
+            );
+          }
+          for (const q of picks) {
+            const snap = buildSnapshot(q);
+            await tx.examAttemptQuestion.create({
+              data: {
+                attemptId: a.id,
+                examQuestionId: null,
+                questionId: q.id,
+                orderIndex: orderIndex++,
+                snapshot: snap,
+                points: new Prisma.Decimal(row.points),
+              },
+            });
+          }
+        }
+      } else {
+        for (const slot of exam.examQuestions) {
+          if (slot.questionId && slot.question) {
+            const snap = buildSnapshot(slot.question);
+            await tx.examAttemptQuestion.create({
+              data: {
+                attemptId: a.id,
+                examQuestionId: slot.id,
+                questionId: slot.questionId,
+                orderIndex: orderIndex++,
+                snapshot: snap,
+                points: slot.points,
+              },
+            });
+            continue;
+          }
+          if (slot.groupId && slot.group) {
+            const members = slot.group.members.map((m) => m.question);
+            const picks = pickRandom(members, slot.group.pickCount);
+            if (picks.length < slot.group.pickCount) {
+              throw new BadRequestException(
+                `Pool ${slot.group.code}: không đủ câu trong ngân hàng (cần ${slot.group.pickCount})`,
+              );
+            }
+            for (const q of picks) {
+              const snap = buildSnapshot(q);
+              await tx.examAttemptQuestion.create({
+                data: {
+                  attemptId: a.id,
+                  examQuestionId: slot.id,
+                  questionId: q.id,
+                  orderIndex: orderIndex++,
+                  snapshot: snap,
+                  points: slot.points,
+                },
+              });
+            }
+          }
+        }
+      }
+
+      if (orderIndex === 0) {
+        throw new BadRequestException('Không tạo được câu nào — kiểm tra slot đề hoặc matrix_config');
+      }
+
+      return a;
+    });
+
+    return this.findOne(attempt.id, userId, 'STUDENT');
+  }
+
+  async saveAnswers(attemptId: string, userId: string, answersState: Record<string, unknown>) {
+    await this.applyAttemptExpiryIfOverdue(attemptId);
+    const att = await this.prisma.examAttempt.findUnique({ where: { id: attemptId } });
+    if (!att) throw new NotFoundException();
+    if (att.userId !== userId) throw new ForbiddenException();
+    if (att.status === ExamAttemptStatus.EXPIRED) {
+      throw new BadRequestException('Lượt thi đã hết giờ');
+    }
+    if (att.status !== ExamAttemptStatus.IN_PROGRESS) {
+      throw new BadRequestException('Lượt thi không còn mở để lưu');
+    }
+    const prev = (att.answersState as Record<string, unknown>) || {};
+    const merged = { ...prev, ...answersState };
+    return this.prisma.examAttempt.update({
+      where: { id: attemptId },
+      data: { answersState: merged as Prisma.InputJsonValue },
+    });
+  }
+
+  async submit(attemptId: string, userId: string) {
+    const att = await this.prisma.examAttempt.findUnique({
+      where: { id: attemptId },
+      include: {
+        examAttemptQuestions: { orderBy: { orderIndex: 'asc' } },
+      },
+    });
+    if (!att) throw new NotFoundException();
+    if (att.userId !== userId) throw new ForbiddenException();
+    if (att.status !== ExamAttemptStatus.IN_PROGRESS) {
+      throw new BadRequestException('Đã nộp bài hoặc đã kết thúc');
+    }
+
+    const state = (att.answersState as Record<string, unknown>) || {};
+    let needsManual = false;
+    let total = new Prisma.Decimal(0);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.attemptDetail.deleteMany({ where: { attemptId } });
+
+      for (const eaq of att.examAttemptQuestions) {
+        const snap = eaq.snapshot as { type?: QuestionType; correctAnswer?: unknown } | null;
+        const qType = snap?.type;
+        const studentAns = state[eaq.id];
+        let isCorrect: boolean | null = null;
+        let scoreEarned = new Prisma.Decimal(0);
+
+        if (qType && AUTO_TYPES.includes(qType)) {
+          const ok = answerMatches(studentAns, snap?.correctAnswer, qType);
+          isCorrect = ok;
+          scoreEarned = ok ? eaq.points : new Prisma.Decimal(0);
+          total = total.add(scoreEarned);
+        } else {
+          needsManual = true;
+          isCorrect = null;
+          scoreEarned = new Prisma.Decimal(0);
+        }
+
+        await tx.attemptDetail.create({
+          data: {
+            attemptId,
+            questionId: eaq.questionId,
+            examAttemptQuestionId: eaq.id,
+            studentAnswer: studentAns === undefined ? Prisma.JsonNull : (studentAns as Prisma.InputJsonValue),
+            isCorrect,
+            scoreEarned,
+          },
+        });
+      }
+
+      const end = new Date();
+      /** Khớp docs: nộp bài gắn end_time; trạng thái cuối COMPLETED (chấm tự động) hoặc PENDING_GRADING. */
+      const nextStatus = needsManual ? ExamAttemptStatus.PENDING_GRADING : ExamAttemptStatus.COMPLETED;
+
+      await tx.examAttempt.update({
+        where: { id: attemptId },
+        data: {
+          endTime: end,
+          status: nextStatus,
+          totalScore: needsManual ? null : total,
+        },
+      });
+    });
+
+    return this.findOne(attemptId, userId, 'STUDENT');
+  }
+
+  private presentAttempt(att: any, strip: boolean) {
+    const eaq = (att.examAttemptQuestions || []).map((row: any) => ({
+      ...row,
+      snapshot: strip ? stripSnapshotForStudent(row.snapshot) : row.snapshot,
+    }));
+    return { ...att, examAttemptQuestions: eaq };
+  }
+}

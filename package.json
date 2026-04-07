@@ -1,0 +1,23 @@
+{
+  "name": "squiz-sfb",
+  "version": "0.1.0",
+  "private": true,
+  "description": "sQUIZ SFB — backend + CMS + website",
+  "scripts": {
+    "predev": "node scripts/ensure-env.cjs",
+    "presetup": "node scripts/ensure-env.cjs",
+    "dev": "node scripts/dev.cjs",
+    "setup": "env-cmd -f .env -- npm run prisma:setup --prefix backend",
+    "install:all": "npm install && npm install --prefix backend && npm install --prefix frontend/cms && npm install --prefix frontend/website",
+    "docker:stack": "docker compose up -d",
+    "docker:up": "docker compose up -d --build",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f api cms website",
+    "docker:seed": "docker compose up -d postgres && docker compose run --rm seed"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "dotenv": "^16.4.7",
+    "env-cmd": "^10.1.0"
+  }
+}
