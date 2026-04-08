@@ -65,6 +65,20 @@ type ExamDetail = {
 
 type QOpt = { id: string; content: string; type: string };
 
+const EXAM_STATUS_LABELS: Record<string, string> = {
+  DRAFT: 'Nháp',
+  PUBLISHED: 'Đã xuất bản',
+  ARCHIVED: 'Lưu trữ',
+};
+
+const ATTEMPT_STATUS_LABELS: Record<string, string> = {
+  IN_PROGRESS: 'Đang làm',
+  SUBMITTED: 'Đã nộp',
+  PENDING_GRADING: 'Chờ chấm',
+  COMPLETED: 'Hoàn thành',
+  EXPIRED: 'Hết giờ',
+};
+
 export default function ExamDetailPage() {
   const params = useParams();
   const id = params.id as string;
@@ -251,7 +265,9 @@ export default function ExamDetailPage() {
         </Button>
         {exam && (
           <>
-            <Tag color={exam.status === 'PUBLISHED' ? 'green' : 'default'}>{exam.status}</Tag>
+            <Tag color={exam.status === 'PUBLISHED' ? 'green' : exam.status === 'DRAFT' ? 'default' : 'orange'}>
+              {EXAM_STATUS_LABELS[exam.status] ?? exam.status}
+            </Tag>
             <Typography.Title level={4} style={{ margin: 0 }}>
               {exam.title}
             </Typography.Title>
@@ -425,7 +441,11 @@ export default function ExamDetailPage() {
           pagination={{ pageSize: 8 }}
           columns={[
             { title: 'Học viên', dataIndex: ['user', 'fullName'] },
-            { title: 'Trạng thái', dataIndex: 'status' },
+            {
+              title: 'Trạng thái',
+              dataIndex: 'status',
+              render: (s: string) => <Tag>{ATTEMPT_STATUS_LABELS[s] ?? s}</Tag>,
+            },
             { title: 'Bắt đầu', dataIndex: 'startTime' },
           ]}
         />

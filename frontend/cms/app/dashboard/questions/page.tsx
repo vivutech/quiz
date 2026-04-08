@@ -28,6 +28,22 @@ type QuestionRow = {
   questionTags?: { tag: TagRow }[];
 };
 
+const QUESTION_TYPE_LABELS: Record<(typeof QUESTION_TYPES)[number], string> = {
+  SINGLE_CHOICE: 'Trắc nghiệm 1 đáp án',
+  MULTI_CHOICE: 'Trắc nghiệm nhiều đáp án',
+  ESSAY: 'Tự luận',
+  LISTENING_MC: 'Nghe - trắc nghiệm',
+  READING_MC: 'Đọc - trắc nghiệm',
+  ERROR_IDENTIFICATION: 'Tìm lỗi',
+  OFFICE_TASK: 'Bài tập Office',
+};
+
+const DIFFICULTY_LABELS: Record<(typeof DIFFICULTIES)[number], string> = {
+  EASY: 'Dễ',
+  MEDIUM: 'Trung bình',
+  HARD: 'Khó',
+};
+
 function safeJsonStringify(v: unknown) {
   try {
     return JSON.stringify(v, null, 2);
@@ -199,13 +215,16 @@ export default function QuestionsPage() {
             dataIndex: 'type',
             key: 'type',
             width: 140,
-            render: (t) => <Tag>{t}</Tag>,
+            render: (t: string) => (
+              <Tag>{(QUESTION_TYPE_LABELS as Record<string, string>)[t] ?? t}</Tag>
+            ),
           },
           {
             title: 'Độ khó',
             dataIndex: 'difficulty',
             key: 'difficulty',
             width: 100,
+            render: (d: string) => (DIFFICULTY_LABELS as Record<string, string>)[d] ?? d,
           },
           {
             title: 'Chủ đề',
@@ -250,10 +269,20 @@ export default function QuestionsPage() {
             />
           </Form.Item>
           <Form.Item name="type" label="Loại câu" rules={[{ required: true }]}>
-            <Select options={QUESTION_TYPES.map((x) => ({ value: x, label: x }))} />
+            <Select
+              options={QUESTION_TYPES.map((x) => ({
+                value: x,
+                label: QUESTION_TYPE_LABELS[x] ?? x,
+              }))}
+            />
           </Form.Item>
           <Form.Item name="difficulty" label="Độ khó" rules={[{ required: true }]}>
-            <Select options={DIFFICULTIES.map((x) => ({ value: x, label: x }))} />
+            <Select
+              options={DIFFICULTIES.map((x) => ({
+                value: x,
+                label: DIFFICULTY_LABELS[x] ?? x,
+              }))}
+            />
           </Form.Item>
           <Form.Item name="content" label="Nội dung" rules={[{ required: true }]}>
             <Input.TextArea rows={4} />

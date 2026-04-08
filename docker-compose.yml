@@ -154,12 +154,16 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000/api}
+        API_INTERNAL_BASE: http://api:3000
+        NEXT_PUBLIC_SOCKET_ORIGIN: ${NEXT_PUBLIC_SOCKET_ORIGIN:-http://localhost:${PORT:-3000}}
     container_name: squiz-cms
     ports:
       - "${CMS_PORT:-3001}:3000"
     environment:
       PORT: "3000"
       HOSTNAME: "0.0.0.0"
+      API_INTERNAL_BASE: http://api:3000
+      NEXT_PUBLIC_SOCKET_ORIGIN: ${NEXT_PUBLIC_SOCKET_ORIGIN:-http://localhost:${PORT:-3000}}
     depends_on:
       api:
         condition: service_healthy
@@ -171,6 +175,7 @@ services:
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000/api}
         API_INTERNAL_BASE: http://api:3000
+        NEXT_PUBLIC_SOCKET_ORIGIN: ${NEXT_PUBLIC_SOCKET_ORIGIN:-http://localhost:${PORT:-3000}}
     container_name: squiz-website
     ports:
       - "${WEBSITE_PORT:-3002}:3000"
@@ -178,6 +183,7 @@ services:
       PORT: "3000"
       HOSTNAME: "0.0.0.0"
       API_INTERNAL_BASE: http://api:3000
+      NEXT_PUBLIC_SOCKET_ORIGIN: ${NEXT_PUBLIC_SOCKET_ORIGIN:-http://localhost:${PORT:-3000}}
     depends_on:
       api:
         condition: service_healthy

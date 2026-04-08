@@ -237,6 +237,18 @@ async function main() {
       tagNames: ['reading', 'vocab'],
     },
     {
+      key: 'LIST1',
+      topicId: topicVocab.id,
+      type: QuestionType.LISTENING_MC,
+      content: `${SEED_TAG}LIST1 (Nghe) Bạn nghe từ "apple". Nghĩa đúng là gì?`,
+      difficulty: QuestionDifficulty.EASY,
+      // Demo: chưa gắn mediaUrls trong seed (có thể bổ sung file audio qua MinIO sau).
+      options: ['quả táo', 'quả cam', 'quả chuối', 'quả nho'],
+      correctAnswer: 'A',
+      explanation: 'apple = quả táo.',
+      tagNames: ['vocab', 'demo'],
+    },
+    {
       key: 'LEGACY1',
       topicId: topicGeneral.id,
       type: QuestionType.SINGLE_CHOICE,
@@ -319,6 +331,7 @@ async function main() {
     const qOrder: { key: string; points: string }[] = [
       { key: 'SC1', points: '1' },
       { key: 'SC2', points: '1' },
+      { key: 'LIST1', points: '1' },
       { key: 'MC1', points: '2' },
       { key: 'OFF1', points: '1' },
       { key: 'ERR1', points: '1' },
@@ -452,6 +465,129 @@ async function main() {
     });
   }
 
+  /**
+   * Đề tổng hợp "full nghiệp vụ" để test 1 vòng end-to-end:
+   * - Có slot cố định + slot pool (random) + tự luận (chờ chấm)
+   * - Có status PUBLISHED để học viên Start được
+   * Ghi chú: "Đề động / matrix" vẫn là đề riêng (dynTitle) vì logic Start coi matrix khi isDynamic && examQuestions.length === 0.
+   */
+  const fullTitle = `${SEED_TAG} Đề tổng hợp — full nghiệp vụ`;
+  let fullExam = await prisma.exam.findFirst({ where: { title: fullTitle } });
+  if (!fullExam) {
+    fullExam = await prisma.exam.create({
+      data: {
+        title: fullTitle,
+        instruction:
+          'Đề tổng hợp để test: câu cố định + pool random + tự luận. Làm xong nộp để xem chấm tự động & chấm tay.',
+        timeLimitMins: 18,
+        isDynamic: false,
+        displayMode: ExamDisplayMode.ONE_BY_ONE,
+        status: ExamStatus.PUBLISHED,
+        createdById: teacher.id,
+      },
+    });
+
+    const s1 = await prisma.examSection.create({
+      data: {
+        examId: fullExam.id,
+        orderIndex: 0,
+        code: 'MIX',
+        title: 'Phần I — Trắc nghiệm + pool',
+        instruction: 'Có cả câu cố định và slot pool (random).',
+        timeLimitMins: 12,
+        maxScore: d(8),
+      },
+    });
+
+    // Slot cố định: trộn vài dạng auto-grade
+    const fixedKeys1: { key: string; points: string }[] = [
+      { key: 'SC1', points: '1' },
+      { key: 'MC1', points: '2' },
+      { key: 'LIST1', points: '1' },
+      { key: 'ERR1', points: '1' },
+    ];
+    let oi = 0;
+    for (const row of fixedKeys1) {
+      const qid = pickQ(row.key);
+      if (!qid) continue;
+      await prisma.examQuestion.create({
+        data: {
+          examId: fullExam.id,
+          sectionId: s1.id,
+          questionId: qid,
+          orderIndex: oi++,
+          points: d(row.points),
+        },
+      });
+    }
+
+    // Pool group trong cùng section
+    const grp = await prisma.examQuestionGroup.create({
+      data: {
+        sectionId: s1.id,
+        code: 'POOL_MIX',
+        pickCount: 2,
+      },
+    });
+    for (const key of ['SC2', 'READ1', 'OFF1', 'LEGACY1'] as const) {
+      const qid = pickQ(key);
+      if (qid) {
+        await prisma.examQuestionGroupMember.create({
+          data: { groupId: grp.id, questionId: qid },
+        });
+      }
+    }
+    // Slot pool: mỗi lượt chọn 2 câu từ POOL_MIX
+    await prisma.examQuestion.create({
+      data: {
+        examId: fullExam.id,
+        sectionId: s1.id,
+        questionId: null,
+        groupId: grp.id,
+        orderIndex: oi++,
+        points: d(1),
+      },
+    });
+
+    // Thêm 1 câu cố định sau pool để test orderIndex + render
+    const off1 = pickQ('OFF1');
+    if (off1) {
+      await prisma.examQuestion.create({
+        data: {
+          examId: fullExam.id,
+          sectionId: s1.id,
+          questionId: off1,
+          orderIndex: oi++,
+          points: d(1),
+        },
+      });
+    }
+
+    const s2 = await prisma.examSection.create({
+      data: {
+        examId: fullExam.id,
+        orderIndex: 1,
+        code: 'ESS',
+        title: 'Phần II — Tự luận (chờ chấm)',
+        instruction: 'Viết ngắn 40–80 từ.',
+        timeLimitMins: null,
+        maxScore: d(5),
+      },
+    });
+    const ess = pickQ('ESS1');
+    if (ess) {
+      await prisma.examQuestion.create({
+        data: {
+          examId: fullExam.id,
+          sectionId: s2.id,
+          questionId: ess,
+          orderIndex: 0,
+          points: d(5),
+        },
+      });
+    }
+  }
+
   const draftTitle = `${SEED_TAG} [DRAFT] Đề nháp — chỉnh sửa trước khi publish`;
   let draftExam = await prisma.exam.findFirst({ where: { title: draftTitle } });
   if (!draftExam) {
@@ -501,6 +637,102 @@ async function main() {
     });
   }
 
+  /**
+   * Case lỗi: pool không đủ câu (pickCount > số members)
+   * Dùng để test thông báo lỗi khi Start attempt materialize pool.
+   */
+  const poolErrTitle = `${SEED_TAG} [ERROR] Pool thiếu câu (pickCount > members)`;
+  let poolErrExam = await prisma.exam.findFirst({ where: { title: poolErrTitle } });
+  if (!poolErrExam) {
+    poolErrExam = await prisma.exam.create({
+      data: {
+        title: poolErrTitle,
+        instruction:
+          'Đề cố tình cấu hình sai: pool chỉ có 1 câu nhưng pickCount = 3. Khi Start sẽ báo lỗi "không đủ câu trong pool".',
+        timeLimitMins: 8,
+        isDynamic: false,
+        displayMode: ExamDisplayMode.ONE_BY_ONE,
+        status: ExamStatus.PUBLISHED,
+        createdById: teacher.id,
+      },
+    });
+    const s = await prisma.examSection.create({
+      data: {
+        examId: poolErrExam.id,
+        orderIndex: 0,
+        code: 'ERR',
+        title: 'Pool lỗi',
+        maxScore: d(3),
+      },
+    });
+    const grp = await prisma.examQuestionGroup.create({
+      data: {
+        sectionId: s.id,
+        code: 'POOL_ERR',
+        pickCount: 3,
+      },
+    });
+    // Chỉ add 1 member
+    const only = pickQ('SC1');
+    if (only) {
+      await prisma.examQuestionGroupMember.create({
+        data: { groupId: grp.id, questionId: only },
+      });
+    }
+    // Slot pool (sẽ fail khi Start)
+    await prisma.examQuestion.create({
+      data: {
+        examId: poolErrExam.id,
+        sectionId: s.id,
+        questionId: null,
+        groupId: grp.id,
+        orderIndex: 0,
+        points: d(1),
+      },
+    });
+  }
+
+  /**
+   * Case chặn: đề chưa xuất bản (DRAFT) nhưng có cấu hình đầy đủ.
+   * Dùng để test thông báo "Đề chưa được xuất bản" khi Start attempt.
+   */
+  const draftBlockTitle = `${SEED_TAG} [BLOCK] Đề chưa xuất bản (không Start được)`;
+  let draftBlock = await prisma.exam.findFirst({ where: { title: draftBlockTitle } });
+  if (!draftBlock) {
+    draftBlock = await prisma.exam.create({
+      data: {
+        title: draftBlockTitle,
+        instruction: 'Đề ở trạng thái DRAFT để test chặn Start attempt phía học viên.',
+        timeLimitMins: 12,
+        isDynamic: false,
+        displayMode: ExamDisplayMode.ALL_IN_ONE,
+        status: ExamStatus.DRAFT,
+        createdById: teacher.id,
+      },
+    });
+    const s = await prisma.examSection.create({
+      data: {
+        examId: draftBlock.id,
+        orderIndex: 0,
+        code: 'D0',
+        title: 'Phần nháp',
+        maxScore: d(2),
+      },
+    });
+    const qid = pickQ('SC2');
+    if (qid) {
+      await prisma.examQuestion.create({
+        data: {
+          examId: draftBlock.id,
+          sectionId: s.id,
+          questionId: qid,
+          orderIndex: 0,
+          points: d(1),
+        },
+      });
+    }
+  }
+
   const examPublished = await prisma.exam.findFirst({ where: { title: examTitle } });
   if (examPublished) {
     const existingAttempt = await prisma.examAttempt.findFirst({
@@ -530,7 +762,12 @@ async function main() {
             questionId: q1.id,
             orderIndex: 0,
             points: d(1),
-            snapshot: { content: 'sample' },
+            snapshot: {
+              type: QuestionType.SINGLE_CHOICE,
+              content: `${SEED_TAG}SC1 (snapshot demo)`,
+              options: ['am', 'is', 'are', 'be'],
+              correctAnswer: 'A',
+            } as Prisma.InputJsonValue,
           },
         });
         await prisma.attemptDetail.create({
@@ -546,30 +783,11 @@ async function main() {
       }
     }
 
-    /** Học viên 2: lượt đang làm trên đề pool (để test tiếp tục bài); không giữ IN_PROGRESS trên đề chính (tránh trùng với lượt chờ chấm). */
-    const poolExamRec = await prisma.exam.findFirst({ where: { title: poolTitle } });
-    if (poolExamRec) {
-      await prisma.examAttempt.deleteMany({
-        where: {
-          userId: student2.id,
-          examId: examPublished.id,
-          status: ExamAttemptStatus.IN_PROGRESS,
-        },
-      });
-      const poolInProg = await prisma.examAttempt.findFirst({
-        where: { userId: student2.id, examId: poolExamRec.id, status: ExamAttemptStatus.IN_PROGRESS },
-      });
-      if (!poolInProg) {
-        await prisma.examAttempt.create({
-          data: {
-            userId: student2.id,
-            examId: poolExamRec.id,
-            status: ExamAttemptStatus.IN_PROGRESS,
-            answersState: { note: `${SEED_TAG} đang làm pool` },
-          },
-        });
-      }
-    }
+    /**
+     * Không seed sẵn attempt IN_PROGRESS:
+     * - Luồng Start attempt sẽ tự materialize câu (bao gồm pool random).
+     * - Nếu tạo IN_PROGRESS thủ công mà không tạo exam_attempt_questions thì UI học viên dễ gặp "bài rỗng".
+     */
 
     /** Lượt chờ chấm tự luận + file đính kèm (CMS chấm điểm / nhật ký). */
     const pendingGrading = await prisma.examAttempt.findFirst({
@@ -640,6 +858,124 @@ async function main() {
             mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
             sizeBytes: 2048n,
             uploadedById: student2.id,
+          },
+        });
+      }
+    }
+  }
+
+  /** Lượt thi mẫu cho "đề tổng hợp" để bạn test chấm tự động + hiển thị kết quả */
+  const fullExamRec = await prisma.exam.findFirst({ where: { title: fullTitle } });
+  if (fullExamRec) {
+    const done = await prisma.examAttempt.findFirst({
+      where: { userId: student.id, examId: fullExamRec.id, status: ExamAttemptStatus.COMPLETED },
+    });
+    if (!done) {
+      const att = await prisma.examAttempt.create({
+        data: {
+          userId: student.id,
+          examId: fullExamRec.id,
+          status: ExamAttemptStatus.COMPLETED,
+          answersState: { note: `${SEED_TAG} completed full exam` } as Prisma.InputJsonValue,
+          totalScore: d(4),
+          endTime: new Date(),
+        },
+      });
+      // Tạo 1 câu attempt_detail mẫu (không cần full coverage; UI lịch sử/chấm vẫn có dữ liệu)
+      const sc1 = pickQ('SC1');
+      if (sc1) {
+        const eatq = await prisma.examAttemptQuestion.create({
+          data: {
+            attemptId: att.id,
+            examQuestionId: null,
+            questionId: sc1,
+            orderIndex: 0,
+            points: d(1),
+            snapshot: {
+              type: QuestionType.SINGLE_CHOICE,
+              content: `${SEED_TAG}SC1 (snapshot demo - full exam)`,
+              options: ['am', 'is', 'are', 'be'],
+              correctAnswer: 'A',
+            } as Prisma.InputJsonValue,
+          },
+        });
+        await prisma.examAttempt.update({
+          where: { id: att.id },
+          data: {
+            answersState: {
+              note: `${SEED_TAG} completed full exam`,
+              [eatq.id]: 'A',
+            } as Prisma.InputJsonValue,
+          },
+        });
+        await prisma.attemptDetail.create({
+          data: {
+            attemptId: att.id,
+            questionId: sc1,
+            examAttemptQuestionId: eatq.id,
+            studentAnswer: 'A',
+            isCorrect: true,
+            scoreEarned: d(1),
+          },
+        });
+      }
+    }
+
+    const pending = await prisma.examAttempt.findFirst({
+      where: { userId: student2.id, examId: fullExamRec.id, status: ExamAttemptStatus.PENDING_GRADING },
+    });
+    if (!pending) {
+      const essQuestion = await prisma.question.findFirst({
+        where: { content: { startsWith: `${SEED_TAG}ESS1` } },
+      });
+      const essSlot = essQuestion
+        ? await prisma.examQuestion.findFirst({ where: { examId: fullExamRec.id, questionId: essQuestion.id } })
+        : null;
+      if (essQuestion && essSlot) {
+        const snap = {
+          type: essQuestion.type,
+          content: essQuestion.content,
+          mediaUrls: essQuestion.mediaUrls,
+          options: essQuestion.options,
+          correctAnswer: essQuestion.correctAnswer,
+        };
+        const attPg = await prisma.examAttempt.create({
+          data: {
+            userId: student2.id,
+            examId: fullExamRec.id,
+            status: ExamAttemptStatus.PENDING_GRADING,
+            answersState: { note: `${SEED_TAG} pending grading full exam` } as Prisma.InputJsonValue,
+            endTime: new Date(),
+          },
+        });
+        const eatq = await prisma.examAttemptQuestion.create({
+          data: {
+            attemptId: attPg.id,
+            examQuestionId: essSlot.id,
+            questionId: essQuestion.id,
+            orderIndex: 0,
+            points: essSlot.points,
+            snapshot: snap as Prisma.InputJsonValue,
+          },
+        });
+        await prisma.examAttempt.update({
+          where: { id: attPg.id },
+          data: {
+            answersState: {
+              note: `${SEED_TAG} pending grading full exam`,
+              [eatq.id]: 'This is a short essay answer for grading demo.',
+            } as Prisma.InputJsonValue,
+          },
+        });
+        await prisma.attemptDetail.create({
+          data: {
+            attemptId: attPg.id,
+            questionId: essQuestion.id,
+            examAttemptQuestionId: eatq.id,
+            studentAnswer: 'This is a short essay answer for grading demo.',
+            isCorrect: null,
+            scoreEarned: null,
+            teacherComment: null,
           },
         });
       }

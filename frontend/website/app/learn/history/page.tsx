@@ -14,6 +14,14 @@ type Row = {
   exam: { title: string };
 };
 
+const ATTEMPT_STATUS_LABELS: Record<string, string> = {
+  IN_PROGRESS: 'Đang làm',
+  SUBMITTED: 'Đã nộp',
+  PENDING_GRADING: 'Chờ chấm',
+  COMPLETED: 'Hoàn thành',
+  EXPIRED: 'Hết giờ',
+};
+
 export default function HistoryPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,7 +60,7 @@ export default function HistoryPage() {
               <div>
                 <Typography.Text strong>{r.exam.title}</Typography.Text>
                 <div style={{ marginTop: 4 }}>
-                  <Tag>{r.status}</Tag>
+                  <Tag>{ATTEMPT_STATUS_LABELS[r.status] ?? r.status}</Tag>
                   {r.totalScore != null && <Tag color="green">Điểm: {r.totalScore}</Tag>}
                 </div>
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>

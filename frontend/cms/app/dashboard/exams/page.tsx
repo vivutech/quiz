@@ -17,6 +17,12 @@ type ExamRow = {
   _count: { attempts: number };
 };
 
+const EXAM_STATUS_LABELS: Record<string, string> = {
+  DRAFT: 'Nháp',
+  PUBLISHED: 'Đã xuất bản',
+  ARCHIVED: 'Lưu trữ',
+};
+
 export default function ExamsPage() {
   const [rows, setRows] = useState<ExamRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -87,7 +93,11 @@ export default function ExamsPage() {
           {
             title: 'Trạng thái',
             dataIndex: 'status',
-            render: (s: string) => <Tag color={s === 'PUBLISHED' ? 'green' : s === 'DRAFT' ? 'default' : 'orange'}>{s}</Tag>,
+            render: (s: string) => (
+              <Tag color={s === 'PUBLISHED' ? 'green' : s === 'DRAFT' ? 'default' : 'orange'}>
+                {EXAM_STATUS_LABELS[s] ?? s}
+              </Tag>
+            ),
           },
           { title: 'Phút', dataIndex: 'timeLimitMins', width: 80 },
           { title: 'Lượt thi', dataIndex: ['_count', 'attempts'], width: 90 },

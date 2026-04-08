@@ -119,14 +119,24 @@ const baseEnv = { ...process.env };
         command: 'npm run dev',
         cwd: path.join(root, 'frontend', 'cms'),
         name: 'cms',
-        // Giữ cổng API gốc cho Next rewrite (PORT bị gán cổng CMS/website)
-        env: { ...baseEnv, PORT: cmsPort, API_INTERNAL_PORT: apiPort },
+        // Giữ cổng API gốc cho Next rewrite/Socket (PORT bị gán cổng CMS/website)
+        env: {
+          ...baseEnv,
+          PORT: cmsPort,
+          API_INTERNAL_PORT: apiPort,
+          NEXT_PUBLIC_API_ENGINE_PORT: apiPort,
+        },
       },
       {
         command: 'npm run dev',
         cwd: path.join(root, 'frontend', 'website'),
         name: 'web',
-        env: { ...baseEnv, PORT: webPort, API_INTERNAL_PORT: apiPort },
+        env: {
+          ...baseEnv,
+          PORT: webPort,
+          API_INTERNAL_PORT: apiPort,
+          NEXT_PUBLIC_API_ENGINE_PORT: apiPort,
+        },
       },
     ],
     {

@@ -1,7 +1,7 @@
 'use client';
 
 import { SaveOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Checkbox, Input, Radio, Space, Typography, Upload, message } from 'antd';
+import { Alert, Button, Card, Checkbox, Input, Radio, Space, Tag, Typography, Upload, message } from 'antd';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,6 +21,7 @@ type Snap = {
   type?: string;
   content?: string;
   options?: unknown;
+  correctAnswer?: unknown;
 };
 
 type Eaq = {
@@ -39,7 +40,15 @@ type AttemptRes = {
   exam: { title: string; displayMode: string; timeLimitMins?: number | null };
   examAttemptQuestions: Eaq[];
   totalScore?: string | null;
-  attemptDetails?: { questionId: string; scoreEarned?: string | null; isCorrect?: boolean | null }[];
+  attemptDetails?: {
+    id: string;
+    questionId: string;
+    examAttemptQuestionId?: string | null;
+    studentAnswer?: unknown;
+    scoreEarned?: string | null;
+    isCorrect?: boolean | null;
+    teacherComment?: string | null;
+  }[];
   submissionFiles?: { id: string; questionId: string; fileName: string; storageUrl: string }[];
 };
 
@@ -61,6 +70,17 @@ function getClientMeta(v: Record<string, unknown>): ClientMeta {
   const raw = v[CLIENT_META];
   if (raw && typeof raw === 'object') return raw as ClientMeta;
   return {};
+}
+
+function fmtAnswer(v: unknown): string {
+  if (v === undefined || v === null) return '—';
+  if (Array.isArray(v)) return v.map(String).join(', ');
+  if (typeof v === 'string') return v;
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return String(v);
+  }
 }
 
 export default function AttemptPage() {
@@ -248,13 +268,21 @@ export default function AttemptPage() {
 
   const rows = useMemo(() => [...(data?.examAttemptQuestions || [])].sort((a, b) => a.orderIndex - b.orderIndex), [data]);
 
-  // tick: nhịp 1 giây để đồng hồ đếm ngược cập nhật
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- tick cố ý kích hoạt mỗi giây
-  const remainingSec = useMemo(() => {
+  // tick: nhịp 1 giây để đồng hồ đếm ngược cập nhật (tick chỉ dùng để kích hoạt re-render)
+  const remainingSec = (() => {
     if (!data?.startTime || data.exam?.timeLimitMins == null || data.exam.timeLimitMins <= 0) return null;
     const deadline = new Date(data.startTime).getTime() + data.exam.timeLimitMins * 60_000;
     return Math.max(0, Math.floor((deadline - Date.now()) / 1000));
-  }, [data?.startTime, data?.exam?.timeLimitMins, tick]);
+  })();
+  void tick;
+
+  const detailsByEaqId = useMemo(() => {
+    const m = new Map<string, NonNullable<AttemptRes['attemptDetails']>[number]>();
+    for (const d of data?.attemptDetails || []) {
+      if (d.examAttemptQuestionId) m.set(d.examAttemptQuestionId, d);
+    }
+    return m;
+  }, [data?.attemptDetails]);
 
   const patchAnswer = useCallback((eaq: Eaq, answer: unknown) => {
     setValues((prev) => ({
@@ -288,7 +316,7 @@ export default function AttemptPage() {
     requestAnimationFrame(() => {
       document.getElementById(`attempt-q-${target}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
-  }, [loading, data?.id, data?.status, rows.length]);
+  }, [loading, data?.id, data?.status, rows]);
 
   const save = async () => {
     await flushSave(values, { silent: false });
@@ -509,11 +537,54 @@ export default function AttemptPage() {
 
       {rows.map((eaq, idx) => (
         <div key={eaq.id} id={`attempt-q-${eaq.id}`} style={{ scrollMarginTop: 88 }}>
-          <Card style={{ marginBottom: 16 }} title={`Câu ${idx + 1} (${eaq.points} điểm)`}>
+          <Card
+            style={{ marginBottom: 16 }}
+            title={
+              <Space wrap>
+                <span>{`Câu ${idx + 1} (${eaq.points} điểm)`}</span>
+                {done && (() => {
+                  const d = detailsByEaqId.get(eaq.id);
+                  if (!d) return <Tag>Chưa có kết quả</Tag>;
+                  if (d.isCorrect === true) return <Tag color="green">Đúng</Tag>;
+                  if (d.isCorrect === false) return <Tag color="red">Sai</Tag>;
+                  return <Tag color="gold">Chờ chấm</Tag>;
+                })()}
+              </Space>
+            }
+          >
             <Typography.Paragraph style={{ marginBottom: 12, whiteSpace: 'pre-wrap' }}>
               {eaq.snapshot?.content || ''}
             </Typography.Paragraph>
             {!done && renderQ(eaq)}
+
+            {done && (
+              <Space direction="vertical" style={{ width: '100%' }} size="small">
+                <Typography.Text type="secondary">
+                  <strong>Bạn chọn:</strong> {fmtAnswer(values[eaq.id])}
+                </Typography.Text>
+                <Typography.Text type="secondary">
+                  <strong>Đáp án đúng:</strong> {fmtAnswer(eaq.snapshot?.correctAnswer)}
+                </Typography.Text>
+                {(() => {
+                  const d = detailsByEaqId.get(eaq.id);
+                  if (!d) return null;
+                  return (
+                    <>
+                      {d.scoreEarned != null && (
+                        <Typography.Text type="secondary">
+                          <strong>Điểm câu này:</strong> {d.scoreEarned}
+                        </Typography.Text>
+                      )}
+                      {d.teacherComment && d.teacherComment.trim() !== '' && (
+                        <Typography.Paragraph style={{ marginBottom: 0 }}>
+                          <strong>Nhận xét:</strong> {d.teacherComment}
+                        </Typography.Paragraph>
+                      )}
+                    </>
+                  );
+                })()}
+              </Space>
+            )}
           </Card>
         </div>
       ))}

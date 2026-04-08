@@ -164,10 +164,74 @@ export class ExamAttemptsService {
     if (limit == null || limit <= 0) return;
     const deadline = new Date(row.startTime.getTime() + limit * 60_000);
     if (new Date() <= deadline) return;
-    await this.prisma.examAttempt.update({
+    // Hết giờ = tự nộp bài tại thời điểm deadline, chấm tự động phần trắc nghiệm ngay.
+    // Không để trạng thái EXPIRED vì nghiệp vụ mong muốn là "đã nộp / hoàn thành".
+    await this.autoSubmitDueToExpiry(attemptId, deadline);
+  }
+
+  private async autoSubmitDueToExpiry(attemptId: string, endTime: Date) {
+    const att = await this.prisma.examAttempt.findUnique({
       where: { id: attemptId },
-      data: { status: ExamAttemptStatus.EXPIRED, endTime: deadline },
+      include: {
+        examAttemptQuestions: { orderBy: { orderIndex: 'asc' } },
+      },
     });
+    if (!att) throw new NotFoundException();
+    if (att.status !== ExamAttemptStatus.IN_PROGRESS) return { ok: true };
+
+    const state = (att.answersState as Record<string, unknown>) || {};
+    let needsManual = false;
+    let total = new Prisma.Decimal(0);
+
+    await this.prisma.$transaction(async (tx) => {
+      // Nếu đã có process khác submit trước đó thì thôi (idempotent)
+      const fresh = await tx.examAttempt.findUnique({ where: { id: attemptId }, select: { status: true } });
+      if (!fresh || fresh.status !== ExamAttemptStatus.IN_PROGRESS) return;
+
+      await tx.attemptDetail.deleteMany({ where: { attemptId } });
+
+      for (const eaq of att.examAttemptQuestions) {
+        const snap = eaq.snapshot as { type?: QuestionType; correctAnswer?: unknown } | null;
+        const qType = snap?.type;
+        const studentAns = state[eaq.id];
+        let isCorrect: boolean | null = null;
+        let scoreEarned = new Prisma.Decimal(0);
+
+        if (qType && AUTO_TYPES.includes(qType)) {
+          const ok = answerMatches(studentAns, snap?.correctAnswer, qType);
+          isCorrect = ok;
+          scoreEarned = ok ? eaq.points : new Prisma.Decimal(0);
+          total = total.add(scoreEarned);
+        } else {
+          needsManual = true;
+          isCorrect = null;
+          scoreEarned = new Prisma.Decimal(0);
+        }
+
+        await tx.attemptDetail.create({
+          data: {
+            attemptId,
+            questionId: eaq.questionId,
+            examAttemptQuestionId: eaq.id,
+            studentAnswer: studentAns === undefined ? Prisma.JsonNull : (studentAns as Prisma.InputJsonValue),
+            isCorrect,
+            scoreEarned,
+          },
+        });
+      }
+
+      const nextStatus = needsManual ? ExamAttemptStatus.PENDING_GRADING : ExamAttemptStatus.COMPLETED;
+      await tx.examAttempt.update({
+        where: { id: attemptId },
+        data: {
+          endTime,
+          status: nextStatus,
+          totalScore: needsManual ? null : total,
+        },
+      });
+    });
+
+    return { ok: true };
   }
 
   async registerSubmissionFile(
@@ -237,7 +301,10 @@ export class ExamAttemptsService {
     if (role === 'STUDENT' && att.userId !== userId) {
       throw new ForbiddenException();
     }
-    const presented = this.presentAttempt(att, role === 'STUDENT');
+    // Chỉ ẩn đáp án đúng khi học viên đang làm bài (IN_PROGRESS).
+    // Sau khi nộp/đã chấm, cho phép xem correctAnswer để đối chiếu.
+    const stripCorrect = role === 'STUDENT' && att.status === ExamAttemptStatus.IN_PROGRESS;
+    const presented = this.presentAttempt(att, stripCorrect);
     return {
       ...presented,
       startTime: att.startTime.toISOString(),
@@ -453,6 +520,11 @@ export class ExamAttemptsService {
       ...row,
       snapshot: strip ? stripSnapshotForStudent(row.snapshot) : row.snapshot,
     }));
-    return { ...att, examAttemptQuestions: eaq };
+    const submissionFiles = (att.submissionFiles || []).map((f: any) => ({
+      ...f,
+      // Prisma BigInt không serialize được qua JSON → convert sang string.
+      sizeBytes: typeof f.sizeBytes === 'bigint' ? f.sizeBytes.toString() : f.sizeBytes,
+    }));
+    return { ...att, examAttemptQuestions: eaq, submissionFiles };
   }
 }

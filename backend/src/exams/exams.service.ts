@@ -43,7 +43,21 @@ export class ExamsService {
       where: { id },
       include: {
         createdBy: { select: { id: true, fullName: true, email: true } },
-        sections: { orderBy: { orderIndex: 'asc' } },
+        sections: {
+          orderBy: { orderIndex: 'asc' },
+          include: {
+            examQuestionGroups: {
+              orderBy: { code: 'asc' },
+              include: {
+                members: {
+                  include: {
+                    question: { select: { id: true, content: true, type: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
         examQuestions: {
           orderBy: [{ section: { orderIndex: 'asc' } }, { orderIndex: 'asc' }],
           include: {

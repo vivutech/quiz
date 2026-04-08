@@ -387,6 +387,8 @@ Giá trị enum **SUBMITTED** giữ trong DB để tương thích / mở rộng 
 - **File nộp**: `GET /api/storage/presign` (PUT trực tiếp MinIO/S3) → `POST /api/attempts/:attemptId/submissions`.
 - **Import ngân hàng**: tạo `import_jobs` rồi gọi `POST /api/import-jobs/:id/process` (xử lý đồng bộ trong request; worker RabbitMQ là tuỳ chọn hạ tầng).
 
+**Luồng nghiệp vụ chi tiết (theo từng file):** xem thư mục [`docs/flows/`](./flows/README.md).
+
 ---
 
 ## 8. File migration

@@ -1,5 +1,7 @@
 # Checklist QA — sQUIZ SFB (đối chiếu `docs/erd-squiz-sfb.md`)
 
+**Mô tả luồng nghiệp vụ theo từng chủ đề:** [`docs/flows/README.md`](./flows/README.md)
+
 Ghi chú: API có tiền tố global **`/api`**. Swagger: `http://localhost:3000/api/docs`.
 
 ---

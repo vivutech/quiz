@@ -14,6 +14,14 @@ type Row = {
   user: { fullName: string; email: string };
 };
 
+const ATTEMPT_STATUS_LABELS: Record<string, string> = {
+  IN_PROGRESS: 'Đang làm',
+  SUBMITTED: 'Đã nộp',
+  PENDING_GRADING: 'Chờ chấm',
+  COMPLETED: 'Hoàn thành',
+  EXPIRED: 'Hết giờ',
+};
+
 export default function GradingListPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(false);
@@ -52,7 +60,7 @@ export default function GradingListPage() {
             title: 'Trạng thái',
             dataIndex: 'status',
             width: 160,
-            render: (s: string) => <Tag color="orange">{s}</Tag>,
+            render: (s: string) => <Tag color="orange">{ATTEMPT_STATUS_LABELS[s] ?? s}</Tag>,
           },
           { title: 'Nộp lúc', dataIndex: 'endTime', width: 200 },
           {
