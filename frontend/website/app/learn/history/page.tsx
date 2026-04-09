@@ -1,9 +1,10 @@
 'use client';
 
-import { Tag, Typography } from 'antd';
+import { Button, Card, Empty, Input, Segmented, Space, Table, Tag, Typography } from 'antd';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { PageHeader } from '@/components/learn/PageHeader';
 
 type Row = {
   id: string;
@@ -22,9 +23,28 @@ const ATTEMPT_STATUS_LABELS: Record<string, string> = {
   EXPIRED: 'Hết giờ',
 };
 
+function fmtTime(s: string | null | undefined): string {
+  if (!s) return '—';
+  // API trả ISO string, hiển thị nhanh theo locale
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return String(s);
+  return d.toLocaleString('vi-VN');
+}
+
+function durationMins(start: string, end: string | null): string {
+  if (!start || !end) return '—';
+  const a = new Date(start).getTime();
+  const b = new Date(end).getTime();
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return '—';
+  const mins = Math.round((b - a) / 60000);
+  return `${mins} phút`;
+}
+
 export default function HistoryPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState<'ALL' | Row['status']>('ALL');
 
   useEffect(() => {
     apiFetch<Row[]>('/attempts/me')
@@ -33,45 +53,115 @@ export default function HistoryPage() {
       .finally(() => setLoading(false));
   }, []);
 
+  const filtered = useMemo(() => {
+    const qq = q.trim().toLowerCase();
+    return [...rows]
+      .filter((r) => {
+        if (status !== 'ALL' && r.status !== status) return false;
+        if (qq && !r.exam.title.toLowerCase().includes(qq) && !r.id.toLowerCase().includes(qq)) return false;
+        return true;
+      })
+      .sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime());
+  }, [rows, q, status]);
+
   return (
     <div>
-      <Typography.Title level={4}>Lịch sử luyện tập</Typography.Title>
-      <Typography.Paragraph type="secondary">
-        Các lượt thi đã tạo. Bấm vào mã lượt để xem chi tiết (đáp án đã nộp / điểm).
-      </Typography.Paragraph>
-      {loading ? (
-        <Typography.Text>Đang tải…</Typography.Text>
-      ) : rows.length === 0 ? (
-        <Typography.Text type="secondary">Chưa có lượt thi.</Typography.Text>
-      ) : (
-        <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-          {rows.map((r) => (
-            <li
-              key={r.id}
-              style={{
-                padding: '12px 0',
-                borderBottom: '1px solid #f0f0f0',
-                display: 'flex',
-                justifyContent: 'space-between',
-                gap: 12,
-                flexWrap: 'wrap',
-              }}
-            >
-              <div>
-                <Typography.Text strong>{r.exam.title}</Typography.Text>
-                <div style={{ marginTop: 4 }}>
-                  <Tag>{ATTEMPT_STATUS_LABELS[r.status] ?? r.status}</Tag>
-                  {r.totalScore != null && <Tag color="green">Điểm: {r.totalScore}</Tag>}
-                </div>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {r.startTime}
-                </Typography.Text>
-              </div>
-              <Link href={`/learn/attempt/${r.id}`}>Xem</Link>
-            </li>
-          ))}
-        </ul>
-      )}
+      <PageHeader
+        title="Lịch sử luyện tập"
+        subtitle="Các lượt thi đã tạo. Mở xem để xem đáp án đã nộp / điểm / nhận xét."
+        crumbs={[{ label: 'Ôn luyện', href: '/learn' }, { label: 'Lịch sử' }]}
+      />
+
+      <Card style={{ borderRadius: 14 }}>
+        <Space direction="vertical" style={{ width: '100%' }} size="middle">
+          <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
+            <Input.Search
+              allowClear
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Tìm theo tên đề hoặc mã lượt…"
+              style={{ minWidth: 260, flex: 1 }}
+            />
+            <Segmented
+              value={status}
+              onChange={(v) => setStatus(v as typeof status)}
+              options={[
+                { label: 'Tất cả', value: 'ALL' },
+                { label: 'Đang làm', value: 'IN_PROGRESS' },
+                { label: 'Hoàn thành', value: 'COMPLETED' },
+                { label: 'Chờ chấm', value: 'PENDING_GRADING' },
+                { label: 'Hết giờ', value: 'EXPIRED' },
+              ]}
+            />
+          </Space>
+
+          {!loading && filtered.length === 0 ? (
+            <Empty description="Chưa có lượt thi phù hợp bộ lọc" />
+          ) : (
+            <Table<Row>
+              size="middle"
+              rowKey="id"
+              loading={loading}
+              dataSource={filtered}
+              pagination={{ pageSize: 10 }}
+              columns={[
+                {
+                  title: 'Đề',
+                  dataIndex: ['exam', 'title'],
+                  render: (t: string, r) => (
+                    <Space direction="vertical" size={2}>
+                      <Typography.Text strong>{t}</Typography.Text>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        Mã lượt: {r.id}
+                      </Typography.Text>
+                    </Space>
+                  ),
+                },
+                {
+                  title: 'Trạng thái',
+                  dataIndex: 'status',
+                  width: 140,
+                  render: (s: string) => <Tag>{ATTEMPT_STATUS_LABELS[s] ?? s}</Tag>,
+                },
+                {
+                  title: 'Thời gian',
+                  width: 220,
+                  render: (_, r) => (
+                    <Space direction="vertical" size={2}>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        Bắt đầu: {fmtTime(r.startTime)}
+                      </Typography.Text>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        Kết thúc: {fmtTime(r.endTime)}
+                      </Typography.Text>
+                    </Space>
+                  ),
+                },
+                {
+                  title: 'KQ',
+                  width: 130,
+                  render: (_, r) =>
+                    r.totalScore != null ? <Tag color="green">Điểm: {r.totalScore}</Tag> : <Tag>—</Tag>,
+                },
+                {
+                  title: 'Thời lượng',
+                  width: 110,
+                  render: (_, r) => <Typography.Text>{durationMins(r.startTime, r.endTime)}</Typography.Text>,
+                },
+                {
+                  title: '',
+                  width: 120,
+                  render: (_, r) => (
+                    <Link href={`/learn/history/${r.id}`}>
+                      <Button type="link">Xem chi tiết</Button>
+                    </Link>
+                  ),
+                },
+              ]}
+            />
+          )}
+        </Space>
+      </Card>
     </div>
   );
 }

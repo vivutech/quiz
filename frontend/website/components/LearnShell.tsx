@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  MenuOutlined,
   ClockCircleOutlined,
   FormOutlined,
   HomeOutlined,
@@ -9,7 +10,7 @@ import {
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
-import { Avatar, Dropdown, Layout, Menu, theme, Typography } from 'antd';
+import { Avatar, Button, Drawer, Dropdown, Layout, Menu, Space, theme, Typography } from 'antd';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
@@ -89,10 +90,20 @@ const menuItems: MenuProps['items'] = [
   },
 ];
 
+function pageTitle(pathname: string): string {
+  if (pathname === '/learn') return 'Đề luyện tập';
+  if (pathname.startsWith('/learn/attempt/')) return 'Làm bài';
+  if (pathname === '/learn/history') return 'Lịch sử & điểm';
+  if (pathname.startsWith('/learn/history/')) return 'Chi tiết bài đã nộp';
+  if (pathname === '/learn/profile') return 'Hồ sơ & phản hồi';
+  return 'Ôn luyện';
+}
+
 export function LearnShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [ready, setReady] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
   const {
     token: { colorBgContainer, borderRadiusLG },
   } = theme.useToken();
@@ -106,6 +117,7 @@ export function LearnShell({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   const selectedKeys = useMemo(() => [findSelectedKey(pathname, menuItems)], [pathname]);
+  const title = useMemo(() => pageTitle(pathname), [pathname]);
 
   if (!ready) {
     return (
@@ -116,28 +128,39 @@ export function LearnShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <Layout style={{ minHeight: '100vh' }}>
+    <Layout className="learnShell">
       <Header
+        className="learnHeader"
         style={{
           display: 'flex',
           alignItems: 'center',
           padding: '0 16px',
           background: colorBgContainer,
-          borderBottom: '1px solid #f0f0f0',
         }}
       >
-        <Typography.Title level={4} style={{ margin: 0, color: '#059669', marginRight: 16 }}>
-          <Link href="/learn" style={{ color: 'inherit' }} title="Trang chính ôn luyện">
-            sQUIZ — ôn luyện
-          </Link>
-        </Typography.Title>
-        <Menu
-          mode="horizontal"
-          selectedKeys={selectedKeys}
-          defaultOpenKeys={['flow-do', 'flow-me']}
-          items={menuItems}
-          style={{ flex: 1, minWidth: 0, border: 'none', justifyContent: 'flex-end' }}
-        />
+        <Space style={{ flex: 1, minWidth: 0 }} align="center">
+          <Button
+            aria-label="Mở menu"
+            icon={<MenuOutlined />}
+            onClick={() => setNavOpen(true)}
+            style={{ display: 'inline-flex' }}
+          />
+          <div style={{ minWidth: 0 }}>
+            <Typography.Title level={4} style={{ margin: 0, color: '#059669', lineHeight: 1.15 }}>
+              <Link href="/learn" style={{ color: 'inherit' }} title="Trang chính ôn luyện">
+                sQUIZ
+              </Link>
+            </Typography.Title>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {title}
+            </Typography.Text>
+          </div>
+        </Space>
+
+        <div style={{ display: 'none' }}>
+          {/* placeholder for future */}
+        </div>
+
         <Dropdown
           menu={{
             items: [
@@ -159,17 +182,26 @@ export function LearnShell({ children }: { children: React.ReactNode }) {
           </span>
         </Dropdown>
       </Header>
-      <Content style={{ padding: 24, maxWidth: 960, margin: '0 auto', width: '100%' }}>
-        <div
-          style={{
-            background: colorBgContainer,
-            padding: 24,
-            borderRadius: borderRadiusLG,
-            minHeight: 360,
-            boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
-          }}
-        >
-          {children}
+
+      <Drawer
+        title="Điều hướng"
+        placement="left"
+        open={navOpen}
+        onClose={() => setNavOpen(false)}
+        bodyStyle={{ padding: 0 }}
+      >
+        <Menu
+          mode="inline"
+          selectedKeys={selectedKeys}
+          defaultOpenKeys={['flow-do', 'flow-me']}
+          items={menuItems}
+          onClick={() => setNavOpen(false)}
+        />
+      </Drawer>
+
+      <Content className="learnContent">
+        <div className="learnSurface">
+          <div className="learnSurfaceInner">{children}</div>
         </div>
       </Content>
     </Layout>

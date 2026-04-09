@@ -1,0 +1,602 @@
+'use client';
+
+import { ArrowLeftOutlined } from '@ant-design/icons';
+import { Button, Card, Descriptions, Divider, Drawer, Progress, Segmented, Space, Statistic, Tag, Typography } from 'antd';
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { apiFetch } from '@/lib/api';
+import { PageHeader } from '@/components/learn/PageHeader';
+
+type Snap = {
+  type?: string;
+  content?: string;
+  options?: unknown;
+  correctAnswer?: unknown;
+};
+
+type Eaq = {
+  id: string;
+  questionId: string;
+  orderIndex: number;
+  snapshot: Snap | null;
+  points: string;
+  examQuestion?: {
+    id: string;
+    section: { id: string; code: string; title: string; orderIndex: number } | null;
+    group?: { id: string; code: string; pickCount: number } | null;
+  } | null;
+};
+
+type AttemptRes = {
+  id: string;
+  status: string;
+  startTime?: string;
+  endTime?: string | null;
+  answersState: Record<string, unknown>;
+  exam: { title: string; displayMode: string; timeLimitMins?: number | null };
+  examAttemptQuestions: Eaq[];
+  totalScore?: string | null;
+  attemptDetails?: {
+    id: string;
+    questionId: string;
+    examAttemptQuestionId?: string | null;
+    studentAnswer?: unknown;
+    scoreEarned?: string | null;
+    isCorrect?: boolean | null;
+    teacherComment?: string | null;
+  }[];
+  submissionFiles?: { id: string; questionId: string; fileName: string; storageUrl: string }[];
+};
+
+const CLIENT_META = '__client' as const;
+
+function getClientMeta(v: Record<string, unknown>): { currentEaqId?: string } {
+  const raw = v[CLIENT_META];
+  if (raw && typeof raw === 'object') return raw as { currentEaqId?: string };
+  return {};
+}
+
+function fmtAnswer(v: unknown): string {
+  if (v === undefined || v === null) return '—';
+  if (Array.isArray(v)) return v.map(String).join(', ');
+  if (typeof v === 'string') return v;
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return String(v);
+  }
+}
+
+function fmtTime(s: string | null | undefined): string {
+  if (!s) return '—';
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return String(s);
+  return d.toLocaleString('vi-VN');
+}
+
+function durationMins(start?: string, end?: string | null): string {
+  if (!start || !end) return '—';
+  const a = new Date(start).getTime();
+  const b = new Date(end).getTime();
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return '—';
+  const mins = Math.round((b - a) / 60000);
+  return `${mins} phút`;
+}
+
+function statusLabel(s: string): { text: string; color?: string } {
+  if (s === 'COMPLETED') return { text: 'Hoàn thành', color: 'green' };
+  if (s === 'PENDING_GRADING') return { text: 'Chờ chấm', color: 'gold' };
+  if (s === 'EXPIRED') return { text: 'Hết giờ', color: 'orange' };
+  if (s === 'IN_PROGRESS') return { text: 'Đang làm', color: 'blue' };
+  return { text: s };
+}
+
+export default function AttemptHistoryDetailPage() {
+  const params = useParams();
+  const attemptId = params.attemptId as string;
+  const router = useRouter();
+  const [data, setData] = useState<AttemptRes | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [tocOpen, setTocOpen] = useState(false);
+  const [activeEaqId, setActiveEaqId] = useState<string | null>(null);
+  const [navAnim, setNavAnim] = useState<'next' | 'prev' | 'jump'>('jump');
+  const [filter, setFilter] = useState<'ALL' | 'CORRECT' | 'WRONG' | 'PENDING'>('ALL');
+
+  const doneRef = useRef(true);
+  doneRef.current = true;
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const att = await apiFetch<AttemptRes>(`/attempts/${attemptId}`);
+      setData(att);
+      const meta = getClientMeta(att.answersState || {});
+      if (meta.currentEaqId) setActiveEaqId(meta.currentEaqId);
+    } catch (e) {
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [attemptId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const rows = useMemo(() => [...(data?.examAttemptQuestions || [])].sort((a, b) => a.orderIndex - b.orderIndex), [data]);
+
+  const groupedBySectionAndPool = useMemo(() => {
+    type Sec = { id: string; code: string; title: string; orderIndex: number } | null;
+    const fallback: Sec = { id: '__AUTO__', code: 'AUTO', title: 'Phần tự động', orderIndex: 999 };
+    const bySec = new Map<string, { section: Sec; items: Eaq[] }>();
+    for (const r of rows) {
+      const sec = r.examQuestion?.section ?? fallback;
+      const key = sec ? `${sec.orderIndex}:${sec.id}` : '999:__AUTO__';
+      const cur = bySec.get(key);
+      if (cur) cur.items.push(r);
+      else bySec.set(key, { section: sec, items: [r] });
+    }
+    const secs = [...bySec.values()].sort((a, b) => (a.section?.orderIndex ?? 999) - (b.section?.orderIndex ?? 999));
+    return secs.map((sec) => {
+      const pm = new Map<string, { key: string; title: string; items: Eaq[] }>();
+      for (const r of sec.items) {
+        const g = r.examQuestion?.group;
+        const k = g?.code ? `POOL:${g.code}` : 'DIRECT';
+        const title = g?.code ? `Pool ${g.code} (lấy ${g.pickCount})` : 'Câu trong phần';
+        const cur = pm.get(k);
+        if (cur) cur.items.push(r);
+        else pm.set(k, { key: k, title, items: [r] });
+      }
+      return { section: sec.section, pools: [...pm.values()] };
+    });
+  }, [rows]);
+
+  const detailsByEaqId = useMemo(() => {
+    const m = new Map<string, NonNullable<AttemptRes['attemptDetails']>[number]>();
+    for (const d of data?.attemptDetails || []) {
+      if (d.examAttemptQuestionId) m.set(d.examAttemptQuestionId, d);
+    }
+    return m;
+  }, [data?.attemptDetails]);
+
+  const overallStats = useMemo(() => {
+    let correct = 0;
+    let wrong = 0;
+    let pending = 0;
+    for (const r of rows) {
+      const d = detailsByEaqId.get(r.id);
+      if (!d) {
+        pending += 1;
+        continue;
+      }
+      if (d.isCorrect === true) correct += 1;
+      else if (d.isCorrect === false) wrong += 1;
+      else pending += 1;
+    }
+    return { correct, wrong, pending };
+  }, [rows, detailsByEaqId]);
+
+  const sectionScore = useMemo(() => {
+    type Sec = { id: string; code: string; title: string; orderIndex: number } | null;
+    const fallback: Sec = { id: '__AUTO__', code: 'AUTO', title: 'Phần tự động', orderIndex: 999 };
+    const m = new Map<string, { section: Sec; max: number; earned: number; correct: number; wrong: number; pending: number }>();
+    for (const r of rows) {
+      const sec = r.examQuestion?.section ?? fallback;
+      const key = sec ? `${sec.orderIndex}:${sec.id}` : '999:__AUTO__';
+      const cur = m.get(key) ?? { section: sec, max: 0, earned: 0, correct: 0, wrong: 0, pending: 0 };
+      const max = Number(r.points || 0) || 0;
+      cur.max += max;
+      const d = detailsByEaqId.get(r.id);
+      if (!d) cur.pending += 1;
+      else if (d.isCorrect === true) cur.correct += 1;
+      else if (d.isCorrect === false) cur.wrong += 1;
+      else cur.pending += 1;
+      const earned = d?.scoreEarned != null ? Number(d.scoreEarned) : 0;
+      cur.earned += Number.isFinite(earned) ? earned : 0;
+      m.set(key, cur);
+    }
+    return [...m.values()].sort((a, b) => (a.section?.orderIndex ?? 999) - (b.section?.orderIndex ?? 999));
+  }, [rows, detailsByEaqId]);
+
+  const tocItems = useMemo(() => {
+    const ok = (eaqId: string) => {
+      if (filter === 'ALL') return true;
+      const d = detailsByEaqId.get(eaqId);
+      if (filter === 'PENDING') return !d || d.isCorrect == null;
+      if (filter === 'CORRECT') return d?.isCorrect === true;
+      if (filter === 'WRONG') return d?.isCorrect === false;
+      return true;
+    };
+    return groupedBySectionAndPool.flatMap((sec) => {
+      const secLabel = sec.section ? `${sec.section.code} — ${sec.section.title}` : 'Phần tự động';
+      return sec.pools.flatMap((p) =>
+        p.items
+          .filter((eaq) => ok(eaq.id))
+          .map((eaq, idx) => ({
+            key: eaq.id,
+            secLabel,
+            poolLabel: p.title,
+            idx: idx + 1,
+            points: eaq.points,
+          })),
+      );
+    });
+  }, [groupedBySectionAndPool, filter, detailsByEaqId]);
+
+  const flat = useMemo(() => {
+    const ok = (eaqId: string) => {
+      if (filter === 'ALL') return true;
+      const d = detailsByEaqId.get(eaqId);
+      if (filter === 'PENDING') return !d || d.isCorrect == null;
+      if (filter === 'CORRECT') return d?.isCorrect === true;
+      if (filter === 'WRONG') return d?.isCorrect === false;
+      return true;
+    };
+    return groupedBySectionAndPool.flatMap((sec) =>
+      sec.pools.flatMap((p) =>
+        p.items
+          .filter((eaq) => ok(eaq.id))
+          .map((eaq, idx) => ({
+            eaq,
+            secLabel: sec.section ? `${sec.section.code} — ${sec.section.title}` : 'Phần tự động',
+            poolLabel: p.title,
+            withinPoolIdx: idx + 1,
+          })),
+      ),
+    );
+  }, [groupedBySectionAndPool, filter, detailsByEaqId]);
+
+  const activeIndex = useMemo(() => {
+    if (!flat.length) return 0;
+    const i = activeEaqId ? flat.findIndex((x) => x.eaq.id === activeEaqId) : -1;
+    return i >= 0 ? i : 0;
+  }, [flat, activeEaqId]);
+
+  const active = flat[activeIndex];
+  const isOneByOne = data?.exam?.displayMode === 'ONE_BY_ONE';
+
+  const answerProgress = useMemo(() => {
+    const total = rows.length || 0;
+    let answered = 0;
+    const st = (data?.answersState || {}) as Record<string, unknown>;
+    for (const r of rows) {
+      const v = st[r.id];
+      if (v === undefined || v === null) continue;
+      if (Array.isArray(v) && v.length === 0) continue;
+      if (typeof v === 'string' && v.trim() === '') continue;
+      answered += 1;
+    }
+    return { total, answered, percent: total > 0 ? Math.round((answered / total) * 100) : 0 };
+  }, [rows, data?.answersState]);
+
+  const setCurrentEaq = useCallback((id: string, cause?: 'next' | 'prev' | 'jump') => {
+    setNavAnim(cause ?? 'jump');
+    setActiveEaqId(id);
+    requestAnimationFrame(() => {
+      document.getElementById(`attempt-q-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, []);
+
+  if (loading || !data) {
+    return <Typography.Text>Đang tải…</Typography.Text>;
+  }
+
+  const st = statusLabel(data.status);
+
+  return (
+    <div>
+      <PageHeader
+        title={data.exam.title}
+        subtitle="Báo cáo kết quả: tổng quan, tiến độ, đáp án và nhận xét theo từng phần."
+        crumbs={[{ label: 'Ôn luyện', href: '/learn' }, { label: 'Lịch sử', href: '/learn/history' }, { label: 'Chi tiết' }]}
+        extra={
+          <Space wrap>
+            <Button icon={<ArrowLeftOutlined />} onClick={() => router.push('/learn/history')}>
+              Quay lại lịch sử
+            </Button>
+            <Button onClick={() => setTocOpen(true)}>Mục lục</Button>
+          </Space>
+        }
+      />
+
+      <Card style={{ marginBottom: 16, borderRadius: 14 }} bodyStyle={{ padding: 16 }}>
+        <Space wrap style={{ width: '100%', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <Space direction="vertical" size={6} style={{ minWidth: 260 }}>
+            <Space wrap>
+              <Tag color={st.color}>{st.text}</Tag>
+              {data.totalScore != null && <Tag color="green">Tổng điểm: {data.totalScore}</Tag>}
+              <Tag color="blue">{data.exam.displayMode === 'ONE_BY_ONE' ? 'Từng câu' : '1 trang'}</Tag>
+            </Space>
+            <Descriptions size="small" column={1} bordered>
+              <Descriptions.Item label="Bắt đầu">{fmtTime(data.startTime)}</Descriptions.Item>
+              <Descriptions.Item label="Kết thúc">{fmtTime(data.endTime)}</Descriptions.Item>
+              <Descriptions.Item label="Thời lượng">{durationMins(data.startTime, data.endTime ?? null)}</Descriptions.Item>
+              <Descriptions.Item label="Mã lượt">{data.id}</Descriptions.Item>
+            </Descriptions>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              Gợi ý: dùng “Mục lục” để nhảy nhanh tới câu/nhóm.
+            </Typography.Text>
+          </Space>
+
+          <Card
+            type="inner"
+            style={{ minWidth: 260, borderRadius: 12 }}
+            title="Tổng quan kết quả"
+          >
+            <Space direction="vertical" style={{ width: '100%' }} size="small">
+              <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
+                <Statistic title="Đúng" value={overallStats.correct} />
+                <Statistic title="Sai" value={overallStats.wrong} />
+                <Statistic title="Chờ chấm" value={overallStats.pending} />
+              </Space>
+              <Divider style={{ margin: '8px 0' }} />
+              <Progress percent={answerProgress.percent} />
+              <Typography.Text type="secondary">
+                Đã trả lời <strong>{answerProgress.answered}</strong>/{answerProgress.total}
+              </Typography.Text>
+              <Divider style={{ margin: '8px 0' }} />
+              <Segmented
+                value={filter}
+                onChange={(v) => setFilter(v as typeof filter)}
+                options={[
+                  { label: 'Tất cả', value: 'ALL' },
+                  { label: 'Đúng', value: 'CORRECT' },
+                  { label: 'Sai', value: 'WRONG' },
+                  { label: 'Chờ chấm', value: 'PENDING' },
+                ]}
+              />
+              <Space wrap>
+                <Link href="/learn">Danh sách đề</Link>
+                <Link href="/learn/history">Quay lại lịch sử</Link>
+              </Space>
+            </Space>
+          </Card>
+        </Space>
+      </Card>
+
+      <Card style={{ marginBottom: 16, borderRadius: 14 }} title="Điểm theo phần">
+        <Space direction="vertical" style={{ width: '100%' }} size="small">
+          {sectionScore.map((s) => (
+            <Card
+              key={s.section?.id ?? '__AUTO__'}
+              type="inner"
+              size="small"
+              title={
+                <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
+                  <strong>{s.section ? `${s.section.code} — ${s.section.title}` : 'Phần tự động'}</strong>
+                  <Tag color="blue">
+                    {s.earned.toFixed(2).replace(/\.00$/, '')}/{s.max.toFixed(2).replace(/\.00$/, '')}
+                  </Tag>
+                </Space>
+              }
+            >
+              <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
+                <Progress
+                  percent={s.max > 0 ? Math.round((s.earned / s.max) * 100) : 0}
+                  size="small"
+                  style={{ width: 240 }}
+                />
+                <Space wrap>
+                  <Tag color="green">Đúng {s.correct}</Tag>
+                  <Tag color="red">Sai {s.wrong}</Tag>
+                  <Tag color="gold">Chờ {s.pending}</Tag>
+                </Space>
+              </Space>
+            </Card>
+          ))}
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            Lưu ý: “Điểm theo phần” dựa trên tổng điểm slot của các câu thuộc phần đó.
+          </Typography.Text>
+        </Space>
+      </Card>
+
+      <Drawer title="Mục lục câu hỏi" placement="right" open={tocOpen} onClose={() => setTocOpen(false)} width={360}>
+        <Space direction="vertical" style={{ width: '100%' }} size="small">
+          {tocItems.map((it) => (
+            <Button
+              key={it.key}
+              onClick={() => {
+                setTocOpen(false);
+                setCurrentEaq(it.key, 'jump');
+              }}
+              style={{ textAlign: 'left', height: 'auto', padding: '10px 12px', whiteSpace: 'normal' }}
+            >
+              <Space direction="vertical" size={2} style={{ width: '100%' }}>
+                <Typography.Text strong>{it.secLabel}</Typography.Text>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {it.poolLabel}
+                </Typography.Text>
+                <Space wrap>
+                  <Tag>{`Câu ${it.idx}`}</Tag>
+                  <Tag>{it.points} điểm</Tag>
+                </Space>
+              </Space>
+            </Button>
+          ))}
+        </Space>
+      </Drawer>
+
+      {isOneByOne && active && (
+        <div className="learnQuestionStage" style={{ marginBottom: 16 }}>
+          <Card style={{ marginBottom: 0, borderRadius: 14 }} title={<strong>{active.secLabel}</strong>}>
+            <div className="learnQuestionViewport">
+              <div
+                key={active.eaq.id}
+                className={[
+                  'learnQuestionSlide',
+                  navAnim === 'next' ? 'learnSlideNext' : navAnim === 'prev' ? 'learnSlidePrev' : 'learnSlideJump',
+                ].join(' ')}
+              >
+                <Card
+                  type="inner"
+                  size="small"
+                  title={
+                    <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
+                      <Space wrap>
+                        <Tag color="blue">{active.poolLabel}</Tag>
+                        <Tag>{`Câu ${active.withinPoolIdx}`}</Tag>
+                        <Tag>{active.eaq.points} điểm</Tag>
+                        {(() => {
+                          const d = detailsByEaqId.get(active.eaq.id);
+                          if (!d) return <Tag>Chưa có kết quả</Tag>;
+                          if (d.isCorrect === true) return <Tag color="green">Đúng</Tag>;
+                          if (d.isCorrect === false) return <Tag color="red">Sai</Tag>;
+                          return <Tag color="gold">Chờ chấm</Tag>;
+                        })()}
+                      </Space>
+                      {flat.length > 0 && (
+                        <Space>
+                          <Button
+                            size="small"
+                            disabled={activeIndex <= 0}
+                            onClick={() => {
+                              const prev = flat[activeIndex - 1];
+                              if (prev) setCurrentEaq(prev.eaq.id, 'prev');
+                            }}
+                          >
+                            Trước
+                          </Button>
+                          <Button
+                            size="small"
+                            disabled={activeIndex >= flat.length - 1}
+                            onClick={() => {
+                              const next = flat[activeIndex + 1];
+                              if (next) setCurrentEaq(next.eaq.id, 'next');
+                            }}
+                          >
+                            Sau
+                          </Button>
+                          <Tag>{`${activeIndex + 1}/${flat.length}`}</Tag>
+                        </Space>
+                      )}
+                    </Space>
+                  }
+                >
+                  <div id={`attempt-q-${active.eaq.id}`} style={{ scrollMarginTop: 88 }}>
+                    <Typography.Paragraph style={{ marginBottom: 12, whiteSpace: 'pre-wrap' }}>
+                      {active.eaq.snapshot?.content || ''}
+                    </Typography.Paragraph>
+                    <Space direction="vertical" style={{ width: '100%' }} size="small">
+                      <Typography.Text type="secondary">
+                        <strong>Bạn chọn:</strong> {fmtAnswer((data.answersState as any)?.[active.eaq.id])}
+                      </Typography.Text>
+                      <Typography.Text type="secondary">
+                        <strong>Đáp án đúng:</strong> {fmtAnswer(active.eaq.snapshot?.correctAnswer)}
+                      </Typography.Text>
+                      {(() => {
+                        const d = detailsByEaqId.get(active.eaq.id);
+                        if (!d) return null;
+                        return (
+                          <>
+                            {d.scoreEarned != null && (
+                              <Typography.Text type="secondary">
+                                <strong>Điểm câu này:</strong> {d.scoreEarned}
+                              </Typography.Text>
+                            )}
+                            {d.teacherComment && d.teacherComment.trim() !== '' && (
+                              <Typography.Paragraph style={{ marginBottom: 0 }}>
+                                <strong>Nhận xét:</strong> {d.teacherComment}
+                              </Typography.Paragraph>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </Space>
+                  </div>
+                </Card>
+              </div>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {!isOneByOne &&
+        groupedBySectionAndPool
+          .map((g) => ({
+            ...g,
+            pools: g.pools.map((p) => ({
+              ...p,
+              items:
+                filter === 'ALL'
+                  ? p.items
+                  : p.items.filter((eaq) => {
+                      const d = detailsByEaqId.get(eaq.id);
+                      if (filter === 'PENDING') return !d || d.isCorrect == null;
+                      if (filter === 'CORRECT') return d?.isCorrect === true;
+                      if (filter === 'WRONG') return d?.isCorrect === false;
+                      return true;
+                    }),
+            })),
+          }))
+          .map((g) => (
+          <Card
+            key={g.section?.id ?? '__AUTO__'}
+            style={{ marginBottom: 16 }}
+            title={
+              <Space wrap>
+                <strong>{g.section ? `${g.section.code} — ${g.section.title}` : 'Phần tự động'}</strong>
+                <Tag>{g.pools.reduce((sum, p) => sum + p.items.length, 0)} câu</Tag>
+              </Space>
+            }
+          >
+            <Space direction="vertical" style={{ width: '100%' }} size="middle">
+              {g.pools.map((p) => (
+                <Card
+                  key={p.key}
+                  type="inner"
+                  size="small"
+                  title={
+                    <Space wrap>
+                      <Tag color={p.key === 'DIRECT' ? 'default' : 'blue'}>{p.title}</Tag>
+                      <Tag>{p.items.length} câu</Tag>
+                    </Space>
+                  }
+                >
+                  {p.items.map((eaq, idx) => (
+                    <div key={eaq.id} id={`attempt-q-${eaq.id}`} style={{ scrollMarginTop: 88 }}>
+                      <Card size="small" style={{ marginBottom: 12 }}>
+                        <Space wrap style={{ width: '100%', justifyContent: 'space-between', marginBottom: 8 }}>
+                          <Space wrap>
+                            <Tag>{`Câu ${idx + 1}`}</Tag>
+                            <Tag>{eaq.points} điểm</Tag>
+                            {(() => {
+                              const d = detailsByEaqId.get(eaq.id);
+                              if (!d) return <Tag>Chưa có kết quả</Tag>;
+                              if (d.isCorrect === true) return <Tag color="green">Đúng</Tag>;
+                              if (d.isCorrect === false) return <Tag color="red">Sai</Tag>;
+                              return <Tag color="gold">Chờ chấm</Tag>;
+                            })()}
+                          </Space>
+                        </Space>
+
+                        <Typography.Paragraph style={{ marginBottom: 12, whiteSpace: 'pre-wrap' }}>
+                          {eaq.snapshot?.content || ''}
+                        </Typography.Paragraph>
+
+                        <Descriptions size="small" column={1} bordered>
+                          <Descriptions.Item label="Bạn chọn">
+                            {fmtAnswer((data.answersState as any)?.[eaq.id])}
+                          </Descriptions.Item>
+                          <Descriptions.Item label="Đáp án đúng">
+                            {fmtAnswer(eaq.snapshot?.correctAnswer)}
+                          </Descriptions.Item>
+                          <Descriptions.Item label="Điểm câu này">
+                            {detailsByEaqId.get(eaq.id)?.scoreEarned ?? '—'}
+                          </Descriptions.Item>
+                          <Descriptions.Item label="Nhận xét">
+                            {detailsByEaqId.get(eaq.id)?.teacherComment?.trim() || '—'}
+                          </Descriptions.Item>
+                        </Descriptions>
+                      </Card>
+                    </div>
+                  ))}
+                </Card>
+              ))}
+            </Space>
+          </Card>
+        ))}
+    </div>
+  );
+}
+

@@ -1,13 +1,14 @@
 'use client';
 
 import { SaveOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Checkbox, Input, Radio, Space, Tag, Typography, Upload, message } from 'antd';
+import { Alert, Button, Card, Checkbox, Drawer, Progress, Input, Radio, Space, Tag, Typography, Upload, message } from 'antd';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch, getToken, presignUpload, registerSubmission } from '@/lib/api';
 import { createAttemptsSocket } from '@/lib/realtime';
 import type { Socket } from 'socket.io-client';
+import { PageHeader } from '@/components/learn/PageHeader';
 
 const CLIENT_META = '__client' as const;
 
@@ -98,9 +99,13 @@ export default function AttemptPage() {
   const [saving, setSaving] = useState(false);
   const [lastSaveOk, setLastSaveOk] = useState<Date | null>(null);
   const [wsState, setWsState] = useState<'idle' | 'connected' | 'disconnected'>('idle');
+  const [tocOpen, setTocOpen] = useState(false);
+  const [activeEaqId, setActiveEaqId] = useState<string | null>(null);
+  const [navAnim, setNavAnim] = useState<'next' | 'prev' | 'jump'>('jump');
 
   const valuesRef = useRef(values);
   valuesRef.current = values;
+  const doneRef = useRef(false);
 
   const socketRef = useRef<Socket | null>(null);
   const scrolledRef = useRef(false);
@@ -311,6 +316,61 @@ export default function AttemptPage() {
     });
   }, [groupedBySection]);
 
+  const answerProgress = useMemo(() => {
+    const total = rows.length || 0;
+    let answered = 0;
+    for (const r of rows) {
+      const v = values[r.id];
+      if (v === undefined || v === null) continue;
+      if (Array.isArray(v) && v.length === 0) continue;
+      if (typeof v === 'string' && v.trim() === '') continue;
+      answered += 1;
+    }
+    return { total, answered, percent: total > 0 ? Math.round((answered / total) * 100) : 0 };
+  }, [rows, values]);
+
+  const tocItems = useMemo(() => {
+    return groupedBySectionAndPool.flatMap((sec) => {
+      const secLabel = sec.section ? `${sec.section.code} — ${sec.section.title}` : 'Phần tự động';
+      return sec.pools.flatMap((p) => {
+        return p.items.map((eaq, idx) => ({
+          key: eaq.id,
+          secLabel,
+          poolLabel: p.title,
+          idx: idx + 1,
+          points: eaq.points,
+          answered: (() => {
+            const v = values[eaq.id];
+            if (v === undefined || v === null) return false;
+            if (Array.isArray(v)) return v.length > 0;
+            if (typeof v === 'string') return v.trim() !== '';
+            return true;
+          })(),
+        }));
+      });
+    });
+  }, [groupedBySectionAndPool, values]);
+
+  const setCurrentEaq = useCallback((id: string, cause?: 'next' | 'prev' | 'jump') => {
+    setNavAnim(cause ?? 'jump');
+    setActiveEaqId(id);
+    // Khi đang làm bài: lưu meta để lần sau cuộn đúng câu.
+    // Khi đã nộp/xem lịch sử: chỉ điều hướng UI, không ghi vào answersState.
+    if (!doneRef.current) {
+      setValues((prev) => ({
+        ...prev,
+        [CLIENT_META]: {
+          ...getClientMeta(prev),
+          currentEaqId: id,
+          lastTouchedAt: new Date().toISOString(),
+        },
+      }));
+    }
+    requestAnimationFrame(() => {
+      document.getElementById(`attempt-q-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, []);
+
   // tick: nhịp 1 giây để đồng hồ đếm ngược cập nhật (tick chỉ dùng để kích hoạt re-render)
   const remainingSec = (() => {
     if (!data?.startTime || data.exam?.timeLimitMins == null || data.exam.timeLimitMins <= 0) return null;
@@ -356,10 +416,21 @@ export default function AttemptPage() {
       });
       target = firstEmpty?.id || rows[0].id;
     }
+    setActiveEaqId(target || rows[0].id);
     requestAnimationFrame(() => {
       document.getElementById(`attempt-q-${target}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   }, [loading, data?.id, data?.status, rows]);
+
+  // Đồng bộ activeEaqId nếu user đã làm bài (patchAnswer set currentEaqId)
+  useEffect(() => {
+    // Khi xem lịch sử/đã nộp: không auto-sync theo __client, để nút Trước/Sau hoạt động.
+    if (doneRef.current) return;
+    const meta = getClientMeta(values);
+    if (meta.currentEaqId && meta.currentEaqId !== activeEaqId) {
+      setActiveEaqId(meta.currentEaqId);
+    }
+  }, [values, activeEaqId]);
 
   const save = async () => {
     await flushSave(values, { silent: false });
@@ -498,15 +569,169 @@ export default function AttemptPage() {
     return <Typography.Text type="secondary">Dạng câu {t || 'không xác định'} — nhập JSON tại chỗ (dev).</Typography.Text>;
   };
 
+  const renderQOneByOne = (eaq: Eaq) => {
+    const snap = eaq.snapshot || {};
+    const t = snap.type || '';
+    const opts = Array.isArray(snap.options) ? (snap.options as string[]) : [];
+    const letters = optionLetters(opts.length);
+    const v = values[eaq.id];
+
+    const onPickSingle = (val: string) => patchAnswer(eaq, val);
+    const onToggleMulti = (val: string) => {
+      const arr = Array.isArray(v) ? (v as string[]) : [];
+      const next = arr.includes(val) ? arr.filter((x) => x !== val) : [...arr, val];
+      patchAnswer(eaq, next);
+    };
+
+    if (t === 'SINGLE_CHOICE' || t === 'LISTENING_MC' || t === 'READING_MC' || t === 'ERROR_IDENTIFICATION' || t === 'OFFICE_TASK') {
+      const cur = typeof v === 'string' ? v : '';
+      return (
+        <>
+          <div className="learnQuizHint">
+            <Typography.Text type="secondary">Chọn đúng <strong>1</strong> đáp án.</Typography.Text>
+            <Tag color="blue">1 đáp án</Tag>
+          </div>
+          <div className="learnQuizOptions">
+            {opts.map((opt, i) => {
+              const key = letters[i];
+              const selected = cur === key;
+              return (
+                <div
+                  key={key}
+                  className={['learnQuizOption', 'learnQuizOptionSingle', selected ? 'learnQuizOptionSelected' : ''].join(' ')}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onPickSingle(key)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') onPickSingle(key);
+                  }}
+                >
+                  <div className="learnQuizLetter">{key}</div>
+                  <div className="learnQuizOptionText">{opt}</div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      );
+    }
+
+    if (t === 'MULTI_CHOICE') {
+      const arr = Array.isArray(v) ? (v as string[]) : [];
+      return (
+        <>
+          <div className="learnQuizHint">
+            <Typography.Text type="secondary">
+              Câu này cho phép <strong>chọn nhiều</strong> đáp án (bấm lại để bỏ chọn).
+            </Typography.Text>
+            <Tag color="purple">Nhiều đáp án</Tag>
+          </div>
+          <div className="learnQuizOptions">
+            {opts.map((opt, i) => {
+              const key = letters[i];
+              const selected = arr.includes(key);
+              return (
+                <div
+                  key={key}
+                  className={['learnQuizOption', 'learnQuizOptionMulti', selected ? 'learnQuizOptionSelected' : ''].join(' ')}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onToggleMulti(key)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') onToggleMulti(key);
+                  }}
+                >
+                  <div className="learnQuizLetter">{key}</div>
+                  <div className="learnQuizOptionText">{opt}</div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      );
+    }
+
+    if (t === 'ESSAY') {
+      const files = (data?.submissionFiles || []).filter((f) => f.questionId === eaq.questionId);
+      return (
+        <Space direction="vertical" style={{ width: '100%' }} size="middle">
+          <Input.TextArea
+            rows={6}
+            value={typeof v === 'string' ? v : ''}
+            onChange={(e) => patchAnswer(eaq, e.target.value)}
+            placeholder="Viết câu trả lời…"
+          />
+          {files.length > 0 && (
+            <Typography.Text type="secondary">
+              Đã đính kèm:{' '}
+              {files.map((f) => (
+                <a key={f.id} href={f.storageUrl} target="_blank" rel="noreferrer" style={{ marginRight: 8 }}>
+                  {f.fileName}
+                </a>
+              ))}
+            </Typography.Text>
+          )}
+        </Space>
+      );
+    }
+
+    return <Typography.Text type="secondary">Dạng câu {t || 'không xác định'}.</Typography.Text>;
+  };
+
+  const done = data?.status ? data.status !== 'IN_PROGRESS' : true;
+  const isOneByOne = data?.exam?.displayMode === 'ONE_BY_ONE';
+
+  const flat = useMemo(() => {
+    // flatten theo thứ tự hiển thị: section -> pool -> items
+    return groupedBySectionAndPool.flatMap((sec) =>
+      sec.pools.flatMap((p) =>
+        p.items.map((eaq, idx) => ({
+          eaq,
+          secLabel: sec.section ? `${sec.section.code} — ${sec.section.title}` : 'Phần tự động',
+          poolLabel: p.title,
+          withinPoolIdx: idx + 1,
+        })),
+      ),
+    );
+  }, [groupedBySectionAndPool]);
+
+  const activeIndex = useMemo(() => {
+    if (!flat.length) return 0;
+    const id = activeEaqId || getClientMeta(values).currentEaqId;
+    const i = id ? flat.findIndex((x) => x.eaq.id === id) : -1;
+    return i >= 0 ? i : 0;
+  }, [flat, activeEaqId, values]);
+
+  const active = flat[activeIndex];
+
   if (loading || !data) {
     return <Typography.Text>Đang tải…</Typography.Text>;
   }
 
-  const done = data.status !== 'IN_PROGRESS';
+  doneRef.current = data.status !== 'IN_PROGRESS';
 
   return (
     <div>
-      <Typography.Title level={4}>{data.exam.title}</Typography.Title>
+      <PageHeader
+        title={data.exam.title}
+        subtitle="Làm bài và nộp kết quả. Hệ thống tự lưu đáp án."
+        crumbs={[{ label: 'Ôn luyện', href: '/learn' }, { label: 'Làm bài' }]}
+        extra={
+          <Space wrap>
+            {!done && (
+              <>
+                <Button icon={<SaveOutlined />} onClick={save} loading={saving}>
+                  Lưu nháp
+                </Button>
+                <Button type="primary" icon={<SendOutlined />} onClick={submit} style={{ background: '#059669' }}>
+                  Nộp bài
+                </Button>
+              </>
+            )}
+            <Button onClick={() => setTocOpen(true)}>Mục lục</Button>
+          </Space>
+        }
+      />
 
       {!done && remainingSec != null && (
         <Alert
@@ -563,22 +788,161 @@ export default function AttemptPage() {
         />
       )}
 
-      <Space style={{ marginBottom: 16 }} wrap>
-        {!done && (
-          <>
-            <Button icon={<SaveOutlined />} onClick={save} loading={saving}>
-              Lưu nháp
-            </Button>
-            <Button type="primary" icon={<SendOutlined />} onClick={submit} style={{ background: '#059669' }}>
-              Nộp bài
-            </Button>
-          </>
-        )}
-        <Link href="/learn/history">Lịch sử</Link>
-        <Link href="/learn">Danh sách đề</Link>
-      </Space>
+      <Card style={{ marginBottom: 16, borderRadius: 14 }}>
+        <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
+          <Space>
+            <Progress
+              percent={answerProgress.percent}
+              size="small"
+              style={{ width: 200 }}
+            />
+            <Typography.Text type="secondary">
+              Đã trả lời <strong>{answerProgress.answered}</strong>/{answerProgress.total}
+            </Typography.Text>
+          </Space>
+          <Space wrap>
+            <Link href="/learn/history">Lịch sử</Link>
+            <Link href="/learn">Danh sách đề</Link>
+          </Space>
+        </Space>
+      </Card>
 
-      {groupedBySectionAndPool.map((g) => (
+      <Drawer
+        title="Mục lục câu hỏi"
+        placement="right"
+        open={tocOpen}
+        onClose={() => setTocOpen(false)}
+        width={360}
+      >
+        <Space direction="vertical" style={{ width: '100%' }} size="small">
+          {tocItems.map((it) => (
+            <Button
+              key={it.key}
+              type={it.answered ? 'default' : 'dashed'}
+              onClick={() => {
+                setTocOpen(false);
+                setCurrentEaq(it.key, 'jump');
+              }}
+              style={{ textAlign: 'left', height: 'auto', padding: '10px 12px', whiteSpace: 'normal' }}
+            >
+              <Space direction="vertical" size={2} style={{ width: '100%' }}>
+                <Typography.Text strong>
+                  {it.secLabel}
+                </Typography.Text>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {it.poolLabel}
+                </Typography.Text>
+                <Space wrap>
+                  <Tag color={it.answered ? 'green' : 'default'}>{it.answered ? 'Đã làm' : 'Chưa làm'}</Tag>
+                  <Tag>{`Câu ${it.idx}`}</Tag>
+                  <Tag>{it.points} điểm</Tag>
+                </Space>
+              </Space>
+            </Button>
+          ))}
+        </Space>
+      </Drawer>
+
+      {isOneByOne && active && (
+        <div className="learnQuestionStage" style={{ marginBottom: 16 }}>
+          <div className="learnQuizFrame learnQuestionViewport">
+            <div
+              key={active.eaq.id}
+              className={[
+                'learnQuestionSlide',
+                navAnim === 'next' ? 'learnSlideNext' : navAnim === 'prev' ? 'learnSlidePrev' : 'learnSlideJump',
+              ].join(' ')}
+            >
+              <div className="learnQuizTopbar">
+                <div className="learnQuizMetaLeft">
+                  <Tag color="blue">{active.secLabel}</Tag>
+                  <Tag>{active.poolLabel}</Tag>
+                  <Tag>{`Câu ${activeIndex + 1}/${flat.length}`}</Tag>
+                  <Tag>{active.eaq.points} điểm</Tag>
+                  {done && (() => {
+                    const d = detailsByEaqId.get(active.eaq.id);
+                    if (!d) return <Tag>Chưa có kết quả</Tag>;
+                    if (d.isCorrect === true) return <Tag color="green">Đúng</Tag>;
+                    if (d.isCorrect === false) return <Tag color="red">Sai</Tag>;
+                    return <Tag color="gold">Chờ chấm</Tag>;
+                  })()}
+                </div>
+
+                {flat.length > 0 && (
+                  <Space>
+                    <Button
+                      size="small"
+                      disabled={activeIndex <= 0}
+                      onClick={() => {
+                        const prev = flat[activeIndex - 1];
+                        if (prev) setCurrentEaq(prev.eaq.id, 'prev');
+                      }}
+                    >
+                      Trước
+                    </Button>
+                    <Button
+                      size="small"
+                      disabled={activeIndex >= flat.length - 1}
+                      onClick={() => {
+                        const next = flat[activeIndex + 1];
+                        if (next) setCurrentEaq(next.eaq.id, 'next');
+                      }}
+                    >
+                      Sau
+                    </Button>
+                  </Space>
+                )}
+              </div>
+
+              <div className="learnQuizBody" id={`attempt-q-${active.eaq.id}`} style={{ scrollMarginTop: 88 }}>
+                <div className="learnQuizQuestionBox">
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    Câu hỏi
+                  </Typography.Text>
+                  <Typography.Title level={5} style={{ margin: '6px 0 0 0' }}>
+                    {active.eaq.snapshot?.content || ''}
+                  </Typography.Title>
+                </div>
+
+                {!done && renderQOneByOne(active.eaq)}
+
+                {done && (
+                  <Card type="inner" size="small" title="Kết quả câu này">
+                    <Space direction="vertical" style={{ width: '100%' }} size="small">
+                      <Typography.Text type="secondary">
+                        <strong>Bạn chọn:</strong> {fmtAnswer(values[active.eaq.id])}
+                      </Typography.Text>
+                      <Typography.Text type="secondary">
+                        <strong>Đáp án đúng:</strong> {fmtAnswer(active.eaq.snapshot?.correctAnswer)}
+                      </Typography.Text>
+                      {(() => {
+                        const d = detailsByEaqId.get(active.eaq.id);
+                        if (!d) return null;
+                        return (
+                          <>
+                            {d.scoreEarned != null && (
+                              <Typography.Text type="secondary">
+                                <strong>Điểm câu này:</strong> {d.scoreEarned}
+                              </Typography.Text>
+                            )}
+                            {d.teacherComment && d.teacherComment.trim() !== '' && (
+                              <Typography.Paragraph style={{ marginBottom: 0 }}>
+                                <strong>Nhận xét:</strong> {d.teacherComment}
+                              </Typography.Paragraph>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </Space>
+                  </Card>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!isOneByOne && groupedBySectionAndPool.map((g) => (
         <Card
           key={g.section?.id ?? '__AUTO__'}
           style={{ marginBottom: 16 }}
@@ -604,12 +968,22 @@ export default function AttemptPage() {
               >
                 {p.items.map((eaq, idx) => (
                   <div key={eaq.id} id={`attempt-q-${eaq.id}`} style={{ scrollMarginTop: 88 }}>
-                    <Card
-                      size="small"
-                      style={{ marginBottom: 12 }}
-                      title={
-                        <Space wrap>
-                          <span>{`Câu ${idx + 1} (${eaq.points} điểm)`}</span>
+                    <div className="learnQuizFrame" style={{ marginBottom: 12 }}>
+                      <div className="learnQuizTopbar">
+                        <div className="learnQuizMetaLeft">
+                          <Tag>{`Câu ${idx + 1}/${p.items.length}`}</Tag>
+                          <Tag>{eaq.points} điểm</Tag>
+                          {(() => {
+                            const t = eaq.snapshot?.type || '';
+                            if (t === 'MULTI_CHOICE') return <Tag color="purple">Nhiều đáp án</Tag>;
+                            if (t) return <Tag color="blue">1 đáp án</Tag>;
+                            return null;
+                          })()}
+                          {(() => {
+                            const v = values[eaq.id];
+                            const answered = v != null && (Array.isArray(v) ? v.length > 0 : String(v).trim() !== '');
+                            return <Tag color={answered ? 'green' : 'default'}>{answered ? 'Đã làm' : 'Chưa làm'}</Tag>;
+                          })()}
                           {done && (() => {
                             const d = detailsByEaqId.get(eaq.id);
                             if (!d) return <Tag>Chưa có kết quả</Tag>;
@@ -617,43 +991,54 @@ export default function AttemptPage() {
                             if (d.isCorrect === false) return <Tag color="red">Sai</Tag>;
                             return <Tag color="gold">Chờ chấm</Tag>;
                           })()}
-                        </Space>
-                      }
-                    >
-                      <Typography.Paragraph style={{ marginBottom: 12, whiteSpace: 'pre-wrap' }}>
-                        {eaq.snapshot?.content || ''}
-                      </Typography.Paragraph>
-                      {!done && renderQ(eaq)}
+                        </div>
+                        <Tag color={p.key === 'DIRECT' ? 'default' : 'blue'}>{p.title}</Tag>
+                      </div>
 
-                      {done && (
-                        <Space direction="vertical" style={{ width: '100%' }} size="small">
-                          <Typography.Text type="secondary">
-                            <strong>Bạn chọn:</strong> {fmtAnswer(values[eaq.id])}
+                      <div className="learnQuizBody">
+                        <div className="learnQuizQuestionBox">
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            Câu hỏi
                           </Typography.Text>
-                          <Typography.Text type="secondary">
-                            <strong>Đáp án đúng:</strong> {fmtAnswer(eaq.snapshot?.correctAnswer)}
-                          </Typography.Text>
-                          {(() => {
-                            const d = detailsByEaqId.get(eaq.id);
-                            if (!d) return null;
-                            return (
-                              <>
-                                {d.scoreEarned != null && (
-                                  <Typography.Text type="secondary">
-                                    <strong>Điểm câu này:</strong> {d.scoreEarned}
-                                  </Typography.Text>
-                                )}
-                                {d.teacherComment && d.teacherComment.trim() !== '' && (
-                                  <Typography.Paragraph style={{ marginBottom: 0 }}>
-                                    <strong>Nhận xét:</strong> {d.teacherComment}
-                                  </Typography.Paragraph>
-                                )}
-                              </>
-                            );
-                          })()}
-                        </Space>
-                      )}
-                    </Card>
+                          <Typography.Title level={5} style={{ margin: '6px 0 0 0', whiteSpace: 'pre-wrap' }}>
+                            {eaq.snapshot?.content || ''}
+                          </Typography.Title>
+                        </div>
+
+                        {!done && (eaq.snapshot?.type === 'ESSAY' ? renderQ(eaq) : renderQOneByOne(eaq))}
+
+                        {done && (
+                          <Card type="inner" size="small" title="Kết quả câu này">
+                            <Space direction="vertical" style={{ width: '100%' }} size="small">
+                              <Typography.Text type="secondary">
+                                <strong>Bạn chọn:</strong> {fmtAnswer(values[eaq.id])}
+                              </Typography.Text>
+                              <Typography.Text type="secondary">
+                                <strong>Đáp án đúng:</strong> {fmtAnswer(eaq.snapshot?.correctAnswer)}
+                              </Typography.Text>
+                              {(() => {
+                                const d = detailsByEaqId.get(eaq.id);
+                                if (!d) return null;
+                                return (
+                                  <>
+                                    {d.scoreEarned != null && (
+                                      <Typography.Text type="secondary">
+                                        <strong>Điểm câu này:</strong> {d.scoreEarned}
+                                      </Typography.Text>
+                                    )}
+                                    {d.teacherComment && d.teacherComment.trim() !== '' && (
+                                      <Typography.Paragraph style={{ marginBottom: 0 }}>
+                                        <strong>Nhận xét:</strong> {d.teacherComment}
+                                      </Typography.Paragraph>
+                                    )}
+                                  </>
+                                );
+                              })()}
+                            </Space>
+                          </Card>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 ))}
                 {p.items.length === 0 && <Typography.Text type="secondary">Không có câu.</Typography.Text>}
