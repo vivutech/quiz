@@ -1,5 +1,15 @@
+import type { QuestionDifficulty } from '@prisma/client';
+
 /** matrix_config trên exams — đề động khi Start */
-export type MatrixRow = { topicId: string; count: number; points: number };
+export type MatrixRow = {
+  topicId: string;
+  count: number;
+  points: number;
+  /** Nếu có: chỉ random câu thuộc topic + độ khó này. Nếu không: mọi độ khó trong topic. */
+  difficulty?: QuestionDifficulty;
+};
+
+const VALID_DIFFICULTY = new Set<string>(['EASY', 'MEDIUM', 'HARD']);
 
 export function parseMatrixRows(raw: unknown): MatrixRow[] {
   if (!raw || typeof raw !== 'object') return [];
@@ -16,7 +26,13 @@ export function parseMatrixRows(raw: unknown): MatrixRow[] {
     const pointsRaw = row.points != null ? Number(row.points) : 1;
     const points = Number.isFinite(pointsRaw) && pointsRaw >= 0 ? pointsRaw : 1;
     if (count === 0) continue;
-    out.push({ topicId, count, points });
+    let difficulty: QuestionDifficulty | undefined;
+    if (row.difficulty != null && typeof row.difficulty === 'string' && VALID_DIFFICULTY.has(row.difficulty)) {
+      difficulty = row.difficulty as QuestionDifficulty;
+    }
+    const item: MatrixRow = { topicId, count, points };
+    if (difficulty) item.difficulty = difficulty;
+    out.push(item);
   }
   return out;
 }

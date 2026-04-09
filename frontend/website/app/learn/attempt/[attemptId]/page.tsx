@@ -30,6 +30,11 @@ type Eaq = {
   orderIndex: number;
   snapshot: Snap | null;
   points: string;
+  examQuestion?: {
+    id: string;
+    section: { id: string; code: string; title: string; orderIndex: number } | null;
+    group?: { id: string; code: string; pickCount: number } | null;
+  } | null;
 };
 
 type AttemptRes = {
@@ -267,6 +272,44 @@ export default function AttemptPage() {
   }, [data?.id, data?.status]);
 
   const rows = useMemo(() => [...(data?.examAttemptQuestions || [])].sort((a, b) => a.orderIndex - b.orderIndex), [data]);
+
+  const groupedBySection = useMemo(() => {
+    type Sec = { id: string; code: string; title: string; orderIndex: number } | null;
+    const fallback: Sec = { id: '__AUTO__', code: 'AUTO', title: 'Phần tự động', orderIndex: 999 };
+    const m = new Map<string, { section: Sec; items: Eaq[] }>();
+    for (const r of rows) {
+      const sec = r.examQuestion?.section ?? fallback;
+      const key = sec ? `${sec.orderIndex}:${sec.id}` : '999:__AUTO__';
+      const cur = m.get(key);
+      if (cur) cur.items.push(r);
+      else m.set(key, { section: sec, items: [r] });
+    }
+    return [...m.entries()]
+      .sort((a, b) => {
+        const ao = a[1].section?.orderIndex ?? 999;
+        const bo = b[1].section?.orderIndex ?? 999;
+        return ao - bo;
+      })
+      .map(([, v]) => v);
+  }, [rows]);
+
+  const groupedBySectionAndPool = useMemo(() => {
+    return groupedBySection.map((sec) => {
+      const pm = new Map<
+        string,
+        { key: string; title: string; items: Eaq[]; meta?: { pickCount?: number } }
+      >();
+      for (const r of sec.items) {
+        const g = r.examQuestion?.group;
+        const k = g?.code ? `POOL:${g.code}` : 'DIRECT';
+        const title = g?.code ? `Pool ${g.code} (lấy ${g.pickCount})` : 'Câu trong phần';
+        const cur = pm.get(k);
+        if (cur) cur.items.push(r);
+        else pm.set(k, { key: k, title, items: [r], meta: g ? { pickCount: g.pickCount } : undefined });
+      }
+      return { section: sec.section, pools: [...pm.values()] };
+    });
+  }, [groupedBySection]);
 
   // tick: nhịp 1 giây để đồng hồ đếm ngược cập nhật (tick chỉ dùng để kích hoạt re-render)
   const remainingSec = (() => {
@@ -535,58 +578,89 @@ export default function AttemptPage() {
         <Link href="/learn">Danh sách đề</Link>
       </Space>
 
-      {rows.map((eaq, idx) => (
-        <div key={eaq.id} id={`attempt-q-${eaq.id}`} style={{ scrollMarginTop: 88 }}>
-          <Card
-            style={{ marginBottom: 16 }}
-            title={
-              <Space wrap>
-                <span>{`Câu ${idx + 1} (${eaq.points} điểm)`}</span>
-                {done && (() => {
-                  const d = detailsByEaqId.get(eaq.id);
-                  if (!d) return <Tag>Chưa có kết quả</Tag>;
-                  if (d.isCorrect === true) return <Tag color="green">Đúng</Tag>;
-                  if (d.isCorrect === false) return <Tag color="red">Sai</Tag>;
-                  return <Tag color="gold">Chờ chấm</Tag>;
-                })()}
-              </Space>
-            }
-          >
-            <Typography.Paragraph style={{ marginBottom: 12, whiteSpace: 'pre-wrap' }}>
-              {eaq.snapshot?.content || ''}
-            </Typography.Paragraph>
-            {!done && renderQ(eaq)}
+      {groupedBySectionAndPool.map((g) => (
+        <Card
+          key={g.section?.id ?? '__AUTO__'}
+          style={{ marginBottom: 16 }}
+          title={
+            <Space wrap>
+              <strong>{g.section ? `${g.section.code} — ${g.section.title}` : 'Phần tự động'}</strong>
+              <Tag>{g.pools.reduce((sum, p) => sum + p.items.length, 0)} câu</Tag>
+            </Space>
+          }
+        >
+          <Space direction="vertical" style={{ width: '100%' }} size="middle">
+            {g.pools.map((p) => (
+              <Card
+                key={p.key}
+                type="inner"
+                size="small"
+                title={
+                  <Space wrap>
+                    <Tag color={p.key === 'DIRECT' ? 'default' : 'blue'}>{p.title}</Tag>
+                    <Tag>{p.items.length} câu</Tag>
+                  </Space>
+                }
+              >
+                {p.items.map((eaq, idx) => (
+                  <div key={eaq.id} id={`attempt-q-${eaq.id}`} style={{ scrollMarginTop: 88 }}>
+                    <Card
+                      size="small"
+                      style={{ marginBottom: 12 }}
+                      title={
+                        <Space wrap>
+                          <span>{`Câu ${idx + 1} (${eaq.points} điểm)`}</span>
+                          {done && (() => {
+                            const d = detailsByEaqId.get(eaq.id);
+                            if (!d) return <Tag>Chưa có kết quả</Tag>;
+                            if (d.isCorrect === true) return <Tag color="green">Đúng</Tag>;
+                            if (d.isCorrect === false) return <Tag color="red">Sai</Tag>;
+                            return <Tag color="gold">Chờ chấm</Tag>;
+                          })()}
+                        </Space>
+                      }
+                    >
+                      <Typography.Paragraph style={{ marginBottom: 12, whiteSpace: 'pre-wrap' }}>
+                        {eaq.snapshot?.content || ''}
+                      </Typography.Paragraph>
+                      {!done && renderQ(eaq)}
 
-            {done && (
-              <Space direction="vertical" style={{ width: '100%' }} size="small">
-                <Typography.Text type="secondary">
-                  <strong>Bạn chọn:</strong> {fmtAnswer(values[eaq.id])}
-                </Typography.Text>
-                <Typography.Text type="secondary">
-                  <strong>Đáp án đúng:</strong> {fmtAnswer(eaq.snapshot?.correctAnswer)}
-                </Typography.Text>
-                {(() => {
-                  const d = detailsByEaqId.get(eaq.id);
-                  if (!d) return null;
-                  return (
-                    <>
-                      {d.scoreEarned != null && (
-                        <Typography.Text type="secondary">
-                          <strong>Điểm câu này:</strong> {d.scoreEarned}
-                        </Typography.Text>
+                      {done && (
+                        <Space direction="vertical" style={{ width: '100%' }} size="small">
+                          <Typography.Text type="secondary">
+                            <strong>Bạn chọn:</strong> {fmtAnswer(values[eaq.id])}
+                          </Typography.Text>
+                          <Typography.Text type="secondary">
+                            <strong>Đáp án đúng:</strong> {fmtAnswer(eaq.snapshot?.correctAnswer)}
+                          </Typography.Text>
+                          {(() => {
+                            const d = detailsByEaqId.get(eaq.id);
+                            if (!d) return null;
+                            return (
+                              <>
+                                {d.scoreEarned != null && (
+                                  <Typography.Text type="secondary">
+                                    <strong>Điểm câu này:</strong> {d.scoreEarned}
+                                  </Typography.Text>
+                                )}
+                                {d.teacherComment && d.teacherComment.trim() !== '' && (
+                                  <Typography.Paragraph style={{ marginBottom: 0 }}>
+                                    <strong>Nhận xét:</strong> {d.teacherComment}
+                                  </Typography.Paragraph>
+                                )}
+                              </>
+                            );
+                          })()}
+                        </Space>
                       )}
-                      {d.teacherComment && d.teacherComment.trim() !== '' && (
-                        <Typography.Paragraph style={{ marginBottom: 0 }}>
-                          <strong>Nhận xét:</strong> {d.teacherComment}
-                        </Typography.Paragraph>
-                      )}
-                    </>
-                  );
-                })()}
-              </Space>
-            )}
-          </Card>
-        </div>
+                    </Card>
+                  </div>
+                ))}
+                {p.items.length === 0 && <Typography.Text type="secondary">Không có câu.</Typography.Text>}
+              </Card>
+            ))}
+          </Space>
+        </Card>
       ))}
 
       {!done && (

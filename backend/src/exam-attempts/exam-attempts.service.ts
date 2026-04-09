@@ -291,6 +291,13 @@ export class ExamAttemptsService {
           orderBy: { orderIndex: 'asc' },
           include: {
             question: { select: { id: true, type: true, topicId: true } },
+            examQuestion: {
+              select: {
+                id: true,
+                section: { select: { id: true, code: true, title: true, orderIndex: true } },
+                group: { select: { id: true, code: true, pickCount: true } },
+              },
+            },
           },
         },
         attemptDetails: true,
@@ -356,15 +363,22 @@ export class ExamAttemptsService {
         if (!section) {
           throw new BadRequestException('Đề động cần ít nhất một phần thi (exam_sections)');
         }
+        // Enforce: không trùng câu giữa các dòng (kể cả cùng topic xuất hiện nhiều lần).
+        const usedQuestionIds = new Set<string>();
         for (const row of matrixRows) {
-          const pool = await tx.question.findMany({ where: { topicId: row.topicId } });
+          const whereQ: Prisma.QuestionWhereInput = { topicId: row.topicId };
+          if (row.difficulty) whereQ.difficulty = row.difficulty;
+          const poolAll = await tx.question.findMany({ where: whereQ });
+          const pool = poolAll.filter((q) => !usedQuestionIds.has(q.id));
           const picks = pickRandom(pool, row.count);
           if (picks.length < row.count) {
+            const dim = row.difficulty ? ` + độ khó ${row.difficulty}` : '';
             throw new BadRequestException(
-              `Không đủ câu trong topic ${row.topicId} (cần ${row.count}, có ${picks.length})`,
+              `Không đủ câu trong topic ${row.topicId}${dim} (cần ${row.count}, còn ${picks.length})`,
             );
           }
           for (const q of picks) {
+            usedQuestionIds.add(q.id);
             const snap = buildSnapshot(q);
             await tx.examAttemptQuestion.create({
               data: {

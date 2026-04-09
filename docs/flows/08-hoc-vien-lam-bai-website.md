@@ -23,6 +23,14 @@
 | Nộp bài | `POST` | `/api/attempts/:id/submit` |
 | Lịch sử của tôi | `GET` | `/api/attempts/me` |
 
+### Nhóm hiển thị theo Phần / Pool (Website)
+
+- Website hiển thị câu theo 3 tầng: **Phần thi → Pool (mã pool) → Danh sách câu**.
+- Dữ liệu cần cho UI lấy từ `GET /api/attempts/:id`:
+  - `examAttemptQuestions[].examQuestion.section` (code/title/orderIndex) — nếu câu sinh từ slot/pool.
+  - `examAttemptQuestions[].examQuestion.group` (code/pickCount) — nếu câu sinh từ pool.
+  - Với câu sinh từ đề động ma trận (không có `examQuestionId`), UI gom vào nhóm fallback **"Phần tự động"**.
+
 ## 4. Case & hướng dẫn sử dụng (Website)
 
 ### Case A — Làm bài lần đầu

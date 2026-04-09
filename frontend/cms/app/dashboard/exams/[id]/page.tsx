@@ -16,14 +16,16 @@ import {
   Modal,
   Select,
   Space,
+  Switch,
   Table,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 
 type PoolGroup = {
@@ -49,7 +51,9 @@ type ExamDetail = {
   timeLimitMins: number | null;
   displayMode: string;
   isDynamic?: boolean;
-  matrixConfig?: { rows?: { topicId: string; count: number; points?: number }[] };
+  matrixConfig?: {
+    rows?: { topicId: string; count: number; points?: number; difficulty?: string }[];
+  };
   sections: ExamSection[];
   examQuestions: {
     id: string;
@@ -63,7 +67,32 @@ type ExamDetail = {
   }[];
 };
 
-type QOpt = { id: string; content: string; type: string };
+type QuestionDifficulty = 'EASY' | 'MEDIUM' | 'HARD';
+const MATRIX_DIFFICULTIES = new Set<QuestionDifficulty>(['EASY', 'MEDIUM', 'HARD']);
+
+type QOpt = { id: string; content: string; type: string; topicId: string; difficulty?: string };
+type TopicOpt = { id: string; name: string; category?: { name: string } };
+type MatrixRow = { topicId: string; count: number; points: number; difficulty?: QuestionDifficulty };
+
+function matrixSegmentKey(topicId: string, difficulty?: QuestionDifficulty): string {
+  return `${topicId}|${difficulty ?? 'ALL'}`;
+}
+
+function parseMatrixSegmentKey(key: string): { topicId: string; difficulty?: QuestionDifficulty } {
+  const i = key.indexOf('|');
+  if (i < 0) return { topicId: key };
+  const topicId = key.slice(0, i);
+  const rest = key.slice(i + 1);
+  if (rest === 'ALL') return { topicId };
+  if (MATRIX_DIFFICULTIES.has(rest as QuestionDifficulty)) return { topicId, difficulty: rest as QuestionDifficulty };
+  return { topicId };
+}
+
+const DIFFICULTY_LABELS: Record<QuestionDifficulty, string> = {
+  EASY: 'Dễ',
+  MEDIUM: 'Trung bình',
+  HARD: 'Khó',
+};
 
 const EXAM_STATUS_LABELS: Record<string, string> = {
   DRAFT: 'Nháp',
@@ -79,14 +108,58 @@ const ATTEMPT_STATUS_LABELS: Record<string, string> = {
   EXPIRED: 'Hết giờ',
 };
 
+const QUESTION_TYPE_LABELS: Record<string, string> = {
+  SINGLE_CHOICE: 'Trắc nghiệm 1 đáp án',
+  MULTI_CHOICE: 'Trắc nghiệm nhiều đáp án',
+  LISTENING_MC: 'Nghe hiểu (trắc nghiệm)',
+  READING_MC: 'Đọc hiểu (trắc nghiệm)',
+  ERROR_IDENTIFICATION: 'Tìm lỗi sai',
+  OFFICE_TASK: 'Bài tập tin học',
+  ESSAY: 'Tự luận',
+};
+
+function questionTypeLabel(type: string | undefined | null): string {
+  if (!type) return '—';
+  return QUESTION_TYPE_LABELS[type] ?? type;
+}
+
+function normalizeMatrixRows(raw: unknown): MatrixRow[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const rows = (raw as { rows?: unknown }).rows;
+  if (!Array.isArray(rows)) return [];
+  const out: MatrixRow[] = [];
+  for (const r of rows) {
+    if (!r || typeof r !== 'object') continue;
+    const o = r as Record<string, unknown>;
+    const topicId = typeof o.topicId === 'string' ? o.topicId : '';
+    const count = Math.max(0, Math.floor(Number(o.count) || 0));
+    const pointsRaw = o.points != null ? Number(o.points) : 1;
+    const points = Number.isFinite(pointsRaw) && pointsRaw >= 0 ? pointsRaw : 1;
+    const diffRaw = o.difficulty;
+    let difficulty: QuestionDifficulty | undefined;
+    if (typeof diffRaw === 'string' && MATRIX_DIFFICULTIES.has(diffRaw as QuestionDifficulty)) {
+      difficulty = diffRaw as QuestionDifficulty;
+    }
+    if (!topicId || count <= 0) continue;
+    out.push(difficulty ? { topicId, count, points, difficulty } : { topicId, count, points });
+  }
+  return out;
+}
+
 export default function ExamDetailPage() {
   const params = useParams();
   const id = params.id as string;
   const router = useRouter();
   const [exam, setExam] = useState<ExamDetail | null>(null);
   const [questions, setQuestions] = useState<QOpt[]>([]);
+  const [topics, setTopics] = useState<TopicOpt[]>([]);
   const [attempts, setAttempts] = useState<{ id: string; status: string; user: { fullName: string }; startTime: string }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [savingDynamic, setSavingDynamic] = useState(false);
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [dynamicEnabled, setDynamicEnabled] = useState(false);
+  const [dynamicDirty, setDynamicDirty] = useState(false);
+  const [matrixRows, setMatrixRows] = useState<MatrixRow[]>([]);
   const [secOpen, setSecOpen] = useState(false);
   const [slotOpen, setSlotOpen] = useState(false);
   const [secForm] = Form.useForm<{ orderIndex: number; code: string; title: string; instruction?: string }>();
@@ -100,6 +173,41 @@ export default function ExamDetailPage() {
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   const [poolSlotOpen, setPoolSlotOpen] = useState(false);
 
+  const editLocked = Boolean(exam?.status === 'PUBLISHED');
+
+  const topicLabelById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const t of topics) {
+      m.set(t.id, t.category?.name ? `${t.category.name} / ${t.name}` : t.name);
+    }
+    return m;
+  }, [topics]);
+
+  /** Số câu trong kho theo segment: `topicId|ALL` (mọi độ khó) hoặc `topicId|EASY|MEDIUM|HARD`. */
+  const availableCountBySegment = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const q of questions) {
+      const allKey = matrixSegmentKey(q.topicId, undefined);
+      m.set(allKey, (m.get(allKey) ?? 0) + 1);
+      const d = q.difficulty;
+      if (typeof d === 'string' && MATRIX_DIFFICULTIES.has(d as QuestionDifficulty)) {
+        const dk = matrixSegmentKey(q.topicId, d as QuestionDifficulty);
+        m.set(dk, (m.get(dk) ?? 0) + 1);
+      }
+    }
+    return m;
+  }, [questions]);
+
+  const requiredCountBySegment = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of matrixRows) {
+      if (!r.topicId) continue;
+      const key = matrixSegmentKey(r.topicId, r.difficulty);
+      m.set(key, (m.get(key) ?? 0) + (Number.isFinite(r.count) ? r.count : 0));
+    }
+    return m;
+  }, [matrixRows]);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -111,16 +219,31 @@ export default function ExamDetailPage() {
       setExam(e);
       setQuestions(q);
       setAttempts(att);
+      // Nếu user vừa bật/tắt switch nhưng chưa bấm "Lưu cấu hình", không tự reset theo server khi load lại (vd: sau khi submit popup).
+      if (!dynamicDirty) {
+        setDynamicEnabled(Boolean(e.isDynamic));
+      }
+      setMatrixRows(normalizeMatrixRows(e.matrixConfig));
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Không tải được đề');
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, dynamicDirty]);
+
+  const loadTopics = useCallback(async () => {
+    try {
+      const t = await apiFetch<TopicOpt[]>('/topics');
+      setTopics(t);
+    } catch {
+      setTopics([]);
+    }
+  }, []);
 
   useEffect(() => {
     load();
-  }, [load]);
+    loadTopics();
+  }, [load, loadTopics]);
 
   const publish = async () => {
     try {
@@ -132,7 +255,24 @@ export default function ExamDetailPage() {
     }
   };
 
+  const updateStatus = async (nextStatus: string) => {
+    setSavingStatus(true);
+    try {
+      await apiFetch(`/exams/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      message.success('Đã cập nhật trạng thái');
+      load();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không cập nhật được trạng thái');
+    } finally {
+      setSavingStatus(false);
+    }
+  };
+
   const addSection = async () => {
+    if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
     try {
       const v = await secForm.validateFields();
       await apiFetch(`/exams/${id}/sections`, {
@@ -150,6 +290,7 @@ export default function ExamDetailPage() {
   };
 
   const addSlot = async () => {
+    if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
     try {
       const v = await slotForm.validateFields();
       await apiFetch(`/exams/${id}/exam-questions`, {
@@ -172,6 +313,7 @@ export default function ExamDetailPage() {
   };
 
   const removeSlot = async (slotId: string) => {
+    if (editLocked) return message.warning('Đề đã xuất bản — không thể xóa slot.');
     try {
       await apiFetch(`/exams/exam-questions/${slotId}`, { method: 'DELETE' });
       message.success('Đã xóa slot');
@@ -183,6 +325,7 @@ export default function ExamDetailPage() {
 
   const addPoolGroup = async () => {
     if (!poolSectionId) return;
+    if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
     try {
       const v = await groupForm.validateFields();
       await apiFetch(`/exams/sections/${poolSectionId}/groups`, {
@@ -202,6 +345,7 @@ export default function ExamDetailPage() {
 
   const addPoolMember = async () => {
     if (!activeGroupId) return;
+    if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
     try {
       const v = await memberForm.validateFields();
       await apiFetch(`/exams/groups/${activeGroupId}/members`, {
@@ -220,6 +364,7 @@ export default function ExamDetailPage() {
   };
 
   const removePoolMember = async (groupId: string, questionId: string) => {
+    if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
     try {
       await apiFetch(`/exams/groups/${groupId}/members/${questionId}`, { method: 'DELETE' });
       message.success('Đã gỡ câu khỏi pool');
@@ -230,6 +375,7 @@ export default function ExamDetailPage() {
   };
 
   const addPoolSlot = async () => {
+    if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
     try {
       const v = await poolSlotForm.validateFields();
       await apiFetch(`/exams/${id}/exam-questions`, {
@@ -248,6 +394,90 @@ export default function ExamDetailPage() {
     } catch (e) {
       if (e && typeof e === 'object' && 'errorFields' in (e as object)) return;
       message.error(e instanceof Error ? e.message : 'Lỗi');
+    }
+  };
+
+  const saveDynamicConfig = async () => {
+    if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
+    setSavingDynamic(true);
+    try {
+      if (dynamicEnabled) {
+        if (!matrixRows.length) {
+          message.error('Đề động cần ít nhất 1 dòng cấu hình ma trận');
+          return;
+        }
+        if (matrixRows.some((r) => !r.topicId || r.count <= 0 || r.points < 0)) {
+          message.error('Ma trận chưa hợp lệ: thiếu chủ đề hoặc số câu/điểm không hợp lệ');
+          return;
+        }
+        // Validate: tổng số câu cần theo từng topic không được vượt quá số câu có trong ngân hàng.
+        const shortages: string[] = [];
+        for (const [key, need] of requiredCountBySegment.entries()) {
+          const have = availableCountBySegment.get(key) ?? 0;
+          if (need > have) {
+            const { topicId, difficulty } = parseMatrixSegmentKey(key);
+            const topicPart = topicLabelById.get(topicId) ?? topicId;
+            const diffPart = difficulty ? ` — ${DIFFICULTY_LABELS[difficulty]}` : ' (mọi độ khó)';
+            shortages.push(`${topicPart}${diffPart} (cần ${need}, có ${have})`);
+          }
+        }
+        if (shortages.length) {
+          message.error(`Thiếu câu trong kho cho ma trận: ${shortages.join('; ')}`);
+          return;
+        }
+        if ((exam?.examQuestions || []).length > 0) {
+          message.warning('Đề đang có slot câu/pool. Với đề động, cần xóa hết slot thì khi Start mới random theo ma trận.');
+        }
+        if ((exam?.sections || []).length === 0) {
+          message.error('Đề động cần ít nhất 1 phần thi. Hãy tạo phần thi trước.');
+          return;
+        }
+      }
+
+      await apiFetch(`/exams/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          isDynamic: dynamicEnabled,
+          matrixConfig: dynamicEnabled ? { rows: matrixRows } : null,
+        }),
+      });
+      message.success('Đã lưu cấu hình đề động');
+      setDynamicDirty(false);
+      load();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không lưu được');
+    } finally {
+      setSavingDynamic(false);
+    }
+  };
+
+  const toggleDynamic = async (next: boolean) => {
+    if (editLocked) {
+      message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
+      return;
+    }
+    // Rule: Đề động XOR Slot. Nếu đang có slot thì không cho bật (UI cũng disable, nhưng chặn thêm cho chắc).
+    const hasSlots = (exam?.examQuestions || []).length > 0;
+    if (next && hasSlots) {
+      message.error('Đang có slot câu/pool trong đề. Hãy xóa hết slot thì mới bật đề động.');
+      return;
+    }
+    setDynamicEnabled(next);
+    setDynamicDirty(true);
+    try {
+      // Chỉ auto-save trạng thái bật/tắt isDynamic.
+      // Không được xóa dữ liệu (matrixConfig/sections/pools/slots) khi toggle:
+      // - Dữ liệu vẫn giữ nguyên trong DB, UI chỉ ẩn/hiện theo luồng.
+      await apiFetch(`/exams/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isDynamic: next }),
+      });
+      setDynamicDirty(false);
+      load();
+    } catch (e) {
+      // Rollback UI nếu save fail
+      setDynamicEnabled(!next);
+      message.error(e instanceof Error ? e.message : 'Không lưu được');
     }
   };
 
@@ -280,29 +510,342 @@ export default function ExamDetailPage() {
       )}
 
       <Space wrap style={{ marginBottom: 16 }}>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setSecOpen(true)}>
-          Thêm phần thi
-        </Button>
-        <Button icon={<PlusOutlined />} onClick={() => setSlotOpen(true)} disabled={!exam?.sections.length}>
-          Gắn câu hỏi vào đề
-        </Button>
-        <Button icon={<PlusOutlined />} onClick={() => setPoolSlotOpen(true)} disabled={!exam?.sections.length}>
-          Slot pool (random)
-        </Button>
-        <Button icon={<RocketOutlined />} onClick={publish} disabled={exam?.status === 'PUBLISHED'}>
+        <Tooltip
+          title={
+            exam && dynamicEnabled
+              ? 'Đề động vẫn cần ít nhất một phần thi (để xuất bản / khi làm bài). Có thể thêm phần nếu bạn muốn; ma trận không chia câu theo từng phần trên CMS.'
+              : undefined
+          }
+        >
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={() => setSecOpen(true)}
+            disabled={editLocked}
+          >
+            Thêm phần thi
+          </Button>
+        </Tooltip>
+        <Tooltip
+          title={
+            !exam?.sections.length
+              ? 'Hãy tạo ít nhất một phần thi trước.'
+              : dynamicEnabled
+                ? 'Đề động: câu được chọn theo ma trận khi học viên bắt đầu làm (không qua slot cố định/pool). Nếu trong đề đã có slot câu thì lượt thi sẽ không dùng ma trận.'
+                : undefined
+          }
+        >
+          <span style={{ display: 'inline-block' }}>
+            <Button
+              icon={<PlusOutlined />}
+              onClick={() => setSlotOpen(true)}
+              disabled={editLocked || !exam?.sections.length || dynamicEnabled}
+            >
+              Gắn câu hỏi vào đề
+            </Button>
+          </span>
+        </Tooltip>
+        <Tooltip
+          title={
+            !exam?.sections.length
+              ? 'Hãy tạo ít nhất một phần thi trước.'
+              : dynamicEnabled
+                ? 'Đề động: random theo ma trận từ ngân hàng, không dùng pool trên đề. Nếu đã có slot trong đề thì Start sẽ không áp ma trận.'
+                : undefined
+          }
+        >
+          <span style={{ display: 'inline-block' }}>
+            <Button
+              icon={<PlusOutlined />}
+              onClick={() => setPoolSlotOpen(true)}
+              disabled={editLocked || !exam?.sections.length || dynamicEnabled}
+            >
+              Slot pool (random)
+            </Button>
+          </span>
+        </Tooltip>
+        <Select
+          size="middle"
+          style={{ minWidth: 170 }}
+          value={exam?.status}
+          disabled={loading || savingStatus}
+          onChange={updateStatus}
+          options={[
+            { value: 'DRAFT', label: 'Nháp' },
+            { value: 'PUBLISHED', label: 'Đã xuất bản' },
+            { value: 'ARCHIVED', label: 'Lưu trữ' },
+          ]}
+        />
+        <Button icon={<RocketOutlined />} onClick={publish} disabled={exam?.status === 'PUBLISHED' || savingStatus}>
           Xuất bản
         </Button>
       </Space>
 
-      {exam?.isDynamic && (
-        <Typography.Paragraph type="secondary">
-          <strong>Đề động:</strong> cấu hình <code>matrix_config</code> trên đề (JSON) dạng{' '}
-          <code>{`{ "rows": [ { "topicId": "uuid", "count": 3, "points": 1 } ] }`}</code> — khi Start sẽ random câu theo
-          topic. Cần ít nhất một phần thi.
-        </Typography.Paragraph>
+      {exam && (
+        <Card title="Cấu hình đề động (matrix)" style={{ marginBottom: 24 }} size="small">
+          <Space direction="vertical" style={{ width: '100%' }} size="middle">
+            {(() => {
+              const hasSlots = (exam.examQuestions || []).length > 0;
+              const canTurnOnDynamic = !hasSlots;
+              const switchDisabled = !dynamicEnabled && !canTurnOnDynamic;
+              return (
+                <Space
+                  align="center"
+                  style={{ width: '100%', justifyContent: 'space-between' }}
+                >
+                  <Space wrap>
+                    <Typography.Text strong>Bật đề động</Typography.Text>
+                  <Tooltip
+                    title={
+                      switchDisabled
+                        ? 'Đang có slot câu/pool trong đề. Hãy xóa hết slot ở mục "Slot câu trong đề" thì mới bật đề động.'
+                        : undefined
+                    }
+                  >
+                    <span style={{ display: 'inline-block' }}>
+                      <Switch
+                        checked={dynamicEnabled}
+                        onChange={toggleDynamic}
+                        disabled={editLocked || switchDisabled}
+                      />
+                    </span>
+                  </Tooltip>
+                  <Typography.Text type="secondary">
+                    {dynamicEnabled
+                      ? '(Mỗi lượt Start sẽ random theo ma trận bên dưới; tắt để gắn câu / pool cố định)'
+                      : hasSlots
+                        ? '(Không thể bật vì đang có slot. Xóa hết slot bên dưới để dùng đề động.)'
+                        : '(Bật để cấu hình ma trận; đang tắt — có thể dùng Gắn câu hỏi / Slot pool)'}
+                  </Typography.Text>
+                  </Space>
+
+                </Space>
+              );
+            })()}
+
+            {/* ===== LUỒNG ĐỀ ĐỘNG ===== */}
+            {dynamicEnabled && (
+              <Typography.Paragraph type="secondary" style={{ marginBottom: 0, fontSize: 13 }}>
+                <strong>Phần thi:</strong> vẫn bấm &quot;Thêm phần thi&quot; được — hệ thống yêu cầu ít nhất một phần để xuất bản và khi Start. Ma trận không map câu theo từng phần trên giao diện quản trị.
+                {' '}
+                <strong>Gắn câu / Pool:</strong> tắt vì đề động lấy câu trực tiếp từ ngân hàng theo ma trận; nếu trong đề có slot câu thì khi làm bài hệ thống ưu tiên slot và <strong>không</strong> random theo ma trận.
+              </Typography.Paragraph>
+            )}
+
+            {dynamicEnabled &&
+              (() => {
+                const totalQuestions = matrixRows.reduce(
+                  (sum, r) => sum + (Number.isFinite(r.count) ? r.count : 0),
+                  0,
+                );
+                const totalPoints = matrixRows.reduce((sum, r) => sum + r.count * r.points, 0);
+                const shortageTopics = Array.from(requiredCountBySegment.entries())
+                  .filter(([key, need]) => need > (availableCountBySegment.get(key) ?? 0))
+                  .map(([key, need]) => ({
+                    key,
+                    need,
+                    have: availableCountBySegment.get(key) ?? 0,
+                  }));
+                return (
+                  <>
+                    <Space wrap>
+                      <Tag>Tổng câu: {totalQuestions}</Tag>
+                      <Tag color="blue">Tổng điểm (ước tính): {totalPoints}</Tag>
+                      <Tag color="default">Số slot hiện có: {(exam.examQuestions || []).length}</Tag>
+                      {shortageTopics.length > 0 && (
+                        <Tag color="red">
+                          Thiếu câu ở {shortageTopics.length} ô ma trận (chủ đề + độ khó)
+                        </Tag>
+                      )}
+                    </Space>
+
+                    <Table
+                      size="small"
+                      pagination={false}
+                      rowKey={(_, i) => String(i)}
+                      dataSource={matrixRows}
+                      scroll={{ x: 'max-content' }}
+                      columns={[
+                        {
+                          title: 'Chủ đề',
+                          dataIndex: 'topicId',
+                          width: 180,
+                          ellipsis: true,
+                          render: (topicId: string, _r: MatrixRow, idx: number) => (
+                            <Select
+                              size="small"
+                              style={{ width: '100%', minWidth: 0 }}
+                              showSearch
+                              optionFilterProp="label"
+                              value={topicId}
+                              disabled={editLocked}
+                              onChange={(v) =>
+                                setMatrixRows((prev) => prev.map((x, i) => (i === idx ? { ...x, topicId: v } : x)))
+                              }
+                              options={topics.map((t) => ({
+                                value: t.id,
+                                label: t.category?.name ? `${t.category.name} / ${t.name}` : t.name,
+                              }))}
+                            />
+                          ),
+                        },
+                        {
+                          title: 'Độ khó',
+                          width: 140,
+                          render: (_: unknown, r: MatrixRow, idx: number) => (
+                            <Select
+                              size="small"
+                              style={{ width: '100%' }}
+                              value={r.difficulty ?? 'ALL'}
+                              disabled={editLocked}
+                              onChange={(v) =>
+                                setMatrixRows((prev) =>
+                                  prev.map((x, i) =>
+                                    i === idx
+                                      ? {
+                                        ...x,
+                                        difficulty: v === 'ALL' ? undefined : (v as QuestionDifficulty),
+                                      }
+                                      : x,
+                                  ),
+                                )
+                              }
+                              options={[
+                                { value: 'ALL', label: 'Tất cả' },
+                                { value: 'EASY', label: 'Dễ' },
+                                { value: 'MEDIUM', label: 'Trung bình' },
+                                { value: 'HARD', label: 'Khó' },
+                              ]}
+                            />
+                          ),
+                        },
+                        {
+                          title: 'Có sẵn',
+                          width: 90,
+                          render: (_: unknown, r: MatrixRow) =>
+                            availableCountBySegment.get(matrixSegmentKey(r.topicId, r.difficulty)) ?? 0,
+                        },
+                        {
+                          title: 'Số câu',
+                          dataIndex: 'count',
+                          width: 110,
+                          render: (count: number, _r: MatrixRow, idx: number) => (
+                            <InputNumber
+                              size="small"
+                              min={1}
+                              style={{ width: '100%' }}
+                              value={count}
+                              disabled={editLocked}
+                              onChange={(v) =>
+                                setMatrixRows((prev) =>
+                                  prev.map((x, i) => (i === idx ? { ...x, count: Number(v || 1) } : x)),
+                                )
+                              }
+                            />
+                          ),
+                        },
+                        {
+                          title: 'Điểm/câu',
+                          dataIndex: 'points',
+                          width: 120,
+                          render: (points: number, _r: MatrixRow, idx: number) => (
+                            <InputNumber
+                              size="small"
+                              min={0}
+                              step={0.25}
+                              style={{ width: '100%' }}
+                              value={points}
+                              disabled={editLocked}
+                              onChange={(v) =>
+                                setMatrixRows((prev) =>
+                                  prev.map((x, i) => (i === idx ? { ...x, points: Number(v ?? 1) } : x)),
+                                )
+                              }
+                            />
+                          ),
+                        },
+                        {
+                          title: 'Còn lại (ô ma trận)',
+                          width: 150,
+                          render: (_: unknown, r: MatrixRow) => {
+                            const seg = matrixSegmentKey(r.topicId, r.difficulty);
+                            const have = availableCountBySegment.get(seg) ?? 0;
+                            const need = requiredCountBySegment.get(seg) ?? 0;
+                            const remain = have - need;
+                            return remain >= 0 ? (
+                              <Tag color="green">Còn {remain}</Tag>
+                            ) : (
+                              <Tag color="red">Thiếu {Math.abs(remain)}</Tag>
+                            );
+                          },
+                        },
+                        {
+                          title: '',
+                          width: 140,
+                          render: (_: unknown, _r: MatrixRow, idx: number) => (
+                            <Space>
+                              <Button
+                                size="small"
+                                disabled={editLocked}
+                                onClick={() =>
+                                  setMatrixRows((prev) => {
+                                    const cur = prev[idx];
+                                    if (!cur) return prev;
+                                    const copy = { ...cur };
+                                    return [...prev.slice(0, idx + 1), copy, ...prev.slice(idx + 1)];
+                                  })
+                                }
+                              >
+                                Nhân bản
+                              </Button>
+                              <Button
+                                danger
+                                size="small"
+                                disabled={editLocked}
+                                onClick={() => setMatrixRows((prev) => prev.filter((_, i) => i !== idx))}
+                              >
+                                Xóa
+                              </Button>
+                            </Space>
+                          ),
+                        },
+                      ]}
+                    />
+
+                    <Space wrap>
+                      <Button
+                        disabled={editLocked}
+                        onClick={() =>
+                          setMatrixRows((prev) => [
+                            ...prev,
+                            { topicId: topics[0]?.id || '', count: 1, points: 1 },
+                          ])
+                        }
+                      >
+                        Thêm dòng
+                      </Button>
+                    </Space>
+
+                    <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
+                      Ghi chú: Cùng một chủ đề có thể thêm nhiều dòng (khác độ khó và/hoặc điểm/câu). Khi bắt đầu làm, hệ thống{' '}
+                      <strong>không lặp lại câu</strong> giữa các dòng. &quot;Có sẵn / Còn lại&quot; tính theo từng ô (chủ đề + độ khó
+                      nếu chọn); &quot;Tất cả&quot; dùng mọi câu thuộc chủ đề.
+                    </Typography.Paragraph>
+
+                    <Space wrap style={{ justifyContent: 'flex-end', width: '100%' }}>
+                      <Button type="primary" onClick={saveDynamicConfig} loading={savingDynamic}>
+                        Lưu cấu hình
+                      </Button>
+                    </Space>
+                  </>
+                );
+              })()}
+          </Space>
+        </Card>
       )}
 
-      {exam && (
+      {/* ===== LUỒNG SLOT/POOL (khi KHÔNG bật đề động) ===== */}
+      {!dynamicEnabled && exam && (
         <Collapse
           style={{ marginBottom: 24 }}
           items={[
@@ -331,7 +874,7 @@ export default function ExamDetailPage() {
         />
       )}
 
-      {exam && (
+      {!dynamicEnabled && exam && (
         <Card title="Pool câu theo phần" style={{ marginBottom: 24 }} size="small">
           <Typography.Paragraph type="secondary">
             Tạo nhóm pool trong từng phần, thêm câu vào nhóm, rồi thêm «slot pool» vào đề để mỗi lượt thi random đúng số
@@ -346,6 +889,7 @@ export default function ExamDetailPage() {
                 <Button
                   size="small"
                   type="primary"
+                  disabled={editLocked}
                   onClick={() => {
                     setPoolSectionId(sec.id);
                     setGroupOpen(true);
@@ -368,7 +912,7 @@ export default function ExamDetailPage() {
                       <ul style={{ margin: 0, paddingLeft: 16 }}>
                         {(g.members || []).map((m) => (
                           <li key={m.question.id}>
-                            {m.question.type}: {m.question.content.slice(0, 50)}…{' '}
+                            {questionTypeLabel(m.question.type)}: {m.question.content.slice(0, 50)}…{' '}
                             <Button type="link" size="small" danger onClick={() => removePoolMember(g.id, m.question.id)}>
                               Gỡ
                             </Button>
@@ -383,6 +927,7 @@ export default function ExamDetailPage() {
                     render: (_, g: PoolGroup) => (
                       <Button
                         size="small"
+                        disabled={editLocked}
                         onClick={() => {
                           setActiveGroupId(g.id);
                           setMemberOpen(true);
@@ -399,39 +944,41 @@ export default function ExamDetailPage() {
         </Card>
       )}
 
-      <Card title="Slot câu trong đề" loading={loading}>
-        <Table
-          rowKey="id"
-          loading={loading}
-          dataSource={exam?.examQuestions || []}
-          pagination={{ pageSize: 15 }}
-          columns={[
-            { title: 'Phần', render: (_, r) => r.section?.code },
-            { title: 'TT', dataIndex: 'orderIndex', width: 60 },
-            {
-              title: 'Câu / Pool',
-              render: (_, r) =>
-                r.question ? (
-                  <span>{r.question.content.slice(0, 80)}…</span>
-                ) : r.group ? (
-                  <Tag>Pool {r.group.code} (lấy {r.group.pickCount})</Tag>
-                ) : (
-                  '—'
+      {!dynamicEnabled && (
+        <Card title="Slot câu trong đề" loading={loading}>
+          <Table
+            rowKey="id"
+            loading={loading}
+            dataSource={exam?.examQuestions || []}
+            pagination={{ pageSize: 15 }}
+            columns={[
+              { title: 'Phần', render: (_, r) => r.section?.code },
+              { title: 'TT', dataIndex: 'orderIndex', width: 60 },
+              {
+                title: 'Câu / Pool',
+                render: (_, r) =>
+                  r.question ? (
+                    <span>{r.question.content.slice(0, 80)}…</span>
+                  ) : r.group ? (
+                    <Tag>Pool {r.group.code} (lấy {r.group.pickCount})</Tag>
+                  ) : (
+                    '—'
+                  ),
+              },
+              { title: 'Điểm', dataIndex: 'points', width: 80 },
+              {
+                title: '',
+                width: 90,
+                render: (_, r) => (
+                  <Button size="small" danger disabled={editLocked} onClick={() => removeSlot(r.id)}>
+                    Xóa
+                  </Button>
                 ),
-            },
-            { title: 'Điểm', dataIndex: 'points', width: 80 },
-            {
-              title: '',
-              width: 90,
-              render: (_, r) => (
-                <Button size="small" danger onClick={() => removeSlot(r.id)}>
-                  Xóa
-                </Button>
-              ),
-            },
-          ]}
-        />
-      </Card>
+              },
+            ]}
+          />
+        </Card>
+      )}
 
       <Card title="Lượt thi gần đây" style={{ marginTop: 24 }} loading={loading}>
         <Table
@@ -451,7 +998,15 @@ export default function ExamDetailPage() {
         />
       </Card>
 
-      <Modal title="Thêm phần thi" open={secOpen} onCancel={() => setSecOpen(false)} onOk={addSection} okText="Thêm" destroyOnClose>
+      <Modal
+        title="Thêm phần thi"
+        open={secOpen}
+        onCancel={() => setSecOpen(false)}
+        onOk={addSection}
+        okText="Thêm"
+        okButtonProps={{ disabled: editLocked }}
+        destroyOnClose
+      >
         <Form form={secForm} layout="vertical" initialValues={{ orderIndex: 0 }}>
           <Form.Item name="orderIndex" label="Thứ tự" rules={[{ required: true }]}>
             <InputNumber min={0} style={{ width: '100%' }} />
@@ -468,7 +1023,15 @@ export default function ExamDetailPage() {
         </Form>
       </Modal>
 
-      <Modal title="Tạo pool trong phần" open={groupOpen} onCancel={() => setGroupOpen(false)} onOk={addPoolGroup} okText="Tạo" destroyOnClose>
+      <Modal
+        title="Tạo pool trong phần"
+        open={groupOpen}
+        onCancel={() => setGroupOpen(false)}
+        onOk={addPoolGroup}
+        okText="Tạo"
+        okButtonProps={{ disabled: editLocked }}
+        destroyOnClose
+      >
         <Form form={groupForm} layout="vertical" initialValues={{ pickCount: 1 }}>
           <Form.Item name="code" label="Mã pool" rules={[{ required: true }]}>
             <Input placeholder="VD: P01" />
@@ -479,22 +1042,39 @@ export default function ExamDetailPage() {
         </Form>
       </Modal>
 
-      <Modal title="Thêm câu vào pool" open={memberOpen} onCancel={() => setMemberOpen(false)} onOk={addPoolMember} okText="Thêm" destroyOnClose>
+      <Modal
+        title="Thêm câu vào pool"
+        open={memberOpen}
+        onCancel={() => setMemberOpen(false)}
+        onOk={addPoolMember}
+        okText="Thêm"
+        okButtonProps={{ disabled: editLocked }}
+        destroyOnClose
+      >
         <Form form={memberForm} layout="vertical">
           <Form.Item name="questionId" label="Câu hỏi" rules={[{ required: true }]}>
             <Select
               showSearch
               optionFilterProp="label"
+              disabled={editLocked}
               options={questions.map((q) => ({
                 value: q.id,
-                label: `${q.type} — ${q.content.slice(0, 60)}…`,
+                label: `${questionTypeLabel(q.type)} — ${q.content.slice(0, 60)}…`,
               }))}
             />
           </Form.Item>
         </Form>
       </Modal>
 
-      <Modal title="Slot pool (random từ nhóm)" open={poolSlotOpen} onCancel={() => setPoolSlotOpen(false)} onOk={addPoolSlot} okText="Thêm" destroyOnClose>
+      <Modal
+        title="Slot pool (random từ nhóm)"
+        open={poolSlotOpen}
+        onCancel={() => setPoolSlotOpen(false)}
+        onOk={addPoolSlot}
+        okText="Thêm"
+        okButtonProps={{ disabled: editLocked }}
+        destroyOnClose
+      >
         <Form form={poolSlotForm} layout="vertical" initialValues={{ orderIndex: 0, points: 1 }}>
           <Form.Item name="sectionId" label="Phần thi" rules={[{ required: true }]}>
             <Select
@@ -523,7 +1103,15 @@ export default function ExamDetailPage() {
         </Form>
       </Modal>
 
-      <Modal title="Gắn câu cố định vào đề" open={slotOpen} onCancel={() => setSlotOpen(false)} onOk={addSlot} okText="Thêm" destroyOnClose>
+      <Modal
+        title="Gắn câu cố định vào đề"
+        open={slotOpen}
+        onCancel={() => setSlotOpen(false)}
+        onOk={addSlot}
+        okText="Thêm"
+        okButtonProps={{ disabled: editLocked }}
+        destroyOnClose
+      >
         <Form form={slotForm} layout="vertical" initialValues={{ orderIndex: 0, points: 1 }}>
           <Form.Item name="sectionId" label="Phần thi" rules={[{ required: true }]}>
             <Select
@@ -545,7 +1133,7 @@ export default function ExamDetailPage() {
               optionFilterProp="label"
               options={questions.map((q) => ({
                 value: q.id,
-                label: `${q.type} — ${q.content.slice(0, 60)}…`,
+                label: `${questionTypeLabel(q.type)} — ${q.content.slice(0, 60)}…`,
               }))}
             />
           </Form.Item>

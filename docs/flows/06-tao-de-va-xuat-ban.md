@@ -14,6 +14,11 @@
 | **Pool** | Nhóm nhiều câu trong ngân hàng; khi **Start** lượt thi, hệ thống **random** đúng `pick_count` câu từ pool. |
 | **Publish** | `exams.status = PUBLISHED` — học viên chỉ thấy đề đã publish. |
 
+### Quy tắc chỉnh sửa theo trạng thái (CMS)
+
+- Khi `status = PUBLISHED`: **khóa chỉnh sửa** (không cho thay đổi cấu hình đề, phần, pool, slot, đề động).
+- Muốn chỉnh sửa lại: đổi trạng thái sang `DRAFT` hoặc `ARCHIVED` trước (tuỳ nghiệp vụ), sau đó mới thao tác.
+
 ## 3. API chính (rút gọn)
 
 | Hành động | Endpoint (pattern) |
@@ -25,6 +30,7 @@
 | Thêm câu vào pool | `POST /api/exams/groups/:groupId/members` body `{ questionId }` |
 | Thêm slot | `POST /api/exams/:id/exam-questions` (body: `questionId` **hoặc** `groupId` + `sectionId`, …) |
 | Publish | `POST /api/exams/:id/publish` |
+| Đổi trạng thái (DRAFT/PUBLISHED/ARCHIVED) | `PATCH /api/exams/:id` body `{ status }` |
 
 Chi tiết DTO: Swagger `/api/docs` — `backend/src/exams/exams.controller.ts`.
 
@@ -58,7 +64,8 @@ Chi tiết DTO: Swagger `/api/docs` — `backend/src/exams/exams.controller.ts`.
 
 ### Case E — Đề cần gỡ publish / lưu trữ
 
-- Dùng cập nhật `status` (DRAFT / ARCHIVED) qua API `PATCH /api/exams/:id` nếu UI/API hỗ trợ — đối chiếu Swagger.
+- Dùng cập nhật `status` (DRAFT / ARCHIVED) qua API `PATCH /api/exams/:id` (CMS có `Select` trạng thái).
+- Ghi chú: trong CMS hiện tại, đề `PUBLISHED` sẽ bị khóa thao tác; phải đổi trạng thái khác trước khi sửa.
 
 ## 5. Xử lý sự cố
 

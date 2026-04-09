@@ -13,13 +13,18 @@ Dạng JSON:
 {
   "rows": [
     { "topicId": "<uuid-chủ-đề>", "count": 2, "points": 1 },
-    { "topicId": "<uuid-chủ-đề-khác>", "count": 1, "points": 2 }
+    { "topicId": "<uuid-chủ-đề-khác>", "count": 1, "points": 2 },
+    { "topicId": "<uuid-chủ-đề>", "difficulty": "HARD", "count": 1, "points": 2 }
   ]
 }
 ```
 
 - Parse: `backend/src/common/utils/matrix-config.util.ts` (`parseMatrixRows`).
 - **Điều kiện:** trong mỗi `topicId` phải có **đủ** số câu trong ngân hàng (`questions.topic_id`), nếu không Start sẽ lỗi 400.
+- **Bổ sung (2026-04):** mỗi dòng có thể có `difficulty` (`EASY` | `MEDIUM` | `HARD`) để lọc theo độ khó.
+  - Nếu **không có** `difficulty` ⇒ lấy mọi độ khó trong topic (hành vi cũ).
+  - Có thể lặp lại cùng `topicId` nhiều dòng với độ khó/điểm khác nhau.
+  - Khi Start, hệ thống **không chọn trùng câu** giữa các dòng (kể cả cùng topic).
 
 ## 3. API & luồng kỹ thuật
 
@@ -45,7 +50,9 @@ Dạng JSON:
 
 ### Case C — Kết hợp đề cố định + đề động
 
-- Trong triển khai hiện tại, nhánh ma trận thường dùng khi **không** có slot cố định (`examQuestions` rỗng). Nếu cần “một phần cố định + một phần động”, cần đối chiếu code `start()` — có thể phải mở rộng (không giả định trong tài liệu này).
+- Trong triển khai hiện tại, hệ thống chỉ dùng ma trận khi: `exams.is_dynamic === true` **và** `examQuestions.length === 0`.
+- Vì vậy nghiệp vụ được áp dụng là: **Đề động (ma trận) XOR đề theo slot/pool**.
+  - Nếu cần “một phần cố định + một phần động” trong cùng một đề, cần mở rộng backend (không nằm trong phạm vi luồng này).
 
 ## 5. Xử lý sự cố
 

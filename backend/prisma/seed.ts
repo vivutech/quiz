@@ -133,6 +133,49 @@ async function main() {
   const topicExcel = topics.find((x) => x.name.includes('Excel'))!;
   const topicGeneral = topics.find((x) => x.name === 'Kiến thức chung')!;
 
+  /**
+   * =========================
+   * Kho câu hỏi "Bảo hiểm"
+   * - Mô hình hoá "nhiều kho theo môn học/chứng chỉ/chương trình" bằng Category
+   * - Nhóm chủ đề kiến thức (sản phẩm, pháp lý, nghiệp vụ, quy trình bán hàng...) bằng Topic
+   * =========================
+   */
+  let catInsAgent = await prisma.category.findFirst({ where: { name: `${SEED_TAG} BH — Chứng chỉ đại lý` } });
+  if (!catInsAgent) {
+    catInsAgent = await prisma.category.create({ data: { name: `${SEED_TAG} BH — Chứng chỉ đại lý` } });
+  }
+  let catInsCompliance = await prisma.category.findFirst({ where: { name: `${SEED_TAG} BH — Tuân thủ & pháp lý` } });
+  if (!catInsCompliance) {
+    catInsCompliance = await prisma.category.create({ data: { name: `${SEED_TAG} BH — Tuân thủ & pháp lý` } });
+  }
+  let catInsProgram = await prisma.category.findFirst({ where: { name: `${SEED_TAG} BH — Chương trình đào tạo bán hàng` } });
+  if (!catInsProgram) {
+    catInsProgram = await prisma.category.create({ data: { name: `${SEED_TAG} BH — Chương trình đào tạo bán hàng` } });
+  }
+
+  const insTopicsData: { catId: string; name: string }[] = [
+    { catId: catInsAgent.id, name: `${SEED_TAG} BH / Sản phẩm` },
+    { catId: catInsAgent.id, name: `${SEED_TAG} BH / Nghiệp vụ hợp đồng` },
+    { catId: catInsCompliance.id, name: `${SEED_TAG} BH / Quy định pháp lý` },
+    { catId: catInsCompliance.id, name: `${SEED_TAG} BH / Đạo đức & tuân thủ` },
+    { catId: catInsProgram.id, name: `${SEED_TAG} BH / Quy trình bán hàng` },
+    { catId: catInsProgram.id, name: `${SEED_TAG} BH / Tư vấn nhu cầu & chăm sóc` },
+  ];
+
+  const insTopics: { id: string; name: string }[] = [];
+  for (const t of insTopicsData) {
+    let tp = await prisma.topic.findFirst({ where: { categoryId: t.catId, name: t.name } });
+    if (!tp) tp = await prisma.topic.create({ data: { categoryId: t.catId, name: t.name } });
+    insTopics.push(tp);
+  }
+
+  const insTopicProducts = insTopics.find((x) => x.name.includes('Sản phẩm'))!;
+  const insTopicPolicy = insTopics.find((x) => x.name.includes('Nghiệp vụ'))!;
+  const insTopicLaw = insTopics.find((x) => x.name.includes('pháp lý'))!;
+  const insTopicCompliance = insTopics.find((x) => x.name.includes('tuân thủ'))!;
+  const insTopicSales = insTopics.find((x) => x.name.includes('Quy trình bán hàng'))!;
+  const insTopicCare = insTopics.find((x) => x.name.includes('chăm sóc'))!;
+
   const tagNames = ['grammar', 'vocab', 'reading', 'excel', 'word', 'basic', 'office', 'demo'];
   const tags: { id: string; name: string }[] = [];
   for (const name of tagNames) {
@@ -142,6 +185,25 @@ async function main() {
       create: { name },
     });
     tags.push(tg);
+  }
+
+  // Tag cho bảo hiểm (không phá các tag cũ)
+  const insTagNames = [
+    'insurance',
+    'bh-sanpham',
+    'bh-phaply',
+    'bh-nghiepvu',
+    'bh-quytrinh',
+    'bh-tuanthu',
+    'bh-tuvan',
+  ];
+  for (const name of insTagNames) {
+    const tg = await prisma.tag.upsert({
+      where: { name },
+      update: {},
+      create: { name },
+    });
+    if (!tags.some((t) => t.id === tg.id)) tags.push(tg);
   }
 
   const tagBy = (n: string) => tags.find((t) => t.name === n)!;
@@ -258,6 +320,152 @@ async function main() {
       correctAnswer: 'B',
       explanation: '1 + 1 = 2, đáp án B.',
       tagNames: ['basic'],
+    },
+
+    // =========================
+    // BẢO HIỂM — bộ câu hỏi mẫu theo nhóm chủ đề + mức độ
+    // =========================
+    {
+      key: 'BH_P01',
+      topicId: insTopicProducts.id,
+      type: QuestionType.SINGLE_CHOICE,
+      content: `${SEED_TAG}BH_P01 (Sản phẩm - Dễ) Bảo hiểm nhân thọ chủ yếu nhằm mục tiêu nào?`,
+      difficulty: QuestionDifficulty.EASY,
+      options: ['Bảo vệ tài chính trước rủi ro', 'Đầu tư chứng khoán ngắn hạn', 'Mua sắm tiêu dùng', 'Vay tiêu dùng'],
+      correctAnswer: 'A',
+      explanation: 'Sản phẩm BHNT tập trung vào bảo vệ tài chính, kèm tích luỹ/đầu tư tuỳ sản phẩm.',
+      tagNames: ['insurance', 'bh-sanpham'],
+    },
+    {
+      key: 'BH_P02',
+      topicId: insTopicProducts.id,
+      type: QuestionType.MULTI_CHOICE,
+      content: `${SEED_TAG}BH_P02 (Sản phẩm - TB) Chọn các quyền lợi thường gặp trong hợp đồng bảo hiểm:`,
+      difficulty: QuestionDifficulty.MEDIUM,
+      options: ['Tử vong', 'Thương tật toàn bộ vĩnh viễn', 'Nằm viện', 'Miễn phí học đại học bắt buộc'],
+      correctAnswer: ['A', 'B', 'C'],
+      explanation: 'A/B/C là quyền lợi bảo hiểm phổ biến; D không phải quyền lợi bắt buộc theo mọi sản phẩm.',
+      tagNames: ['insurance', 'bh-sanpham'],
+    },
+    {
+      key: 'BH_P03',
+      topicId: insTopicProducts.id,
+      type: QuestionType.ERROR_IDENTIFICATION,
+      content: `${SEED_TAG}BH_P03 (Sản phẩm - Khó) Tìm điểm sai trong phát biểu: "Giá trị hoàn lại luôn bằng tổng phí đã đóng."`,
+      difficulty: QuestionDifficulty.HARD,
+      options: [
+        'Giá trị hoàn lại phụ thuộc điều khoản và thời gian',
+        'Có thể thấp hơn phí đã đóng trong giai đoạn đầu',
+        'Luôn bằng tổng phí đã đóng',
+        'Có thể bị ảnh hưởng bởi chi phí và quyền lợi',
+      ],
+      correctAnswer: 'C',
+      explanation: 'Giá trị hoàn lại không mặc định bằng tổng phí; phụ thuộc sản phẩm, thời gian, chi phí, điều khoản.',
+      tagNames: ['insurance', 'bh-sanpham'],
+    },
+    {
+      key: 'BH_L01',
+      topicId: insTopicLaw.id,
+      type: QuestionType.SINGLE_CHOICE,
+      content: `${SEED_TAG}BH_L01 (Pháp lý - Dễ) Khi tư vấn bảo hiểm, nguyên tắc nào giúp đảm bảo minh bạch?`,
+      difficulty: QuestionDifficulty.EASY,
+      options: ['Cung cấp đầy đủ thông tin, giải thích điều khoản chính', 'Chỉ nêu quyền lợi, bỏ qua loại trừ', 'Hứa chắc chắn lãi', 'Không cần tài liệu minh hoạ'],
+      correctAnswer: 'A',
+      explanation: 'Tư vấn minh bạch: trình bày quyền lợi, loại trừ, phí, nghĩa vụ, minh hoạ.',
+      tagNames: ['insurance', 'bh-phaply', 'bh-tuanthu'],
+    },
+    {
+      key: 'BH_L02',
+      topicId: insTopicCompliance.id,
+      type: QuestionType.MULTI_CHOICE,
+      content: `${SEED_TAG}BH_L02 (Tuân thủ - TB) Chọn các hành vi vi phạm tuân thủ trong bán bảo hiểm:`,
+      difficulty: QuestionDifficulty.MEDIUM,
+      options: ['Tư vấn sai lệch, che giấu loại trừ', 'Thu phí không xuất biên nhận', 'Giải thích rõ quyền lợi và nghĩa vụ', 'Tự ý ký thay khách hàng'],
+      correctAnswer: ['A', 'B', 'D'],
+      explanation: 'A/B/D là vi phạm nghiêm trọng; C là hành vi đúng.',
+      tagNames: ['insurance', 'bh-tuanthu', 'bh-quytrinh'],
+    },
+    {
+      key: 'BH_L03',
+      topicId: insTopicLaw.id,
+      type: QuestionType.ESSAY,
+      content: `${SEED_TAG}BH_L03 (Pháp lý - Khó) Trình bày ngắn 3 nguyên tắc bạn áp dụng để giảm rủi ro khiếu nại sau bán.`,
+      difficulty: QuestionDifficulty.HARD,
+      sampleAnswer:
+        '1) Tư vấn trung thực, lưu minh chứng tư vấn. 2) Nhắc khách kê khai trung thực, rà soát thông tin. 3) Bàn giao hợp đồng, giải thích điều khoản loại trừ và quy trình yêu cầu giải quyết quyền lợi.',
+      explanation: 'Chấm theo: đủ ý, đúng nghiệp vụ, có minh chứng/ghi nhận.',
+      tagNames: ['insurance', 'bh-phaply', 'bh-tuanthu'],
+    },
+    {
+      key: 'BH_OP01',
+      topicId: insTopicPolicy.id,
+      type: QuestionType.SINGLE_CHOICE,
+      content: `${SEED_TAG}BH_OP01 (Nghiệp vụ - Dễ) Kê khai thông tin sức khoẻ khi tham gia bảo hiểm nhằm mục đích gì?`,
+      difficulty: QuestionDifficulty.EASY,
+      options: ['Đánh giá rủi ro, thẩm định', 'Tăng phí tuỳ ý', 'Làm khó khách hàng', 'Không cần thiết'],
+      correctAnswer: 'A',
+      explanation: 'Kê khai giúp thẩm định rủi ro, xác định điều kiện chấp nhận bảo hiểm.',
+      tagNames: ['insurance', 'bh-nghiepvu'],
+    },
+    {
+      key: 'BH_OP02',
+      topicId: insTopicPolicy.id,
+      type: QuestionType.MULTI_CHOICE,
+      content: `${SEED_TAG}BH_OP02 (Nghiệp vụ - TB) Những yếu tố nào có thể ảnh hưởng đến thẩm định/điều khoản bảo hiểm?`,
+      difficulty: QuestionDifficulty.MEDIUM,
+      options: ['Tuổi', 'Nghề nghiệp', 'Tiền sử bệnh', 'Màu áo yêu thích'],
+      correctAnswer: ['A', 'B', 'C'],
+      explanation: 'Tuổi, nghề nghiệp, sức khoẻ là yếu tố thẩm định; D không liên quan.',
+      tagNames: ['insurance', 'bh-nghiepvu'],
+    },
+    {
+      key: 'BH_OP03',
+      topicId: insTopicPolicy.id,
+      type: QuestionType.ERROR_IDENTIFICATION,
+      content: `${SEED_TAG}BH_OP03 (Nghiệp vụ - Khó) Tìm phát biểu sai về loại trừ bảo hiểm:`,
+      difficulty: QuestionDifficulty.HARD,
+      options: [
+        'Loại trừ được nêu trong điều khoản hợp đồng',
+        'Tư vấn cần giải thích rõ các loại trừ chính',
+        'Loại trừ có thể khác nhau theo sản phẩm/quyền lợi',
+        'Có thể bỏ qua loại trừ để chốt sale nhanh',
+      ],
+      correctAnswer: 'D',
+      explanation: 'Không được che giấu/ bỏ qua loại trừ; gây tranh chấp và vi phạm tuân thủ.',
+      tagNames: ['insurance', 'bh-nghiepvu', 'bh-tuanthu'],
+    },
+    {
+      key: 'BH_S01',
+      topicId: insTopicSales.id,
+      type: QuestionType.SINGLE_CHOICE,
+      content: `${SEED_TAG}BH_S01 (Quy trình - Dễ) Bước nào nên thực hiện trước khi đề xuất giải pháp bảo hiểm?`,
+      difficulty: QuestionDifficulty.EASY,
+      options: ['Khảo sát nhu cầu & khả năng tài chính', 'Yêu cầu ký hợp đồng ngay', 'Thu tiền trước', 'Hứa chắc chắn quyền lợi'],
+      correctAnswer: 'A',
+      explanation: 'Quy trình chuẩn: tìm hiểu nhu cầu → tư vấn → minh hoạ → hoàn tất hồ sơ.',
+      tagNames: ['insurance', 'bh-quytrinh', 'bh-tuvan'],
+    },
+    {
+      key: 'BH_S02',
+      topicId: insTopicSales.id,
+      type: QuestionType.MULTI_CHOICE,
+      content: `${SEED_TAG}BH_S02 (Quy trình - TB) Chọn các tài liệu/hoạt động cần có để giảm tranh chấp sau bán:`,
+      difficulty: QuestionDifficulty.MEDIUM,
+      options: ['Bảng minh hoạ/illustration', 'Biên nhận/hoá đơn thu phí', 'Lưu trao đổi tư vấn (email/chat)', 'Bỏ qua xác nhận thông tin khách'],
+      correctAnswer: ['A', 'B', 'C'],
+      explanation: 'Minh chứng tư vấn/thu phí giúp minh bạch; D là rủi ro.',
+      tagNames: ['insurance', 'bh-quytrinh', 'bh-tuanthu'],
+    },
+    {
+      key: 'BH_C01',
+      topicId: insTopicCare.id,
+      type: QuestionType.ESSAY,
+      content: `${SEED_TAG}BH_C01 (Chăm sóc - TB) Viết 4–6 câu: bạn sẽ chăm sóc khách hàng sau khi phát hành hợp đồng như thế nào?`,
+      difficulty: QuestionDifficulty.MEDIUM,
+      sampleAnswer:
+        'Xác nhận khách đã nhận hợp đồng, nhắc mốc đóng phí, hướng dẫn quy trình giải quyết quyền lợi, cập nhật thay đổi thông tin, và chủ động kiểm tra mức độ hiểu điều khoản quan trọng.',
+      explanation: 'Chấm theo: có nhắc bàn giao, đóng phí, QL bảo hiểm, cập nhật thông tin, chăm sóc định kỳ.',
+      tagNames: ['insurance', 'bh-tuvan'],
     },
   ];
 
@@ -387,13 +595,14 @@ async function main() {
       data: {
         title: dynTitle,
         instruction:
-          'Mỗi lần bắt đầu làm bài, hệ thống chọn ngẫu nhiên câu theo ma trận (Ngữ pháp ×2, Từ vựng ×1).',
+          'Mỗi lần bắt đầu làm bài, hệ thống random theo ma trận: Ngữ pháp (Dễ ×1, Trung bình ×1) + Từ vựng (Dễ ×1). Cùng chủ đề có thể tách nhiều dòng theo độ khó/điểm.',
         timeLimitMins: 20,
         isDynamic: true,
         matrixConfig: {
           rows: [
-            { topicId: topicGrammar.id, count: 2, points: 1 },
-            { topicId: topicVocab.id, count: 1, points: 1 },
+            { topicId: topicGrammar.id, count: 1, points: 1, difficulty: QuestionDifficulty.EASY },
+            { topicId: topicGrammar.id, count: 1, points: 1, difficulty: QuestionDifficulty.MEDIUM },
+            { topicId: topicVocab.id, count: 1, points: 1, difficulty: QuestionDifficulty.EASY },
           ],
         },
         displayMode: ExamDisplayMode.ALL_IN_ONE,
@@ -731,6 +940,184 @@ async function main() {
         },
       });
     }
+  }
+
+  /**
+   * =========================
+   * Đề mẫu bảo hiểm (cố định + pool + đề động matrix)
+   * =========================
+   */
+  const insExamTitle = `${SEED_TAG} BH — Đề tổng hợp kiến thức đại lý (20 phút)`;
+  let insExam = await prisma.exam.findFirst({ where: { title: insExamTitle } });
+  if (!insExam) {
+    insExam = await prisma.exam.create({
+      data: {
+        title: insExamTitle,
+        instruction:
+          'Đề mẫu bảo hiểm: gồm pháp lý/tuân thủ, sản phẩm, nghiệp vụ, quy trình bán hàng. Có cả câu trắc nghiệm và tự luận.',
+        timeLimitMins: 20,
+        isDynamic: false,
+        displayMode: ExamDisplayMode.ALL_IN_ONE,
+        status: ExamStatus.PUBLISHED,
+        createdById: teacher.id,
+      },
+    });
+    const s1 = await prisma.examSection.create({
+      data: {
+        examId: insExam.id,
+        orderIndex: 0,
+        code: 'BH1',
+        title: 'Phần I — Kiến thức chung',
+        instruction: 'Trắc nghiệm (1 hoặc nhiều đáp án).',
+        timeLimitMins: 15,
+        maxScore: d(10),
+      },
+    });
+    const insOrder: { key: string; points: string }[] = [
+      { key: 'BH_P01', points: '1' },
+      { key: 'BH_P02', points: '2' },
+      { key: 'BH_L01', points: '1' },
+      { key: 'BH_L02', points: '2' },
+      { key: 'BH_OP01', points: '1' },
+      { key: 'BH_OP02', points: '2' },
+      { key: 'BH_S01', points: '1' },
+    ];
+    let oi = 0;
+    for (const row of insOrder) {
+      const qid = pickQ(row.key);
+      if (!qid) continue;
+      await prisma.examQuestion.create({
+        data: {
+          examId: insExam.id,
+          sectionId: s1.id,
+          questionId: qid,
+          orderIndex: oi++,
+          points: d(row.points),
+        },
+      });
+    }
+
+    const s2 = await prisma.examSection.create({
+      data: {
+        examId: insExam.id,
+        orderIndex: 1,
+        code: 'BH2',
+        title: 'Phần II — Tự luận/Case',
+        instruction: 'Trả lời ngắn, trọng tâm, đúng nghiệp vụ.',
+        timeLimitMins: null,
+        maxScore: d(5),
+      },
+    });
+    const essayKeys = ['BH_L03', 'BH_C01'] as const;
+    let eoi = 0;
+    for (const k of essayKeys) {
+      const qid = pickQ(k);
+      if (!qid) continue;
+      await prisma.examQuestion.create({
+        data: {
+          examId: insExam.id,
+          sectionId: s2.id,
+          questionId: qid,
+          orderIndex: eoi++,
+          points: d(2.5),
+        },
+      });
+    }
+  }
+
+  const insPoolTitle = `${SEED_TAG} BH — Đề luyện tập theo pool (random)`;
+  let insPoolExam = await prisma.exam.findFirst({ where: { title: insPoolTitle } });
+  if (!insPoolExam) {
+    insPoolExam = await prisma.exam.create({
+      data: {
+        title: insPoolTitle,
+        instruction: 'Mỗi lượt thi random câu theo pool từng nhóm kiến thức (sản phẩm/pháp lý/quy trình).',
+        timeLimitMins: 12,
+        isDynamic: false,
+        displayMode: ExamDisplayMode.ONE_BY_ONE,
+        status: ExamStatus.PUBLISHED,
+        createdById: teacher.id,
+      },
+    });
+    const s = await prisma.examSection.create({
+      data: {
+        examId: insPoolExam.id,
+        orderIndex: 0,
+        code: 'POOL',
+        title: 'Pool kiến thức bảo hiểm',
+        maxScore: d(6),
+      },
+    });
+    const gProducts = await prisma.examQuestionGroup.create({
+      data: { sectionId: s.id, code: 'BH_PROD', pickCount: 1 },
+    });
+    const gLaw = await prisma.examQuestionGroup.create({
+      data: { sectionId: s.id, code: 'BH_LAW', pickCount: 1 },
+    });
+    const gSales = await prisma.examQuestionGroup.create({
+      data: { sectionId: s.id, code: 'BH_SALES', pickCount: 1 },
+    });
+
+    for (const k of ['BH_P01', 'BH_P02', 'BH_P03'] as const) {
+      const qid = pickQ(k);
+      if (qid) await prisma.examQuestionGroupMember.create({ data: { groupId: gProducts.id, questionId: qid } });
+    }
+    for (const k of ['BH_L01', 'BH_L02', 'BH_OP03'] as const) {
+      const qid = pickQ(k);
+      if (qid) await prisma.examQuestionGroupMember.create({ data: { groupId: gLaw.id, questionId: qid } });
+    }
+    for (const k of ['BH_S01', 'BH_S02'] as const) {
+      const qid = pickQ(k);
+      if (qid) await prisma.examQuestionGroupMember.create({ data: { groupId: gSales.id, questionId: qid } });
+    }
+
+    // 3 slot pool → mỗi slot pick 1 câu từ từng nhóm
+    await prisma.examQuestion.create({
+      data: { examId: insPoolExam.id, sectionId: s.id, questionId: null, groupId: gProducts.id, orderIndex: 0, points: d(2) },
+    });
+    await prisma.examQuestion.create({
+      data: { examId: insPoolExam.id, sectionId: s.id, questionId: null, groupId: gLaw.id, orderIndex: 1, points: d(2) },
+    });
+    await prisma.examQuestion.create({
+      data: { examId: insPoolExam.id, sectionId: s.id, questionId: null, groupId: gSales.id, orderIndex: 2, points: d(2) },
+    });
+  }
+
+  const insDynTitle = `${SEED_TAG} BH — Đề động (matrix theo nhóm kiến thức)`;
+  let insDyn = await prisma.exam.findFirst({ where: { title: insDynTitle } });
+  if (!insDyn) {
+    insDyn = await prisma.exam.create({
+      data: {
+        title: insDynTitle,
+        instruction:
+          'Ma trận mẫu: cùng chủ đề "Sản phẩm" — 1 câu Dễ (1 điểm) + 1 câu TB (2 điểm) + 1 câu Khó (2 điểm); thêm Pháp lý ×1 + Quy trình ×1 (mọi độ khó trong topic).',
+        timeLimitMins: 15,
+        isDynamic: true,
+        matrixConfig: {
+          rows: [
+            { topicId: insTopicProducts.id, count: 1, points: 1, difficulty: QuestionDifficulty.EASY },
+            { topicId: insTopicProducts.id, count: 1, points: 2, difficulty: QuestionDifficulty.MEDIUM },
+            { topicId: insTopicProducts.id, count: 1, points: 2, difficulty: QuestionDifficulty.HARD },
+            { topicId: insTopicLaw.id, count: 1, points: 2 },
+            { topicId: insTopicSales.id, count: 1, points: 2 },
+          ],
+        },
+        displayMode: ExamDisplayMode.ALL_IN_ONE,
+        status: ExamStatus.PUBLISHED,
+        createdById: teacher.id,
+      },
+    });
+    await prisma.examSection.create({
+      data: {
+        examId: insDyn.id,
+        orderIndex: 0,
+        code: 'AUTO',
+        title: 'Phần tự động (Bảo hiểm)',
+        instruction: null,
+        timeLimitMins: 15,
+        maxScore: d(9),
+      },
+    });
   }
 
   const examPublished = await prisma.exam.findFirst({ where: { title: examTitle } });
@@ -1092,6 +1479,9 @@ async function main() {
       publishedStatic: examTitle,
       dynamicMatrix: dynTitle,
       poolGroup: poolTitle,
+      insuranceStatic: insExamTitle,
+      insurancePool: insPoolTitle,
+      insuranceDynamic: insDynTitle,
       draft: draftTitle,
       archived: archTitle,
     },
