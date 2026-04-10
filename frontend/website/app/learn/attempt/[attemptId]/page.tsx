@@ -91,7 +91,7 @@ function fmtAnswer(v: unknown): string {
 
 export default function AttemptPage() {
   const params = useParams();
-  const attemptId = params.attemptId as string;
+  const attemptId = (params?.attemptId as string | undefined) ?? '';
   const [data, setData] = useState<AttemptRes | null>(null);
   const [loading, setLoading] = useState(true);
   const [values, setValues] = useState<Record<string, unknown>>({});

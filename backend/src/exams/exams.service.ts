@@ -90,19 +90,66 @@ export class ExamsService {
   }
 
   async update(id: string, dto: UpdateExamDto) {
-    await this.ensureExam(id);
-    return this.prisma.exam.update({
+    const before = await this.prisma.exam.findUnique({
+      where: { id },
+      include: {
+        _count: { select: { sections: true, examQuestions: true } },
+      },
+    });
+    if (!before) throw new NotFoundException('Không tìm thấy đề');
+
+    const turningOffDynamic = dto.isDynamic === false && before.isDynamic === true;
+
+    // Tắt đề động: chỉ khi ma trận không còn dòng chủ đề; sau đó xóa phần AUTO do hệ thống tạo.
+    if (turningOffDynamic) {
+      const effectiveRows =
+        dto.matrixConfig !== undefined
+          ? parseMatrixRows(dto.matrixConfig)
+          : parseMatrixRows(before.matrixConfig);
+      if (effectiveRows.length > 0) {
+        throw new BadRequestException('Xóa hết dòng ma trận (chủ đề) trước khi tắt đề động.');
+      }
+    }
+
+    // Chỉ áp khi *bật* đề động lần đầu (false → true). Khi đã động + đã có section AUTO, vẫn cho PATCH ma trận.
+    if (dto.isDynamic === true && before.isDynamic === false) {
+      if (before._count.sections > 0) {
+        throw new BadRequestException(
+          'Đề đã có phần thi. Xóa hết phần thi (và pool/slot liên quan) trước khi bật đề động.',
+        );
+      }
+      if (before._count.examQuestions > 0) {
+        throw new BadRequestException('Đang có slot câu trong đề. Xóa hết slot trước khi bật đề động.');
+      }
+    }
+
+    const updated = await this.prisma.exam.update({
       where: { id },
       data: {
         title: dto.title,
         instruction: dto.instruction,
         timeLimitMins: dto.timeLimitMins,
         isDynamic: dto.isDynamic,
-        matrixConfig: dto.matrixConfig as Prisma.InputJsonValue | undefined,
+        matrixConfig: turningOffDynamic
+          ? Prisma.JsonNull
+          : (dto.matrixConfig as Prisma.InputJsonValue | undefined),
         displayMode: dto.displayMode,
         status: dto.status,
       },
     });
+
+    if (turningOffDynamic) {
+      await this.deleteAutoDynamicSections(id);
+    }
+
+    if (updated.isDynamic) {
+      const n = await this.prisma.examSection.count({ where: { examId: id } });
+      if (n === 0) {
+        await this.ensureDefaultDynamicSection(id);
+      }
+    }
+
+    return updated;
   }
 
   async remove(id: string) {
@@ -112,13 +159,21 @@ export class ExamsService {
   }
 
   async publish(id: string) {
-    const exam = await this.prisma.exam.findUnique({
+    let exam = await this.prisma.exam.findUnique({
       where: { id },
       include: { sections: { select: { id: true } } },
     });
     if (!exam) throw new NotFoundException('Không tìm thấy đề');
     const count = await this.prisma.examQuestion.count({ where: { examId: id } });
     const matrixRows = parseMatrixRows(exam.matrixConfig);
+    if (exam.isDynamic && matrixRows.length > 0 && exam.sections.length === 0) {
+      await this.ensureDefaultDynamicSection(exam.id);
+      exam = await this.prisma.exam.findUnique({
+        where: { id },
+        include: { sections: { select: { id: true } } },
+      });
+      if (!exam) throw new NotFoundException('Không tìm thấy đề');
+    }
     const okDynamic = exam.isDynamic && matrixRows.length > 0 && exam.sections.length > 0;
     if (count === 0 && !okDynamic) {
       throw new BadRequestException(
@@ -132,7 +187,16 @@ export class ExamsService {
   }
 
   async addSection(examId: string, dto: CreateExamSectionDto) {
-    await this.ensureExam(examId);
+    const ex = await this.prisma.exam.findUnique({
+      where: { id: examId },
+      select: { isDynamic: true },
+    });
+    if (!ex) throw new NotFoundException('Không tìm thấy đề');
+    if (ex.isDynamic) {
+      throw new BadRequestException(
+        'Đề động chỉ dùng một phần thi do hệ thống tạo (AUTO). Không thêm phần thi thủ công.',
+      );
+    }
     return this.prisma.examSection.create({
       data: {
         examId,
@@ -163,8 +227,38 @@ export class ExamsService {
   }
 
   async removeSection(sectionId: string) {
-    await this.prisma.examSection.findUniqueOrThrow({ where: { id: sectionId } });
+    const sec = await this.prisma.examSection.findUnique({
+      where: { id: sectionId },
+      include: {
+        exam: { select: { isDynamic: true } },
+        _count: { select: { examQuestionGroups: true, examQuestions: true } },
+      },
+    });
+    if (!sec) throw new NotFoundException('Không tìm thấy phần thi');
+    if (sec.exam.isDynamic) {
+      throw new BadRequestException(
+        'Đề động dùng phần thi do hệ thống tạo. Tắt đề động trước nếu cần xóa phần thi.',
+      );
+    }
+    if (sec._count.examQuestionGroups > 0) {
+      throw new BadRequestException('Hãy xóa hết pool trong phần thi trước.');
+    }
+    if (sec._count.examQuestions > 0) {
+      throw new BadRequestException('Hãy xóa hết slot câu trong phần trước.');
+    }
     await this.prisma.examSection.delete({ where: { id: sectionId } });
+    return { ok: true };
+  }
+
+  /** Xóa pool: xóa slot trỏ tới pool trước, rồi xóa group. */
+  async removeQuestionGroup(groupId: string) {
+    const g = await this.prisma.examQuestionGroup.findUnique({
+      where: { id: groupId },
+    });
+    if (!g) throw new NotFoundException('Không tìm thấy pool');
+    await this.prisma.examQuestion.deleteMany({ where: { groupId } });
+    await this.prisma.examQuestionGroupMember.deleteMany({ where: { groupId } });
+    await this.prisma.examQuestionGroup.delete({ where: { id: groupId } });
     return { ok: true };
   }
 
@@ -248,5 +342,25 @@ export class ExamsService {
     const exam = await this.prisma.exam.findUnique({ where: { id } });
     if (!exam) throw new NotFoundException('Không tìm thấy đề');
     return exam;
+  }
+
+  /** Một phần thi mặc định cho đề động (đủ điều kiện publish/start). */
+  private async ensureDefaultDynamicSection(examId: string) {
+    return this.prisma.examSection.create({
+      data: {
+        examId,
+        orderIndex: 0,
+        code: 'AUTO',
+        title: 'Phần tự động',
+        instruction: null,
+      },
+    });
+  }
+
+  /** Phần thi do hệ thống tạo khi bật đề động (mã cố định AUTO). */
+  private async deleteAutoDynamicSections(examId: string) {
+    await this.prisma.examSection.deleteMany({
+      where: { examId, code: 'AUTO' },
+    });
   }
 }

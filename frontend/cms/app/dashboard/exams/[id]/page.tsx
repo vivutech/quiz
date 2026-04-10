@@ -2,6 +2,7 @@
 
 import {
   ArrowLeftOutlined,
+  DeleteOutlined,
   PlusOutlined,
   RocketOutlined,
   UnorderedListOutlined,
@@ -247,6 +248,34 @@ export default function ExamDetailPage() {
 
   const publish = async () => {
     try {
+      // Pre-check để tránh 400 từ backend và hướng dẫn rõ luồng xuất bản.
+      const slotCount = (exam?.examQuestions || []).length;
+
+      if (dynamicEnabled) {
+        if (!matrixRows.length) {
+          message.error('Đề động cần ít nhất 1 dòng cấu hình ma trận. Hãy cấu hình và lưu trước khi xuất bản.');
+          return;
+        }
+        if (matrixRows.some((r) => !r.topicId || r.count <= 0 || r.points < 0)) {
+          message.error('Ma trận chưa hợp lệ: thiếu chủ đề hoặc số câu/điểm không hợp lệ.');
+          return;
+        }
+
+        // Đề động: auto-save matrix_config trước khi publish để tránh trường hợp bật đề động nhưng chưa bấm "Lưu cấu hình".
+        await apiFetch(`/exams/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            isDynamic: true,
+            matrixConfig: { rows: matrixRows },
+          }),
+        });
+      } else {
+        if (!slotCount) {
+          message.error('Cần ít nhất một slot câu trong đề (hoặc bật đề động và cấu hình ma trận) trước khi xuất bản.');
+          return;
+        }
+      }
+
       await apiFetch(`/exams/${id}/publish`, { method: 'POST' });
       message.success('Đã xuất bản');
       load();
@@ -428,10 +457,6 @@ export default function ExamDetailPage() {
         if ((exam?.examQuestions || []).length > 0) {
           message.warning('Đề đang có slot câu/pool. Với đề động, cần xóa hết slot thì khi Start mới random theo ma trận.');
         }
-        if ((exam?.sections || []).length === 0) {
-          message.error('Đề động cần ít nhất 1 phần thi. Hãy tạo phần thi trước.');
-          return;
-        }
       }
 
       await apiFetch(`/exams/${id}`, {
@@ -458,19 +483,29 @@ export default function ExamDetailPage() {
     }
     // Rule: Đề động XOR Slot. Nếu đang có slot thì không cho bật (UI cũng disable, nhưng chặn thêm cho chắc).
     const hasSlots = (exam?.examQuestions || []).length > 0;
+    const sectionCount = (exam?.sections || []).length;
     if (next && hasSlots) {
       message.error('Đang có slot câu/pool trong đề. Hãy xóa hết slot thì mới bật đề động.');
+      return;
+    }
+    if (next && sectionCount > 0) {
+      message.error('Đề đã có phần thi. Xóa hết phần thi (và pool/slot liên quan) trước khi bật đề động.');
+      return;
+    }
+    if (!next && matrixRows.length > 0) {
+      message.error('Xóa hết dòng ma trận (chủ đề) trước khi tắt đề động.');
       return;
     }
     setDynamicEnabled(next);
     setDynamicDirty(true);
     try {
-      // Chỉ auto-save trạng thái bật/tắt isDynamic.
-      // Không được xóa dữ liệu (matrixConfig/sections/pools/slots) khi toggle:
-      // - Dữ liệu vẫn giữ nguyên trong DB, UI chỉ ẩn/hiện theo luồng.
       await apiFetch(`/exams/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ isDynamic: next }),
+        body: JSON.stringify(
+          next
+            ? { isDynamic: true }
+            : { isDynamic: false, matrixConfig: { rows: matrixRows } },
+        ),
       });
       setDynamicDirty(false);
       load();
@@ -479,6 +514,44 @@ export default function ExamDetailPage() {
       setDynamicEnabled(!next);
       message.error(e instanceof Error ? e.message : 'Không lưu được');
     }
+  };
+
+  const removeExamSection = (sectionId: string) => {
+    if (editLocked) return;
+    Modal.confirm({
+      title: 'Xóa phần thi?',
+      content: 'Chỉ xóa được khi đã xóa hết pool và slot trong phần.',
+      okText: 'Xóa',
+      okType: 'danger',
+      onOk: async () => {
+        try {
+          await apiFetch(`/exams/sections/${sectionId}`, { method: 'DELETE' });
+          message.success('Đã xóa phần thi');
+          load();
+        } catch (e) {
+          message.error(e instanceof Error ? e.message : 'Không xóa được');
+        }
+      },
+    });
+  };
+
+  const removePoolGroupById = (groupId: string) => {
+    if (editLocked) return;
+    Modal.confirm({
+      title: 'Xóa pool?',
+      content: 'Các slot trỏ tới pool này cũng sẽ bị xóa.',
+      okText: 'Xóa',
+      okType: 'danger',
+      onOk: async () => {
+        try {
+          await apiFetch(`/exams/groups/${groupId}`, { method: 'DELETE' });
+          message.success('Đã xóa pool');
+          load();
+        } catch (e) {
+          message.error(e instanceof Error ? e.message : 'Không xóa được');
+        }
+      },
+    });
   };
 
   if (!exam && !loading) {
@@ -512,8 +585,8 @@ export default function ExamDetailPage() {
       <Space wrap style={{ marginBottom: 16 }}>
         <Tooltip
           title={
-            exam && dynamicEnabled
-              ? 'Đề động vẫn cần ít nhất một phần thi (để xuất bản / khi làm bài). Có thể thêm phần nếu bạn muốn; ma trận không chia câu theo từng phần trên CMS.'
+            dynamicEnabled
+              ? 'Đề động dùng một phần thi do hệ thống tạo (AUTO). Không thêm phần thủ công.'
               : undefined
           }
         >
@@ -521,7 +594,7 @@ export default function ExamDetailPage() {
             type="primary"
             icon={<PlusOutlined />}
             onClick={() => setSecOpen(true)}
-            disabled={editLocked}
+            disabled={editLocked || dynamicEnabled}
           >
             Thêm phần thi
           </Button>
@@ -586,7 +659,8 @@ export default function ExamDetailPage() {
           <Space direction="vertical" style={{ width: '100%' }} size="middle">
             {(() => {
               const hasSlots = (exam.examQuestions || []).length > 0;
-              const canTurnOnDynamic = !hasSlots;
+              const hasSections = (exam.sections || []).length > 0;
+              const canTurnOnDynamic = !hasSlots && !hasSections;
               const switchDisabled = !dynamicEnabled && !canTurnOnDynamic;
               return (
                 <Space
@@ -598,7 +672,11 @@ export default function ExamDetailPage() {
                   <Tooltip
                     title={
                       switchDisabled
-                        ? 'Đang có slot câu/pool trong đề. Hãy xóa hết slot ở mục "Slot câu trong đề" thì mới bật đề động.'
+                        ? hasSlots
+                          ? 'Đang có slot câu/pool trong đề. Hãy xóa hết slot ở mục "Slot câu trong đề" thì mới bật đề động.'
+                          : hasSections
+                            ? 'Đề đã có phần thi. Xóa hết phần thi (và pool/slot liên quan) trước khi bật đề động.'
+                            : undefined
                         : undefined
                     }
                   >
@@ -615,7 +693,9 @@ export default function ExamDetailPage() {
                       ? '(Mỗi lượt Start sẽ random theo ma trận bên dưới; tắt để gắn câu / pool cố định)'
                       : hasSlots
                         ? '(Không thể bật vì đang có slot. Xóa hết slot bên dưới để dùng đề động.)'
-                        : '(Bật để cấu hình ma trận; đang tắt — có thể dùng Gắn câu hỏi / Slot pool)'}
+                        : hasSections
+                          ? '(Không thể bật vì đang có phần thi. Xóa hết phần thi để dùng đề động.)'
+                          : '(Bật để cấu hình ma trận; đang tắt — có thể dùng Gắn câu hỏi / Slot pool)'}
                   </Typography.Text>
                   </Space>
 
@@ -626,10 +706,19 @@ export default function ExamDetailPage() {
             {/* ===== LUỒNG ĐỀ ĐỘNG ===== */}
             {dynamicEnabled && (
               <Typography.Paragraph type="secondary" style={{ marginBottom: 0, fontSize: 13 }}>
-                <strong>Phần thi:</strong> vẫn bấm &quot;Thêm phần thi&quot; được — hệ thống yêu cầu ít nhất một phần để xuất bản và khi Start. Ma trận không map câu theo từng phần trên giao diện quản trị.
+                <strong>Phần thi:</strong> hệ thống tự tạo một phần <Tag>AUTO</Tag> khi bật đề động để đủ điều kiện xuất bản / Start. Ma trận không map câu theo từng phần trên CMS.
                 {' '}
                 <strong>Gắn câu / Pool:</strong> tắt vì đề động lấy câu trực tiếp từ ngân hàng theo ma trận; nếu trong đề có slot câu thì khi làm bài hệ thống ưu tiên slot và <strong>không</strong> random theo ma trận.
               </Typography.Paragraph>
+            )}
+            {dynamicEnabled && (
+              <Space wrap>
+                {(exam.sections || []).map((s) => (
+                  <Tag key={s.id} color="blue">
+                    {s.code} — {s.title}
+                  </Tag>
+                ))}
+              </Space>
             )}
 
             {dynamicEnabled &&
@@ -866,6 +955,21 @@ export default function ExamDetailPage() {
                     { title: 'TT', dataIndex: 'orderIndex', width: 60 },
                     { title: 'Mã', dataIndex: 'code' },
                     { title: 'Tên', dataIndex: 'title' },
+                    {
+                      title: '',
+                      width: 90,
+                      render: (_: unknown, r: ExamSection) => (
+                        <Button
+                          size="small"
+                          danger
+                          icon={<DeleteOutlined />}
+                          disabled={editLocked}
+                          onClick={() => removeExamSection(r.id)}
+                        >
+                          Xóa
+                        </Button>
+                      ),
+                    },
                   ]}
                 />
               ),
@@ -923,18 +1027,29 @@ export default function ExamDetailPage() {
                   },
                   {
                     title: '',
-                    width: 140,
+                    width: 220,
                     render: (_, g: PoolGroup) => (
-                      <Button
-                        size="small"
-                        disabled={editLocked}
-                        onClick={() => {
-                          setActiveGroupId(g.id);
-                          setMemberOpen(true);
-                        }}
-                      >
-                        Thêm câu
-                      </Button>
+                      <Space wrap>
+                        <Button
+                          size="small"
+                          disabled={editLocked}
+                          onClick={() => {
+                            setActiveGroupId(g.id);
+                            setMemberOpen(true);
+                          }}
+                        >
+                          Thêm câu
+                        </Button>
+                        <Button
+                          size="small"
+                          danger
+                          icon={<DeleteOutlined />}
+                          disabled={editLocked}
+                          onClick={() => removePoolGroupById(g.id)}
+                        >
+                          Xóa pool
+                        </Button>
+                      </Space>
                     ),
                   },
                 ]}

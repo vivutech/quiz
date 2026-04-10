@@ -1,15 +1,22 @@
 'use client';
 
-import { LockOutlined, UserOutlined } from '@ant-design/icons';
-import { Button, Card, Form, Input, Typography, message } from 'antd';
+import { ArrowLeftOutlined, LockOutlined, UserOutlined } from '@ant-design/icons';
+import { Button, Divider, Form, Input, Space, Tag, Typography, message } from 'antd';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { login, setSessionUser, setToken } from '@/lib/api';
+import { useEffect, useState } from 'react';
+import { getToken, login, setSessionUser, setToken } from '@/lib/api';
+import Image from 'next/image';
 
 export default function LoginPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (getToken()) {
+      router.replace('/learn');
+    }
+  }, [router]);
 
   const onFinish = async (v: { email: string; password: string }) => {
     setLoading(true);
@@ -27,45 +34,94 @@ export default function LoginPage() {
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%)',
-      }}
-    >
-      <Card style={{ width: 400, boxShadow: '0 4px 24px rgba(5,150,105,0.15)' }}>
-        <Typography.Title level={3} style={{ textAlign: 'center', marginBottom: 8 }}>
-          Đăng nhập học viên
-        </Typography.Title>
-        <Typography.Paragraph type="secondary" style={{ textAlign: 'center', marginBottom: 24 }}>
-          sQUIZ SFB — ôn luyện online
-        </Typography.Paragraph>
-        <Form layout="vertical" onFinish={onFinish}>
-          <Form.Item
-            name="email"
-            rules={[
-              { required: true, message: 'Nhập email' },
-              { pattern: /^[^@\s]+@[^@\s]+$/, message: 'Email không hợp lệ (hỗ trợ domain .local)' },
-            ]}
-          >
-            <Input prefix={<UserOutlined />} placeholder="Email" size="large" />
-          </Form.Item>
-          <Form.Item name="password" rules={[{ required: true, message: 'Nhập mật khẩu' }]}>
-            <Input.Password prefix={<LockOutlined />} placeholder="Mật khẩu" size="large" />
-          </Form.Item>
-          <Form.Item>
-            <Button type="primary" htmlType="submit" block size="large" loading={loading} style={{ background: '#059669' }}>
+    <div className="loginShell">
+      <div className="loginLeft" aria-hidden>
+        <div className="loginLeftInner">
+          <div>
+            <span className="brandLockup">
+              <Image
+                src="/landing/logo.jpeg"
+                alt="sQUIZ SFB"
+                width={34}
+                height={34}
+                className="brandLogoImg brandLogoImgOnDark"
+                priority
+              />
+              <Typography.Title level={3} style={{ margin: 0 }} className="brandNameOnDark">
+                sQUIZ SFB
+              </Typography.Title>
+            </span>
+            <Typography.Paragraph
+              style={{
+                marginTop: 10,
+                color: 'rgba(255,255,255,0.86)',
+                maxWidth: 520,
+                textShadow: '0 10px 28px rgba(0,0,0,0.25)',
+              }}
+            >
+              Nền tảng ôn luyện &amp; thi thử: làm bài theo đề, tự lưu đáp án và xem lại lịch sử để cải thiện điểm số.
+            </Typography.Paragraph>
+            <Space wrap>
+              <Tag color="green">Ôn luyện</Tag>
+              <Tag color="blue">Thi thử</Tag>
+              <Tag color="gold">Autosave</Tag>
+            </Space>
+          </div>
+
+          <Typography.Text style={{ color: 'rgba(255,255,255,0.72)' }}>
+            Gợi ý: dùng tài khoản học viên do quản trị cấp.
+          </Typography.Text>
+        </div>
+      </div>
+
+      <div className="loginRight">
+        <div className="loginCard">
+          <div className="loginCardTop">
+            <Space style={{ width: '100%', justifyContent: 'space-between' }} align="center">
+              <Link href="/">
+                <Button icon={<ArrowLeftOutlined />} type="text">
+                  Trang chủ
+                </Button>
+              </Link>
+              <Tag color="green">Học viên</Tag>
+            </Space>
+            <Divider style={{ margin: '12px 0 0 0' }} />
+          </div>
+
+          <div className="loginCardBody">
+            <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 6 }}>
               Đăng nhập
-            </Button>
-          </Form.Item>
-        </Form>
-        <Typography.Paragraph style={{ textAlign: 'center', marginBottom: 0 }}>
-          <Link href="/">← Về trang chủ</Link>
-        </Typography.Paragraph>
-      </Card>
+            </Typography.Title>
+            <Typography.Paragraph type="secondary" style={{ marginTop: 0, marginBottom: 18 }}>
+              Nhập thông tin để vào khu vực ôn luyện &amp; thi thử.
+            </Typography.Paragraph>
+
+            <Form layout="vertical" onFinish={onFinish} requiredMark={false}>
+              <Form.Item
+                label="Email"
+                name="email"
+                rules={[
+                  { required: true, message: 'Nhập email' },
+                  { pattern: /^[^@\s]+@[^@\s]+$/, message: 'Email không hợp lệ' },
+                ]}
+              >
+                <Input prefix={<UserOutlined />} placeholder="you@example.com" size="large" autoComplete="username" />
+              </Form.Item>
+              <Form.Item label="Mật khẩu" name="password" rules={[{ required: true, message: 'Nhập mật khẩu' }]}>
+                <Input.Password prefix={<LockOutlined />} placeholder="••••••••" size="large" autoComplete="current-password" />
+              </Form.Item>
+              <Form.Item style={{ marginBottom: 0 }}>
+                <Button type="primary" htmlType="submit" block size="large" loading={loading} style={{ background: '#059669', height: 44 }}>
+                  Vào ôn luyện
+                </Button>
+                <Typography.Text type="secondary" style={{ display: 'block', marginTop: 10, fontSize: 12 }}>
+                  Nếu gặp lỗi đăng nhập, vui lòng kiểm tra email/mật khẩu hoặc liên hệ quản trị.
+                </Typography.Text>
+              </Form.Item>
+            </Form>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

@@ -94,7 +94,7 @@ function statusLabel(s: string): { text: string; color?: string } {
 
 export default function AttemptHistoryDetailPage() {
   const params = useParams();
-  const attemptId = params.attemptId as string;
+  const attemptId = (params?.attemptId as string | undefined) ?? '';
   const router = useRouter();
   const [data, setData] = useState<AttemptRes | null>(null);
   const [loading, setLoading] = useState(true);

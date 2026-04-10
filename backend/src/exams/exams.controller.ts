@@ -117,6 +117,13 @@ export class ExamsController {
     return this.exams.removeGroupMember(groupId, questionId);
   }
 
+  @Delete('groups/:groupId')
+  @Roles('ADMIN', 'TEACHER')
+  @ApiOperation({ summary: 'Xóa pool (và slot trỏ tới pool)' })
+  removeQuestionGroup(@Param('groupId', ParseUUIDPipe) groupId: string) {
+    return this.exams.removeQuestionGroup(groupId);
+  }
+
   @Post(':id/exam-questions')
   @Roles('ADMIN', 'TEACHER')
   @ApiOperation({ summary: 'Thêm slot câu (cố định hoặc pool)' })

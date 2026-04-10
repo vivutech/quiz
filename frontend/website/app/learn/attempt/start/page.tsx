@@ -7,7 +7,7 @@ import { apiFetch } from '@/lib/api';
 
 function StartInner() {
   const sp = useSearchParams();
-  const examId = sp.get('examId');
+  const examId = sp?.get('examId') ?? null;
   const router = useRouter();
   const [err, setErr] = useState<string | null>(null);
 
