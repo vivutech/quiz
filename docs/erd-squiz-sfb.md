@@ -33,6 +33,8 @@ Tài liệu này gộp **entity gốc** (Requirement Entity) và **bảng bổ s
 | 17 | `attempt_details` | Chi tiết trả lời/chấm |
 | 18 | `submission_files` | File nộp (thực hành) |
 | 19 | `import_jobs` | Job import Word/Excel |
+| 20 | `media` | Thư viện file/media (CMS) |
+| 21 | `media_folders` | Thư mục lưu trữ media |
 
 ---
 
@@ -253,6 +255,30 @@ Ràng buộc logic: `(group_id IS NOT NULL AND question_id IS NULL) OR (group_id
 | error_report | JSONB | nullable |
 | created_at | TIMESTAMPTZ | |
 
+### `media`
+
+| Cột | Kiểu | Ghi chú |
+|-----|------|---------|
+| id | UUID PK | |
+| folder_id | UUID FK | nullable → `media_folders` |
+| storage_key | VARCHAR(1000) | S3/MinIO object key |
+| url | VARCHAR(1000) | Public URL or presigned download URL |
+| file_name | VARCHAR(500) | Stored/display file name |
+| mime_type | VARCHAR(255) | nullable |
+| size_bytes | BIGINT | nullable |
+| created_by | UUID FK | → `users` (uploader) |
+| created_at | TIMESTAMPTZ | |
+
+### `media_folders`
+
+| Cột | Kiểu | Ghi chú |
+|-----|------|---------|
+| id | UUID PK | |
+| parent_id | UUID FK | nullable → `media_folders` (self-parent) |
+| name | VARCHAR(255) | |
+| created_by | UUID FK | → `users` |
+| created_at | TIMESTAMPTZ | |
+
 ---
 
 ## 4. Enum (PostgreSQL `CREATE TYPE`)
@@ -283,6 +309,10 @@ Ràng buộc logic: `(group_id IS NOT NULL AND question_id IS NULL) OR (group_id
 - `exam_attempts` 1 — * `exam_attempt_questions`, `attempt_details`, `submission_files`
 - `exam_attempt_questions` 0..1 — * `attempt_details`
 
+- `media_folders` 1 — * `media`
+- `users` 1 — * `media` (uploaded by / created_by)
+- `media_folders` 1 — * `media_folders` (parent/children self-relation)
+
 ---
 
 ## 6. Sơ đồ ERD (Mermaid)
@@ -296,6 +326,9 @@ erDiagram
   users ||--o{ exam_attempts : takes
   users ||--o{ import_jobs : creates
   users ||--o{ submission_files : uploads
+  media_folders ||--o{ media : contains
+  users ||--o{ media : uploads
+  media_folders ||--o{ media_folders : contains
 
   categories ||--o{ topics : contains
   topics ||--o{ questions : classifies

@@ -8,6 +8,7 @@ import {
   FileSearchOutlined,
   FileTextOutlined,
   HomeOutlined,
+  PictureOutlined,
   ImportOutlined,
   LogoutOutlined,
   QuestionCircleOutlined,
@@ -122,6 +123,15 @@ function buildMenuItems(role: string | undefined): MenuProps['items'] {
       label: (
         <Link href="/dashboard/departments" title="Đơn vị / khoa">
           Đơn vị
+        </Link>
+      ),
+    },
+    {
+      key: '/dashboard/media',
+      icon: <PictureOutlined />,
+      label: (
+        <Link href="/dashboard/media" title="Quản lý thư viện media">
+          Thư viện Media
         </Link>
       ),
     },

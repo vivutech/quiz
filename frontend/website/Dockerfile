@@ -1,25 +1,38 @@
+# --- STAGE 1: Dependencies ---
 FROM node:20-alpine AS deps
+# Check https://github.com/nodejs/docker-node/tree/b4117f9333da4138b03a546ec926ef50a31506c3#nodealpine 
+# to understand why libc6-compat might be needed.
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm ci
 
+# 1. Improved network resilience for npm ci
+RUN npm config set fetch-retries 5 && \
+    npm config set fetch-retry-mintimeout 20000 && \
+    npm config set fetch-retry-maxtimeout 120000 && \
+    npm ci
+
+# --- STAGE 2: Builder ---
 FROM node:20-alpine AS builder
 WORKDIR /app
 
+# Copy node_modules from deps stage
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
+# Environment variables for the build
 ARG NEXT_PUBLIC_API_URL=http://localhost:3000/api
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ARG API_INTERNAL_BASE=http://api:3000
 ENV API_INTERNAL_BASE=$API_INTERNAL_BASE
 ENV NEXT_TELEMETRY_DISABLED=1
 
+# 2. Ensure public folder exists to avoid build errors if it's empty
 RUN mkdir -p public
 RUN npm run build
 
+# --- STAGE 3: Runner ---
 FROM node:20-alpine AS runner
 WORKDIR /app
 
@@ -29,6 +42,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
 
+# 3. Next.js standalone output documentation:
+# https://nextjs.org/docs/pages/api-reference/next-config-js/output
 COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static

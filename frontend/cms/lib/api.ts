@@ -8,17 +8,6 @@ function apiBaseUrl(): string {
   return `${base}/api`.replace(/\/+$/, '');
 }
 
-function parseApiErrorMessage(raw: string): string {
-  try {
-    const j = JSON.parse(raw) as { message?: string | string[] };
-    if (Array.isArray(j.message)) return j.message.join(', ');
-    if (typeof j.message === 'string') return j.message;
-  } catch {
-    /* ignore */
-  }
-  return raw || 'Lỗi không xác định';
-}
-
 export function getToken(): string | null {
   if (typeof window === 'undefined') return null;
   return localStorage.getItem('accessToken');
@@ -91,4 +80,65 @@ export async function login(email: string, password: string) {
     method: 'POST',
     body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
   });
+}
+
+export type PresignRes = {
+  uploadUrl: string;
+  key: string;
+  bucket: string;
+  publicUrl?: string;
+  downloadUrl?: string;
+  expiresIn: number;
+};
+
+export async function presignUpload(key: string, contentType: string) {
+  const path = `/storage/presign?key=${encodeURIComponent(key)}&contentType=${encodeURIComponent(contentType)}`;
+  return apiFetch<PresignRes>(path);
+}
+
+export type MediaItem = {
+  id: string;
+  storageKey: string;
+  url: string;
+  fileName: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  folderId?: string | null;
+  createdAt: string;
+};
+
+export async function listMedia(params: { folderId?: string; q?: string; page?: number; size?: number; sort?: 'newest' | 'oldest' } = {}) {
+  const qs = new URLSearchParams();
+  if (params.folderId) qs.set('folderId', params.folderId);
+  if (params.q) qs.set('q', params.q);
+  if (params.page) qs.set('page', String(params.page));
+  if (params.size) qs.set('size', String(params.size));
+  if (params.sort) qs.set('sort', params.sort);
+  return apiFetch<{ items: MediaItem[]; total: number; page: number; size: number }>(`/media?${qs.toString()}`);
+}
+
+export async function createMedia(dto: { storageKey: string; url: string; fileName: string; mimeType?: string; sizeBytes?: number; folderId?: string }) {
+  return apiFetch('/media', { method: 'POST', body: JSON.stringify(dto) });
+}
+
+export async function deleteMedia(id: string) {
+  return apiFetch(`/media/${id}`, { method: 'DELETE' });
+}
+
+export type MediaFolder = { id: string; name: string; parentId?: string | null; createdById?: string; createdAt?: string; count?: number; path?: string };
+export async function listFolders(parentId?: string | null, q?: string) {
+  const qs = new URLSearchParams();
+  if (typeof parentId !== 'undefined' && parentId !== null) qs.set('parentId', parentId);
+  if (q) qs.set('q', q);
+  const qsStr = qs.toString() ? `?${qs.toString()}` : '';
+  return apiFetch<{ rootCount: number; folders: MediaFolder[] }>(`/media/folders${qsStr}`);
+}
+export async function createFolder(dto: { name: string; parentId?: string }) {
+  return apiFetch('/media/folders', { method: 'POST', body: JSON.stringify(dto) });
+}
+export async function deleteFolder(id: string) {
+  return apiFetch(`/media/folders/${id}`, { method: 'DELETE' });
+}
+export async function renameFolder(id: string, name: string) {
+  return apiFetch(`/media/folders/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) });
 }

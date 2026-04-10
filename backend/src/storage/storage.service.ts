@@ -1,6 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  PutObjectCommand,
+  S3Client,
+  ListObjectsV2Command,
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadBucketCommand,
+  CreateBucketCommand,
+  PutBucketPolicyCommand,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 @Injectable()
@@ -9,6 +18,16 @@ export class StorageService {
   private readonly client: S3Client | null;
   private readonly bucket: string;
   private readonly publicBase: string | undefined;
+  private readonly creds: { accessKeyId: string; secretAccessKey: string } | null;
+  private readonly region: string;
+
+  get s3Client() {
+    return this.client;
+  }
+
+  get bucketName() {
+    return this.bucket;
+  }
 
   constructor(private readonly config: ConfigService) {
     const endpoint = config.get<string>('S3_ENDPOINT');
@@ -17,11 +36,15 @@ export class StorageService {
     const secretKey = config.get<string>('S3_SECRET_KEY');
     this.bucket = config.get<string>('S3_BUCKET') || 'squiz-uploads';
     this.publicBase = config.get<string>('S3_PUBLIC_BASE_URL');
+    this.region = region;
+    this.creds = accessKey && secretKey ? { accessKeyId: accessKey, secretAccessKey: secretKey } : null;
+
     if (!endpoint || !accessKey || !secretKey) {
       this.logger.warn('MinIO/S3 chưa cấu đủ — presign không dùng được');
       this.client = null;
       return;
     }
+
     this.client = new S3Client({
       region,
       endpoint,
@@ -31,21 +54,116 @@ export class StorageService {
   }
 
   async getPresignedPutUrl(key: string, contentType: string, expiresSec = 3600) {
-    if (!this.client) {
-      throw new Error('S3/MinIO chưa cấu hình');
-    }
+    if (!this.client) throw new Error('S3/MinIO chưa cấu hình');
+    
     const cmd = new PutObjectCommand({
       Bucket: this.bucket,
       Key: key,
       ContentType: contentType,
     });
-    const url = await getSignedUrl(this.client, cmd, { expiresIn: expiresSec });
+
+    let uploadUrl = await getSignedUrl(this.client, cmd, { expiresIn: expiresSec });
+
+    if (this.publicBase && this.creds) {
+      try {
+        const origin = new URL(this.publicBase).origin;
+        const signer = new S3Client({
+          region: this.region,
+          endpoint: origin,
+          credentials: this.creds,
+          forcePathStyle: true,
+        });
+        uploadUrl = await getSignedUrl(signer, cmd, { expiresIn: expiresSec });
+      } catch (e) {
+        this.logger.warn('Không tạo được presign public; trả về presign nội bộ', e as Error);
+      }
+    }
+
+    let downloadUrl: string | undefined;
+    try {
+      const getCmd = new GetObjectCommand({ Bucket: this.bucket, Key: key });
+      if (this.publicBase && this.creds) {
+        const origin = new URL(this.publicBase).origin;
+        const signer = new S3Client({
+          region: this.region,
+          endpoint: origin,
+          credentials: this.creds,
+          forcePathStyle: true,
+        });
+        downloadUrl = await getSignedUrl(signer, getCmd, { expiresIn: expiresSec });
+      } else {
+        downloadUrl = await getSignedUrl(this.client, getCmd, { expiresIn: expiresSec });
+      }
+    } catch (e) {
+      this.logger.warn('Không tạo được presign GET public', e as Error);
+    }
+
     return {
-      uploadUrl: url,
+      uploadUrl,
       key,
       bucket: this.bucket,
       publicUrl: this.publicBase ? `${this.publicBase.replace(/\/$/, '')}/${key}` : undefined,
+      downloadUrl,
       expiresIn: expiresSec,
     };
+  }
+
+  async listObjects(prefix = '', maxKeys = 100) {
+    if (!this.client) throw new Error('S3/MinIO chưa cấu hình');
+    const cmd = new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix || undefined, MaxKeys: maxKeys });
+    const res = await this.client.send(cmd);
+    const items = (res.Contents || []).map((c) => ({ key: c.Key, size: c.Size, lastModified: c.LastModified }));
+    return { items, isTruncated: !!res.IsTruncated, nextContinuationToken: (res.NextContinuationToken as string) || undefined };
+  }
+
+  async deleteObject(key: string) {
+    if (!this.client) throw new Error('S3/MinIO chưa cấu hình');
+    const cmd = new DeleteObjectCommand({ Bucket: this.bucket, Key: key });
+    await this.client.send(cmd);
+    return { success: true };
+  }
+
+  // Ensure that the configured bucket exists. If missing, attempt to create it and apply a public GET policy.
+  async ensureBucketExists() {
+    if (!this.client) {
+      this.logger.warn('S3/MinIO chưa cấu hình — skip ensureBucketExists');
+      return;
+    }
+
+    try {
+      await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
+      return;
+    } catch (e: any) {
+      // If bucket not found, try to create it
+      if (e.name === 'NotFound' || e.$metadata?.httpStatusCode === 404) {
+        this.logger.warn(`Bucket "${this.bucket}" not found. Creating...`);
+        await this.client.send(new CreateBucketCommand({ Bucket: this.bucket }));
+
+        // Apply permissive GET policy so objects can be read from browser if publicBase is used
+        const policy = {
+          Version: '2012-10-17',
+          Statement: [
+            {
+              Effect: 'Allow',
+              Principal: '*',
+              Action: 's3:GetObject',
+              Resource: `arn:aws:s3:::${this.bucket}/*`,
+            },
+          ],
+        };
+
+        try {
+          await this.client.send(new PutBucketPolicyCommand({ Bucket: this.bucket, Policy: JSON.stringify(policy) }));
+        } catch (err) {
+          this.logger.warn('Failed to apply bucket policy', err as Error);
+        }
+
+        this.logger.log(`Bucket "${this.bucket}" created.`);
+        return;
+      }
+
+      // If other error, rethrow so caller can decide
+      throw e;
+    }
   }
 }
