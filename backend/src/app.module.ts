@@ -19,6 +19,7 @@ import { UsersModule } from './users/users.module';
 import { DepartmentsModule } from './departments/departments.module';
 import { ImportJobsModule } from './import-jobs/import-jobs.module';
 import { SystemLogsModule } from './system-logs/system-logs.module';
+import { MediaModule } from './media/media.module';
 
 @Module({
   imports: [
@@ -47,6 +48,7 @@ import { SystemLogsModule } from './system-logs/system-logs.module';
     ImportJobsModule,
     SystemLogsModule,
     StorageModule,
+    MediaModule,
     RealtimeModule,
     QueueModule,
   ],
