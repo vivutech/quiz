@@ -3,3 +3,187 @@ body {
   margin: 0;
   min-height: 100%;
 }
+
+/* Thương hiệu CMS — gradient chủ đạo */
+:root {
+  --cms-gradient: linear-gradient(
+    73deg,
+    rgb(29, 143, 207) 32.85%,
+    rgb(46, 171, 226) 82.8%
+  );
+  --cms-primary: #1d8fcf;
+  --cms-primary-light: #2eabe2;
+  --cms-shell-bg: #eef6fb;
+  --cms-card-shadow: 0 8px 32px rgba(29, 143, 207, 0.08);
+}
+
+/* Sidebar: menu trong suốt trên nền gradient */
+.cms-sider-menu.ant-menu-dark,
+.cms-sider-menu.ant-menu-dark.ant-menu-inline {
+  background: transparent !important;
+  border-inline-end: none !important;
+}
+
+.cms-sider-menu.ant-menu-dark .ant-menu-sub.ant-menu-inline {
+  background: rgba(0, 0, 0, 0.14) !important;
+}
+
+.cms-sider-menu.ant-menu-dark .ant-menu-item-selected {
+  background: rgba(255, 255, 255, 0.2) !important;
+}
+
+.cms-sider-menu.ant-menu-dark .ant-menu-item:hover,
+.cms-sider-menu.ant-menu-dark .ant-menu-submenu-title:hover {
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+
+.cms-sider-menu.ant-menu-dark .ant-menu-item-divider {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.cms-sider-menu .ant-menu-item a,
+.cms-sider-menu .ant-menu-submenu-title {
+  color: rgba(255, 255, 255, 0.95) !important;
+}
+
+.cms-sider-menu .anticon {
+  color: rgba(255, 255, 255, 0.9) !important;
+}
+
+/* Header strip nhẹ */
+.cms-main-header {
+  border-bottom: 1px solid rgba(29, 143, 207, 0.12);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.8) inset;
+}
+
+/* Khối nội dung chính */
+.cms-content-wrap {
+  box-shadow: var(--cms-card-shadow);
+  border: 1px solid rgba(29, 143, 207, 0.06);
+}
+
+/* --- Trang đăng nhập (CMS) --- */
+.cms-login-page {
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(16px, 4vw, 48px);
+  background: var(--cms-gradient);
+  overflow: hidden;
+}
+
+/* Vòng sáng trang trí (không ảnh hưởng tương tác) */
+.cms-login-page::before,
+.cms-login-page::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.cms-login-page::before {
+  width: min(120vw, 720px);
+  height: min(120vw, 720px);
+  top: -25%;
+  right: -20%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.22) 0%, transparent 68%);
+}
+.cms-login-page::after {
+  width: min(90vw, 480px);
+  height: min(90vw, 480px);
+  bottom: -15%;
+  left: -10%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.12) 0%, transparent 65%);
+}
+
+.cms-login-panel {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 420px;
+}
+
+.cms-login-card-pro.ant-card {
+  margin: 0;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.96);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow:
+    0 4px 6px -1px rgba(15, 80, 120, 0.06),
+    0 24px 48px -12px rgba(15, 60, 100, 0.18),
+    0 0 0 1px rgba(255, 255, 255, 0.5) inset;
+}
+
+.cms-login-card-pro .ant-card-body {
+  padding: clamp(28px, 5vw, 40px) clamp(24px, 4vw, 36px);
+}
+
+.cms-login-icon-wrap {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background: var(--cms-gradient);
+  color: #fff;
+  font-size: 26px;
+  box-shadow: 0 8px 20px rgba(29, 143, 207, 0.35);
+}
+
+.cms-login-kicker {
+  display: block;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(0, 0, 0, 0.45);
+  margin-bottom: 6px;
+}
+
+.cms-login-title {
+  margin: 0 0 8px !important;
+  text-align: center;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em;
+  color: rgba(0, 0, 0, 0.88) !important;
+}
+
+.cms-login-sub {
+  display: block;
+  text-align: center;
+  margin-bottom: 28px !important;
+  font-size: 14px;
+  line-height: 1.5;
+  color: rgba(0, 0, 0, 0.52) !important;
+}
+
+.cms-login-form .ant-form-item:last-child {
+  margin-bottom: 0;
+}
+
+.cms-login-form .ant-input-affix-wrapper,
+.cms-login-form .ant-input {
+  border-radius: 10px;
+}
+
+.cms-login-submit.ant-btn-primary {
+  height: 46px;
+  font-weight: 600;
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(29, 143, 207, 0.35);
+}
+
+.cms-login-footer {
+  margin-top: 20px;
+  text-align: center;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.78);
+  line-height: 1.5;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   PutObjectCommand,
@@ -9,11 +9,12 @@ import {
   HeadBucketCommand,
   CreateBucketCommand,
   PutBucketPolicyCommand,
+  PutBucketCorsCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 @Injectable()
-export class StorageService {
+export class StorageService implements OnModuleInit {
   private readonly logger = new Logger(StorageService.name);
   private readonly client: S3Client | null;
   private readonly bucket: string;
@@ -51,6 +52,16 @@ export class StorageService {
       credentials: { accessKeyId: accessKey, secretAccessKey: secretKey },
       forcePathStyle: true,
     });
+  }
+
+  async onModuleInit() {
+    try {
+      await this.ensureBucketExists();
+    } catch (e) {
+      this.logger.warn(
+        'ensureBucketExists khi khởi động: ' + (e instanceof Error ? e.message : String(e)),
+      );
+    }
   }
 
   async getPresignedPutUrl(key: string, contentType: string, expiresSec = 3600) {
@@ -123,6 +134,47 @@ export class StorageService {
     return { success: true };
   }
 
+  /** Presigned PUT/GET từ trình duyệt cần CORS trên bucket (khác origin với MinIO :9000). */
+  private async syncBucketCors() {
+    if (!this.client) return;
+    const raw = this.config.get<string>('CORS_ORIGIN');
+    const fromEnv = raw
+      ? raw.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+    const origins =
+      fromEnv.length > 0
+        ? fromEnv
+        : [
+            'http://localhost:3000',
+            'http://localhost:3001',
+            'http://localhost:3002',
+            'http://127.0.0.1:3000',
+            'http://127.0.0.1:3001',
+            'http://127.0.0.1:3002',
+          ];
+    try {
+      await this.client.send(
+        new PutBucketCorsCommand({
+          Bucket: this.bucket,
+          CORSConfiguration: {
+            CORSRules: [
+              {
+                AllowedOrigins: origins,
+                AllowedMethods: ['GET', 'PUT', 'POST', 'DELETE', 'HEAD'],
+                AllowedHeaders: ['*'],
+                ExposeHeaders: ['ETag', 'Content-Length', 'x-amz-request-id', 'x-amz-version-id'],
+                MaxAgeSeconds: 3600,
+              },
+            ],
+          },
+        }),
+      );
+      this.logger.log(`Đã đồng bộ CORS bucket S3/MinIO cho: ${origins.join(', ')}`);
+    } catch (err) {
+      this.logger.warn(`Không gán CORS cho bucket: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   // Ensure that the configured bucket exists. If missing, attempt to create it and apply a public GET policy.
   async ensureBucketExists() {
     if (!this.client) {
@@ -132,7 +184,6 @@ export class StorageService {
 
     try {
       await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
-      return;
     } catch (e: any) {
       // If bucket not found, try to create it
       if (e.name === 'NotFound' || e.$metadata?.httpStatusCode === 404) {
@@ -159,11 +210,11 @@ export class StorageService {
         }
 
         this.logger.log(`Bucket "${this.bucket}" created.`);
-        return;
+      } else {
+        throw e;
       }
-
-      // If other error, rethrow so caller can decide
-      throw e;
     }
+
+    await this.syncBucketCors();
   }
 }

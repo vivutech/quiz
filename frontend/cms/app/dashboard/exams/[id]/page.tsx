@@ -28,6 +28,9 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { bindAntTablePagination, createSttColumn, createSttColumnStatic } from '@/lib/table-stt';
+import { useSessionPermissions } from '@/hooks/use-session-permissions';
+import { attemptStatusLabel, examStatusLabel, examStatusSelectOptions } from '@/lib/dashboard-labels';
 
 type PoolGroup = {
   id: string;
@@ -68,6 +71,9 @@ type ExamDetail = {
   }[];
 };
 
+type ExamQuestionSlot = NonNullable<ExamDetail['examQuestions']>[number];
+type AttemptRow = { id: string; status: string; user: { fullName: string }; startTime: string };
+
 type QuestionDifficulty = 'EASY' | 'MEDIUM' | 'HARD';
 const MATRIX_DIFFICULTIES = new Set<QuestionDifficulty>(['EASY', 'MEDIUM', 'HARD']);
 
@@ -93,20 +99,6 @@ const DIFFICULTY_LABELS: Record<QuestionDifficulty, string> = {
   EASY: 'Dễ',
   MEDIUM: 'Trung bình',
   HARD: 'Khó',
-};
-
-const EXAM_STATUS_LABELS: Record<string, string> = {
-  DRAFT: 'Nháp',
-  PUBLISHED: 'Đã xuất bản',
-  ARCHIVED: 'Lưu trữ',
-};
-
-const ATTEMPT_STATUS_LABELS: Record<string, string> = {
-  IN_PROGRESS: 'Đang làm',
-  SUBMITTED: 'Đã nộp',
-  PENDING_GRADING: 'Chờ chấm',
-  COMPLETED: 'Hoàn thành',
-  EXPIRED: 'Hết giờ',
 };
 
 const QUESTION_TYPE_LABELS: Record<string, string> = {
@@ -154,7 +146,7 @@ export default function ExamDetailPage() {
   const [exam, setExam] = useState<ExamDetail | null>(null);
   const [questions, setQuestions] = useState<QOpt[]>([]);
   const [topics, setTopics] = useState<TopicOpt[]>([]);
-  const [attempts, setAttempts] = useState<{ id: string; status: string; user: { fullName: string }; startTime: string }[]>([]);
+  const [attempts, setAttempts] = useState<AttemptRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingDynamic, setSavingDynamic] = useState(false);
   const [savingStatus, setSavingStatus] = useState(false);
@@ -173,6 +165,12 @@ export default function ExamDetailPage() {
   const [memberOpen, setMemberOpen] = useState(false);
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   const [poolSlotOpen, setPoolSlotOpen] = useState(false);
+  const [slotTablePg, setSlotTablePg] = useState({ current: 1, pageSize: 15 });
+  const [attemptsTablePg, setAttemptsTablePg] = useState({ current: 1, pageSize: 8 });
+  const { hasPerms } = useSessionPermissions();
+  const canWrite = hasPerms(['exams:write']);
+  const canPublish = hasPerms(['exams:publish']);
+  const canDelete = hasPerms(['exams:delete']);
 
   const editLocked = Boolean(exam?.status === 'PUBLISHED');
 
@@ -569,7 +567,7 @@ export default function ExamDetailPage() {
         {exam && (
           <>
             <Tag color={exam.status === 'PUBLISHED' ? 'green' : exam.status === 'DRAFT' ? 'default' : 'orange'}>
-              {EXAM_STATUS_LABELS[exam.status] ?? exam.status}
+              {examStatusLabel(exam.status)}
             </Tag>
             <Typography.Title level={4} style={{ margin: 0 }}>
               {exam.title}
@@ -594,7 +592,7 @@ export default function ExamDetailPage() {
             type="primary"
             icon={<PlusOutlined />}
             onClick={() => setSecOpen(true)}
-            disabled={editLocked || dynamicEnabled}
+            disabled={!canWrite || editLocked || dynamicEnabled}
           >
             Thêm phần thi
           </Button>
@@ -612,7 +610,7 @@ export default function ExamDetailPage() {
             <Button
               icon={<PlusOutlined />}
               onClick={() => setSlotOpen(true)}
-              disabled={editLocked || !exam?.sections.length || dynamicEnabled}
+              disabled={!canWrite || editLocked || !exam?.sections.length || dynamicEnabled}
             >
               Gắn câu hỏi vào đề
             </Button>
@@ -631,7 +629,7 @@ export default function ExamDetailPage() {
             <Button
               icon={<PlusOutlined />}
               onClick={() => setPoolSlotOpen(true)}
-              disabled={editLocked || !exam?.sections.length || dynamicEnabled}
+              disabled={!canWrite || editLocked || !exam?.sections.length || dynamicEnabled}
             >
               Slot pool (random)
             </Button>
@@ -641,15 +639,15 @@ export default function ExamDetailPage() {
           size="middle"
           style={{ minWidth: 170 }}
           value={exam?.status}
-          disabled={loading || savingStatus}
+          disabled={!canWrite || loading || savingStatus}
           onChange={updateStatus}
-          options={[
-            { value: 'DRAFT', label: 'Nháp' },
-            { value: 'PUBLISHED', label: 'Đã xuất bản' },
-            { value: 'ARCHIVED', label: 'Lưu trữ' },
-          ]}
+          options={examStatusSelectOptions()}
         />
-        <Button icon={<RocketOutlined />} onClick={publish} disabled={exam?.status === 'PUBLISHED' || savingStatus}>
+        <Button
+          icon={<RocketOutlined />}
+          onClick={publish}
+          disabled={!canPublish || exam?.status === 'PUBLISHED' || savingStatus}
+        >
           Xuất bản
         </Button>
       </Space>
@@ -755,6 +753,7 @@ export default function ExamDetailPage() {
                       dataSource={matrixRows}
                       scroll={{ x: 'max-content' }}
                       columns={[
+                        createSttColumnStatic<MatrixRow>(),
                         {
                           title: 'Chủ đề',
                           dataIndex: 'topicId',
@@ -952,6 +951,7 @@ export default function ExamDetailPage() {
                   pagination={false}
                   dataSource={[...exam.sections].sort((a, b) => a.orderIndex - b.orderIndex)}
                   columns={[
+                    createSttColumnStatic<ExamSection>(),
                     { title: 'TT', dataIndex: 'orderIndex', width: 60 },
                     { title: 'Mã', dataIndex: 'code' },
                     { title: 'Tên', dataIndex: 'title' },
@@ -963,7 +963,7 @@ export default function ExamDetailPage() {
                           size="small"
                           danger
                           icon={<DeleteOutlined />}
-                          disabled={editLocked}
+                          disabled={!canDelete || editLocked}
                           onClick={() => removeExamSection(r.id)}
                         >
                           Xóa
@@ -993,7 +993,7 @@ export default function ExamDetailPage() {
                 <Button
                   size="small"
                   type="primary"
-                  disabled={editLocked}
+                  disabled={!canWrite || editLocked}
                   onClick={() => {
                     setPoolSectionId(sec.id);
                     setGroupOpen(true);
@@ -1008,6 +1008,7 @@ export default function ExamDetailPage() {
                 pagination={false}
                 dataSource={sec.examQuestionGroups || []}
                 columns={[
+                  createSttColumnStatic<PoolGroup>(),
                   { title: 'Mã pool', dataIndex: 'code' },
                   { title: 'Lấy', dataIndex: 'pickCount', width: 70 },
                   {
@@ -1032,7 +1033,7 @@ export default function ExamDetailPage() {
                       <Space wrap>
                         <Button
                           size="small"
-                          disabled={editLocked}
+                          disabled={!canWrite || editLocked}
                           onClick={() => {
                             setActiveGroupId(g.id);
                             setMemberOpen(true);
@@ -1044,7 +1045,7 @@ export default function ExamDetailPage() {
                           size="small"
                           danger
                           icon={<DeleteOutlined />}
-                          disabled={editLocked}
+                          disabled={!canDelete || editLocked}
                           onClick={() => removePoolGroupById(g.id)}
                         >
                           Xóa pool
@@ -1065,8 +1066,13 @@ export default function ExamDetailPage() {
             rowKey="id"
             loading={loading}
             dataSource={exam?.examQuestions || []}
-            pagination={{ pageSize: 15 }}
+            pagination={bindAntTablePagination(slotTablePg, setSlotTablePg, {
+              showSizeChanger: true,
+              pageSizeOptions: ['10', '15', '30'],
+              showTotal: (total) => `${total} slot`,
+            })}
             columns={[
+              createSttColumn<ExamQuestionSlot>(slotTablePg),
               { title: 'Phần', render: (_, r) => r.section?.code },
               { title: 'TT', dataIndex: 'orderIndex', width: 60 },
               {
@@ -1085,7 +1091,7 @@ export default function ExamDetailPage() {
                 title: '',
                 width: 90,
                 render: (_, r) => (
-                  <Button size="small" danger disabled={editLocked} onClick={() => removeSlot(r.id)}>
+                  <Button size="small" danger disabled={!canDelete || editLocked} onClick={() => removeSlot(r.id)}>
                     Xóa
                   </Button>
                 ),
@@ -1100,13 +1106,18 @@ export default function ExamDetailPage() {
           rowKey="id"
           size="small"
           dataSource={attempts}
-          pagination={{ pageSize: 8 }}
+          pagination={bindAntTablePagination(attemptsTablePg, setAttemptsTablePg, {
+            showSizeChanger: true,
+            pageSizeOptions: ['8', '16', '32'],
+            showTotal: (total) => `${total} lượt`,
+          })}
           columns={[
+            createSttColumn<AttemptRow>(attemptsTablePg),
             { title: 'Học viên', dataIndex: ['user', 'fullName'] },
             {
               title: 'Trạng thái',
               dataIndex: 'status',
-              render: (s: string) => <Tag>{ATTEMPT_STATUS_LABELS[s] ?? s}</Tag>,
+              render: (s: string) => <Tag>{attemptStatusLabel(s)}</Tag>,
             },
             { title: 'Bắt đầu', dataIndex: 'startTime' },
           ]}

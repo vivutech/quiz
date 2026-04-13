@@ -5,10 +5,26 @@ import {
   Button, Card, Empty, Input, List, message, Breadcrumb,
   Modal, Upload, Space, Typography, Checkbox, Dropdown, Menu, Tooltip, Drawer, Avatar
 } from 'antd';
-import { 
-  Folder, FileImage, Trash2, UploadCloud, Plus, ChevronDown, 
-  ChevronRight, Grid, List as ListIcon, Menu as MenuIcon, X, Info, Edit3, MoreVertical, Download, FileText, Home, RotateCw
-} from 'lucide-react';
+import {
+  AppstoreOutlined,
+  CloudUploadOutlined,
+  CloseOutlined,
+  DeleteOutlined,
+  DownOutlined,
+  DownloadOutlined,
+  EditOutlined,
+  FileImageOutlined,
+  FileTextOutlined,
+  FolderOutlined,
+  HomeOutlined,
+  InfoCircleOutlined,
+  MenuOutlined,
+  MoreOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  RightOutlined,
+  UnorderedListOutlined,
+} from '@ant-design/icons';
 import {
   createMedia,
   deleteMedia,
@@ -20,7 +36,7 @@ import {
   renameFolder,
   deleteFolder,
 } from '@/lib/api';
-
+import { useSessionPermissions } from '@/hooks/use-session-permissions';
 // --- TYPES & HELPERS ---
 type FileItem = {
   id: string;
@@ -35,10 +51,8 @@ type FileItem = {
 
 type FolderItem = { id: string; name: string; parentId?: string | null; count?: number; path?: string };
 
-const getDisplayUrl = (url: string) => {
-  if (!url) return '';
-  return process.env.NODE_ENV === 'development' ? url.replace(':9000', ':9001') : url;
-};
+/** URL lưu trữ MinIO S3 — luôn dùng cổng API :9000, không đổi sang :9001 (console). */
+const getDisplayUrl = (url: string) => (url || '').trim();
 
 const formatSize = (bytes?: number) => {
   if (!bytes) return '0 B';
@@ -66,6 +80,9 @@ export default function MediaPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const { hasPerms } = useSessionPermissions();
+  const canRead = hasPerms(['media:read']);
+  const canWrite = hasPerms(['media:write']);
 
   // --- API LOGIC ---
   const loadFolders = useCallback(async (parentId?: string | null) => {
@@ -78,6 +95,7 @@ export default function MediaPage() {
   }, [folderSearch]);
 
   const loadMedia = useCallback(async () => {
+    if (!canRead) return;
     setLoading(true);
     try {
       const res = await listMedia({ folderId: selectedFolder?.id ?? undefined, q, page: 1, size: 200, sort: sortOrder });
@@ -85,7 +103,7 @@ export default function MediaPage() {
       setSelectedIds([]);
     } catch (e) { message.error('Không tải được files'); }
     finally { setLoading(false); }
-  }, [selectedFolder, q, sortOrder]);
+  }, [selectedFolder, q, sortOrder, canRead]);
 
   const handleRefreshAll = useCallback(async () => {
     setIsRefreshing(true);
@@ -131,10 +149,14 @@ export default function MediaPage() {
 
   // --- ACTIONS ---
   const handleOpenCreateFolder = () => {
+    if (!canWrite) {
+      message.error('Bạn không có quyền thao tác media.');
+      return;
+    }
     let folderName = '';
     Modal.confirm({
       title: 'Tạo thư mục mới',
-      icon: <Folder size={20} style={{ color: '#1890ff', marginRight: 8 }} />,
+      icon: <FolderOutlined style={{ fontSize: 20, color: '#1890ff', marginRight: 8 }} />,
       content: (
         <div style={{ marginTop: 16 }}>
           <Input placeholder="Nhập tên thư mục..." onChange={(e) => folderName = e.target.value} autoFocus />
@@ -170,6 +192,10 @@ export default function MediaPage() {
 
   const handleSingleDelete = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
+    if (!canWrite) {
+      message.error('Bạn không có quyền thao tác media.');
+      return;
+    }
     Modal.confirm({
       title: 'Xóa tệp này?',
       okType: 'danger',
@@ -184,6 +210,10 @@ export default function MediaPage() {
   // NEW: Added handleSelectedDelete logic back
   const handleDeleteSelected = () => {
     if (selectedIds.length === 0) return;
+    if (!canWrite) {
+      message.error('Bạn không có quyền thao tác media.');
+      return;
+    }
     Modal.confirm({
       title: `Xóa ${selectedIds.length} tệp tin?`,
       content: 'Hành động này không thể hoàn tác.',
@@ -204,6 +234,10 @@ export default function MediaPage() {
 
   async function handleCustomRequest({ file, onError, onSuccess }: any) {
     try {
+      if (!canWrite) {
+        message.error('Bạn không có quyền upload media.');
+        return onError?.(new Error('Forbidden'));
+      }
       const f = file as File;
       const MB = 1024 * 1024;
       if (f.size > 50 * MB) {
@@ -240,6 +274,10 @@ export default function MediaPage() {
 
     const handleMenuClick = async (key: string, e: any) => {
       e.domEvent.stopPropagation();
+      if (!canWrite) {
+        message.error('Bạn không có quyền thao tác media.');
+        return;
+      }
       if (key === 'r') {
         let newName = folder.name;
         Modal.confirm({
@@ -280,20 +318,20 @@ export default function MediaPage() {
               setExpanded(s => ({ ...s, [folder.id]: !isExpanded })); 
               if(!isExpanded && !folderMap[folder.id]) loadFolders(folder.id); 
             }}>
-                {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                {isExpanded ? <DownOutlined style={{ fontSize: 14 }} /> : <RightOutlined style={{ fontSize: 14 }} />}
             </span>
-            <Folder size={16} className="folder-icon" />
+            <FolderOutlined className="folder-icon" style={{ fontSize: 16 }} />
             <span className="folder-name truncate">{folder.name}</span>
           </div>
           <div className="folder-actions-wrapper">
              <span className="folder-count">{folder.count ?? 0}</span>
              <Dropdown trigger={['click']} overlay={
                <Menu onClick={({ key, domEvent }) => handleMenuClick(key as string, { domEvent })}>
-                 <Menu.Item key="r" icon={<Edit3 size={14} />}>Đổi tên</Menu.Item>
-                 <Menu.Item key="d" danger icon={<Trash2 size={14} />}>Xóa</Menu.Item>
+                 <Menu.Item key="r" icon={<EditOutlined style={{ fontSize: 14 }} />}>Đổi tên</Menu.Item>
+                 <Menu.Item key="d" danger icon={<DeleteOutlined style={{ fontSize: 14 }} />}>Xóa</Menu.Item>
                </Menu>
              }>
-               <Button type="text" icon={<MoreVertical size={14} />} onClick={e => e.stopPropagation()} />
+               <Button type="text" icon={<MoreOutlined style={{ fontSize: 14 }} />} onClick={e => e.stopPropagation()} />
              </Dropdown>
           </div>
         </div>
@@ -312,9 +350,9 @@ export default function MediaPage() {
           <Typography.Text type="secondary" style={{ fontSize: 14 }}>Quản lý hình ảnh và tài liệu CleanFoodViet</Typography.Text>
         </div>
         <div className="header-actions">
-           <Upload showUploadList={false} customRequest={handleCustomRequest}><Button type="primary" size="large" icon={<UploadCloud size={18} />} className="action-btn">Tải lên file</Button></Upload>
-           <Button size="large" icon={<Plus size={18} />} className="action-btn" onClick={handleOpenCreateFolder}>Tạo thư mục</Button>
-           <Button size="large" icon={<MenuIcon size={20} />} className="mobile-toggle" onClick={() => setIsSidebarOpen(true)} style={{ display: 'none' }} />
+           <Upload showUploadList={false} customRequest={handleCustomRequest}><Button type="primary" size="large" icon={<CloudUploadOutlined style={{ fontSize: 18 }} />} className="action-btn">Tải lên file</Button></Upload>
+           <Button size="large" icon={<PlusOutlined style={{ fontSize: 18 }} />} className="action-btn" onClick={handleOpenCreateFolder}>Tạo thư mục</Button>
+           <Button size="large" icon={<MenuOutlined style={{ fontSize: 20 }} />} className="mobile-toggle" onClick={() => setIsSidebarOpen(true)} style={{ display: 'none' }} />
         </div>
       </div>
 
@@ -323,18 +361,18 @@ export default function MediaPage() {
         <div className={`media-sidebar ${isSidebarOpen ? 'open' : ''}`}>
           <div className="sidebar-header">
             <Input.Search placeholder="Tìm thư mục..." allowClear onChange={e => setFolderSearch(e.target.value)} onSearch={() => loadFolders()} />
-            <Button type="text" icon={<X size={18} />} className="mobile-close" onClick={() => setIsSidebarOpen(false)} />
+            <Button type="text" icon={<CloseOutlined style={{ fontSize: 18 }} />} className="mobile-close" onClick={() => setIsSidebarOpen(false)} />
           </div>
           <div className="sidebar-scrollable">
             <div className={`folder-row root-item ${!selectedFolder ? 'active' : ''}`} onClick={() => { setSelectedFolder(null); setIsSidebarOpen(false); }}>
               <div className="folder-content">
-                <Grid size={16} style={{ marginRight: 8 }} />
+                <AppstoreOutlined style={{ fontSize: 16, marginRight: 8 }} />
                 <span className="folder-name">Tất cả tệp tin ({rootCount})</span>
               </div>
               <Tooltip title="Làm mới">
                 <Button 
                   type="text" size="small" 
-                  icon={<RotateCw size={14} className={isRefreshing ? 'animate-spin' : ''} />} 
+                  icon={<ReloadOutlined style={{ fontSize: 14 }} className={isRefreshing ? 'animate-spin' : ''} />} 
                   onClick={(e) => { e.stopPropagation(); handleRefreshAll(); }} 
                 />
               </Tooltip>
@@ -348,7 +386,7 @@ export default function MediaPage() {
           <div className="content-header">
             <div className="left-controls">
               <Checkbox checked={selectedIds.length === items.length && items.length > 0} indeterminate={selectedIds.length > 0 && selectedIds.length < items.length} onChange={(e) => setSelectedIds(e.target.checked ? items.map(i => i.id) : [])}>Chọn tất cả</Checkbox>
-              {selectedIds.length > 0 && <Button danger type="text" icon={<Trash2 size={16} />} style={{ marginLeft: 8 }} onClick={() => handleDeleteSelected()}>Xóa ({selectedIds.length})</Button>}
+              {selectedIds.length > 0 && <Button danger type="text" icon={<DeleteOutlined style={{ fontSize: 16 }} />} style={{ marginLeft: 8 }} onClick={() => handleDeleteSelected()}>Xóa ({selectedIds.length})</Button>}
             </div>
             <Space className="right-controls">
               <Input.Search placeholder="Tìm file..." style={{ width: 180 }} value={q} onChange={e => setQ(e.target.value)} />
@@ -363,21 +401,21 @@ export default function MediaPage() {
                 trigger={["click"]}
               >
                 <Button style={{ marginLeft: 8 }}>
-                  {sortOrder === 'newest' ? 'Mới nhất' : 'Cũ nhất'} <ChevronDown size={14} style={{ marginLeft: 6 }} />
+                  {sortOrder === 'newest' ? 'Mới nhất' : 'Cũ nhất'} <DownOutlined style={{ fontSize: 14, marginLeft: 6 }} />
                 </Button>
               </Dropdown>
 
               <Button.Group>
-                <Button icon={<Grid size={14} />} onClick={() => setViewMode('grid')} type={viewMode === 'grid' ? 'primary' : 'default'} />
-                <Button icon={<ListIcon size={14} />} onClick={() => setViewMode('list')} type={viewMode === 'list' ? 'primary' : 'default'} />
+                <Button icon={<AppstoreOutlined style={{ fontSize: 14 }} />} onClick={() => setViewMode('grid')} type={viewMode === 'grid' ? 'primary' : 'default'} />
+                <Button icon={<UnorderedListOutlined style={{ fontSize: 14 }} />} onClick={() => setViewMode('list')} type={viewMode === 'list' ? 'primary' : 'default'} />
               </Button.Group>
             </Space>
           </div>
 
           <div className="breadcrumb-bar">
-             <Breadcrumb separator={<ChevronRight size={12} style={{ color: '#bfbfbf', marginTop: 4 }} />}>
+             <Breadcrumb separator={<RightOutlined style={{ fontSize: 12, color: '#bfbfbf', marginTop: 4 }} />}>
                 <Breadcrumb.Item className="breadcrumb-link" onClick={() => setSelectedFolder(null)}>
-                   <Space size={4}><Home size={14} /> <span>Gốc</span></Space>
+                   <Space size={4}><HomeOutlined style={{ fontSize: 14 }} /> <span>Gốc</span></Space>
                 </Breadcrumb.Item>
                 {breadcrumbs.map((bc, i) => (
                    <Breadcrumb.Item 
@@ -403,11 +441,11 @@ export default function MediaPage() {
                         cover={
                           <div className="card-media-wrapper">
                             <Checkbox className="card-selection-check" checked={selectedIds.includes(item.id)} onClick={e => e.stopPropagation()} onChange={(e) => setSelectedIds(s => e.target.checked ? [...s, item.id] : s.filter(id => id !== item.id))} />
-                            <div className="media-preview" onClick={() => { setDetailFile(item); setIsDetailOpen(true); }}>{item.mimeType?.startsWith('image') ? <img src={getDisplayUrl(item.url)} alt="" loading="lazy" /> : <FileImage size={48} color="#94a3b8" />}</div>
+                            <div className="media-preview" onClick={() => { setDetailFile(item); setIsDetailOpen(true); }}>{item.mimeType?.startsWith('image') ? <img src={getDisplayUrl(item.url)} alt="" loading="lazy" /> : <FileImageOutlined style={{ fontSize: 48, color: '#94a3b8' }} />}</div>
                             <div className="card-hover-actions">
-                              <Tooltip title="Chi tiết"><Button shape="circle" size="small" icon={<Info size={14} />} onClick={() => { setDetailFile(item); setIsDetailOpen(true); }} /></Tooltip>
-                              <Tooltip title="Tải xuống"><Button shape="circle" size="small" icon={<Download size={14} />} onClick={(e) => handleDownload(e, item)} /></Tooltip>
-                              <Tooltip title="Xóa"><Button shape="circle" size="small" danger icon={<Trash2 size={14} />} onClick={(e) => handleSingleDelete(e, item.id)} /></Tooltip>
+                              <Tooltip title="Chi tiết"><Button shape="circle" size="small" icon={<InfoCircleOutlined style={{ fontSize: 14 }} />} onClick={() => { setDetailFile(item); setIsDetailOpen(true); }} /></Tooltip>
+                              <Tooltip title="Tải xuống"><Button shape="circle" size="small" icon={<DownloadOutlined style={{ fontSize: 14 }} />} onClick={(e) => handleDownload(e, item)} /></Tooltip>
+                              <Tooltip title="Xóa"><Button shape="circle" size="small" danger icon={<DeleteOutlined style={{ fontSize: 14 }} />} onClick={(e) => handleSingleDelete(e, item.id)} /></Tooltip>
                             </div>
                           </div>
                         }
@@ -419,8 +457,8 @@ export default function MediaPage() {
                       </Card>
                     </List.Item>
                   ) : (
-                    <List.Item className={`list-item-row ${selectedIds.includes(item.id) ? 'selected' : ''}`} actions={[<Button key="d" type="text" icon={<Download size={16} />} onClick={(e) => handleDownload(e, item)} />,<Button key="i" type="text" icon={<Info size={16} />} onClick={() => { setDetailFile(item); setIsDetailOpen(true); }} />,<Button key="del" type="text" danger icon={<Trash2 size={16} />} onClick={(e) => handleSingleDelete(e, item.id)} />]}>
-                      <List.Item.Meta avatar={<Space><Checkbox checked={selectedIds.includes(item.id)} onChange={(e) => setSelectedIds(s => e.target.checked ? [...s, item.id] : s.filter(id => id !== item.id))} /><Avatar shape="square" src={item.mimeType?.startsWith('image') ? getDisplayUrl(item.url) : undefined} icon={!item.mimeType?.startsWith('image') && <FileText size={18} />} /></Space>} title={<span style={{ cursor: 'pointer', fontWeight: 500 }} onClick={() => { setDetailFile(item); setIsDetailOpen(true); }}>{item.fileName}</span>} description={`${formatSize(item.sizeBytes)} • ${new Date(item.createdAt).toLocaleString()}`} />
+                    <List.Item className={`list-item-row ${selectedIds.includes(item.id) ? 'selected' : ''}`} actions={[<Button key="d" type="text" icon={<DownloadOutlined style={{ fontSize: 16 }} />} onClick={(e) => handleDownload(e, item)} />,<Button key="i" type="text" icon={<InfoCircleOutlined style={{ fontSize: 16 }} />} onClick={() => { setDetailFile(item); setIsDetailOpen(true); }} />,<Button key="del" type="text" danger icon={<DeleteOutlined style={{ fontSize: 16 }} />} onClick={(e) => handleSingleDelete(e, item.id)} />]}>
+                      <List.Item.Meta avatar={<Space><Checkbox checked={selectedIds.includes(item.id)} onChange={(e) => setSelectedIds(s => e.target.checked ? [...s, item.id] : s.filter(id => id !== item.id))} /><Avatar shape="square" src={item.mimeType?.startsWith('image') ? getDisplayUrl(item.url) : undefined} icon={!item.mimeType?.startsWith('image') && <FileTextOutlined style={{ fontSize: 18 }} />} /></Space>} title={<span style={{ cursor: 'pointer', fontWeight: 500 }} onClick={() => { setDetailFile(item); setIsDetailOpen(true); }}>{item.fileName}</span>} description={`${formatSize(item.sizeBytes)} • ${new Date(item.createdAt).toLocaleString()}`} />
                     </List.Item>
                   )
                 )}
@@ -433,23 +471,21 @@ export default function MediaPage() {
       <Drawer title="Chi tiết" placement="right" onClose={() => setIsDetailOpen(false)} open={isDetailOpen} width={380}>
         {detailFile && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            <div className="detail-preview">{detailFile.mimeType?.startsWith('image') ? <img src={getDisplayUrl(detailFile.url)} alt="" /> : <FileImage size={64} color="#cbd5e1" />}</div>
+            <div className="detail-preview">{detailFile.mimeType?.startsWith('image') ? <img src={getDisplayUrl(detailFile.url)} alt="" /> : <FileImageOutlined style={{ fontSize: 64, color: '#cbd5e1' }} />}</div>
             <div className="detail-info-grid">
               <div><Typography.Text type="secondary">Tên tệp</Typography.Text><div className="val">{detailFile.fileName}</div></div>
               <div><Typography.Text type="secondary">Kích thước</Typography.Text><div>{formatSize(detailFile.sizeBytes)}</div></div>
               <div><Typography.Text type="secondary">Ngày tạo</Typography.Text><div>{new Date(detailFile.createdAt).toLocaleString()}</div></div>
             </div>
-            <Button block type="primary" icon={<Download size={16} />} onClick={(e) => handleDownload(e as any, detailFile)}>Tải xuống</Button>
+            <Button block type="primary" icon={<DownloadOutlined style={{ fontSize: 16 }} />} onClick={(e) => handleDownload(e as any, detailFile)}>Tải xuống</Button>
           </div>
         )}
       </Drawer>
 
       <style jsx global>{`
-        .media-wrapper { background: #f0f2f5; min-height: 100vh; padding: 24px; display: flex; flex-direction: column; gap: 24px; }
-        .media-page-header { display: flex; justify-content: space-between; align-items: center; }
-        .header-actions { display: flex; gap: 12px; align-items: center; }
+        .media-wrapper { background: transparent; min-height: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
 
-        .main-card-container { flex: 1; display: flex; background: #fff; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.05); overflow: hidden; position: relative; min-height: 600px; }
+        .main-card-container { flex: 1; display: flex; background: #fff; border-radius: 12px; border: 1px solid rgba(0, 0, 0, 0.06); box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04); overflow: hidden; position: relative; min-height: 560px; }
         .media-sidebar { width: 300px; border-right: 1px solid #f0f0f0; background: #fafafa; display: flex; flex-direction: column; }
         .sidebar-header { padding: 16px; border-bottom: 1px solid #f0f0f0; display: flex; gap: 8px; }
         .sidebar-scrollable { flex: 1; overflow-y: auto; padding: 8px 0; }

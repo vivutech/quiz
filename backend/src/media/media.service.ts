@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
@@ -6,18 +6,9 @@ import { CreateMediaDto } from './dto/create-media.dto';
 import { CreateFolderDto } from './dto/create-folder.dto';
 
 @Injectable()
-export class MediaService implements OnModuleInit {
+export class MediaService {
   private readonly logger = new Logger(MediaService.name);
   constructor(private readonly prisma: PrismaService, private readonly storage: StorageService) { }
-
-  // Ensure storage bucket exists on startup — delegate to StorageService helper
-  async onModuleInit() {
-    try {
-      await this.storage.ensureBucketExists();
-    } catch (e) {
-      this.logger.warn('Failed to ensure storage bucket exists: ' + (e instanceof Error ? e.message : String(e)));
-    }
-  }
 
   async findFolders(parentId?: string, q?: string) {
     const where: any = {};

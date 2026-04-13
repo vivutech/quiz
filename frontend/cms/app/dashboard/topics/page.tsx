@@ -1,8 +1,12 @@
 'use client';
 
-import { Button, Form, Input, Modal, Select, Space, Table, Typography, message } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
+import { BookOutlined, DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Button, Empty, Form, Input, Modal, Select, Space, Table, Tooltip, message } from 'antd';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { DashboardListShell } from '@/components/DashboardListShell';
 import { apiFetch } from '@/lib/api';
+import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
+import { useSessionPermissions } from '@/hooks/use-session-permissions';
 
 type Category = { id: string; name: string };
 type Topic = {
@@ -18,7 +22,13 @@ export default function TopicsPage() {
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Topic | null>(null);
+  const [searchText, setSearchText] = useState('');
+  const [filterCategoryId, setFilterCategoryId] = useState<string | undefined>();
+  const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
   const [form] = Form.useForm();
+  const { hasPerms } = useSessionPermissions();
+  const canWrite = hasPerms(['topics:write']);
+  const canDelete = hasPerms(['topics:delete']);
 
   const loadCats = useCallback(async () => {
     const data = await apiFetch<Category[]>('/categories');
@@ -44,6 +54,17 @@ export default function TopicsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const filteredRows = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (filterCategoryId && r.categoryId !== filterCategoryId) return false;
+      if (q && !r.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [rows, searchText, filterCategoryId]);
+
+  const hasFilters = !!(filterCategoryId || searchText.trim());
 
   const openCreate = () => {
     setEditing(null);
@@ -88,62 +109,136 @@ export default function TopicsPage() {
   };
 
   return (
-    <div>
-      <Space style={{ marginBottom: 16, width: '100%', justifyContent: 'space-between' }}>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          Chủ đề
-        </Typography.Title>
-        <Button type="primary" onClick={openCreate}>
-          Thêm chủ đề
-        </Button>
-      </Space>
-      <Table
-        rowKey="id"
-        loading={loading}
-        dataSource={rows}
-        columns={[
-          { title: 'Tên', dataIndex: 'name', key: 'name' },
-          {
-            title: 'Danh mục',
-            key: 'cat',
-            render: (_, r) => r.category?.name || '—',
-          },
-          {
-            title: '',
-            key: 'actions',
-            width: 160,
-            render: (_, r) => (
-              <Space>
-                <Button size="small" onClick={() => openEdit(r)}>
-                  Sửa
-                </Button>
-                <Button size="small" danger onClick={() => onDelete(r)}>
-                  Xóa
-                </Button>
-              </Space>
+    <>
+      <DashboardListShell
+        icon={<BookOutlined />}
+        title="Chủ đề"
+        description="Chủ đề thuộc một danh mục; dùng khi soạn câu hỏi và gắn với đề thi."
+        headerExtra={
+          <>
+            <Button icon={<ReloadOutlined />} onClick={() => load()}>
+              Làm mới
+            </Button>
+            {canWrite ? (
+              <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+                Thêm chủ đề
+              </Button>
+            ) : null}
+          </>
+        }
+        filters={
+          <Space wrap style={{ width: '100%' }}>
+            <Input.Search
+              allowClear
+              placeholder="Tìm theo tên chủ đề…"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              style={{ width: 280, maxWidth: '100%' }}
+            />
+            <Select
+              allowClear
+              placeholder="Lọc danh mục"
+              style={{ width: 220 }}
+              options={categories.map((c) => ({ value: c.id, label: c.name }))}
+              value={filterCategoryId}
+              onChange={setFilterCategoryId}
+              showSearch
+              optionFilterProp="label"
+            />
+            {hasFilters ? (
+              <Button
+                type="link"
+                size="small"
+                onClick={() => {
+                  setSearchText('');
+                  setFilterCategoryId(undefined);
+                }}
+                style={{ padding: 0 }}
+              >
+                Xóa bộ lọc
+              </Button>
+            ) : null}
+          </Space>
+        }
+      >
+        <Table<Topic>
+          rowKey="id"
+          loading={loading}
+          dataSource={filteredRows}
+          size="middle"
+          scroll={{ x: 720 }}
+          pagination={bindAntTablePagination(tablePg, setTablePg, {
+            showSizeChanger: true,
+            pageSizeOptions: ['12', '24', '48'],
+            showTotal: (total) => `${total} chủ đề`,
+          })}
+          locale={{
+            emptyText: (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  hasFilters
+                    ? 'Không có chủ đề khớp bộ lọc — thử xóa bộ lọc hoặc đổi từ khóa.'
+                    : 'Chưa có chủ đề — nhấn Thêm chủ đề.'
+                }
+              />
             ),
-          },
-        ]}
-      />
+          }}
+          columns={[
+            createSttColumn<Topic>(tablePg),
+            { title: 'Tên', dataIndex: 'name', key: 'name', ellipsis: true },
+            {
+              title: 'Danh mục',
+              key: 'cat',
+              ellipsis: true,
+              render: (_, r) => r.category?.name || '—',
+            },
+            ...(canWrite || canDelete
+              ? [
+                  {
+                    title: 'Thao tác',
+                    key: 'actions',
+                    width: 120,
+                    fixed: 'right' as const,
+                    render: (_: unknown, r: Topic) => (
+                      <Space size={4}>
+                        {canWrite ? (
+                          <Tooltip title="Sửa">
+                            <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openEdit(r)} />
+                          </Tooltip>
+                        ) : null}
+                        {canDelete ? (
+                          <Tooltip title="Xóa">
+                            <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => onDelete(r)} />
+                          </Tooltip>
+                        ) : null}
+                      </Space>
+                    ),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </DashboardListShell>
+
       <Modal
         title={editing ? 'Sửa chủ đề' : 'Thêm chủ đề'}
         open={open}
         onCancel={() => setOpen(false)}
         onOk={onSubmit}
         destroyOnClose
+        okText={editing ? 'Cập nhật' : 'Tạo mới'}
+        okButtonProps={{ disabled: !canWrite }}
       >
-        <Form form={form} layout="vertical">
-          <Form.Item name="categoryId" label="Danh mục" rules={[{ required: true }]}>
-            <Select
-              options={categories.map((c) => ({ value: c.id, label: c.name }))}
-              placeholder="Chọn danh mục"
-            />
+        <Form form={form} layout="vertical" requiredMark="optional">
+          <Form.Item name="categoryId" label="Danh mục" rules={[{ required: true, message: 'Chọn danh mục' }]}>
+            <Select options={categories.map((c) => ({ value: c.id, label: c.name }))} placeholder="Chọn danh mục" />
           </Form.Item>
-          <Form.Item name="name" label="Tên chủ đề" rules={[{ required: true }]}>
-            <Input />
+          <Form.Item name="name" label="Tên chủ đề" rules={[{ required: true, message: 'Nhập tên' }]}>
+            <Input placeholder="Tên chủ đề" />
           </Form.Item>
         </Form>
       </Modal>
-    </div>
+    </>
   );
 }

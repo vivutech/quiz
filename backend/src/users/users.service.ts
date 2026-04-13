@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
+import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 
 const publicSelect = {
@@ -14,6 +15,7 @@ const publicSelect = {
   createdAt: true,
   updatedAt: true,
   department: { select: { id: true, name: true } },
+  userRoles: { select: { role: { select: { id: true, code: true, name: true } } } },
 } as const;
 
 @Injectable()
@@ -34,12 +36,71 @@ export class UsersService {
     });
   }
 
+  async findOne(id: string) {
+    const row = await this.prisma.user.findUnique({
+      where: { id },
+      select: publicSelect,
+    });
+    if (!row) throw new NotFoundException();
+    return row;
+  }
+
+  async create(dto: CreateUserDto) {
+    const email = dto.email.trim().toLowerCase();
+    const clash = await this.prisma.user.findUnique({ where: { email } });
+    if (clash) throw new ConflictException('Email đã tồn tại');
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+    const roleIds = dto.roleIds ?? [];
+    if (roleIds.length) {
+      const roles = await this.prisma.role.findMany({ where: { id: { in: roleIds } }, select: { id: true } });
+      const ok = new Set(roles.map((r) => r.id));
+      const missing = roleIds.filter((id) => !ok.has(id));
+      if (missing.length) throw new ConflictException('Có role không tồn tại');
+    }
+    return this.prisma.user.create({
+      data: {
+        email,
+        fullName: dto.fullName,
+        passwordHash,
+        role: dto.role,
+        status: dto.status ?? 'ACTIVE',
+        departmentId: dto.departmentId === undefined ? undefined : dto.departmentId,
+        userRoles: roleIds.length
+          ? { create: roleIds.map((roleId) => ({ role: { connect: { id: roleId } } })) }
+          : undefined,
+      },
+      select: publicSelect,
+    });
+  }
+
   async update(id: string, dto: UpdateUserDto) {
     const u = await this.prisma.user.findUnique({ where: { id } });
     if (!u) throw new NotFoundException();
     if (dto.email && dto.email !== u.email) {
       const clash = await this.prisma.user.findUnique({ where: { email: dto.email.trim().toLowerCase() } });
       if (clash) throw new ConflictException('Email đã tồn tại');
+    }
+    if (dto.roleIds) {
+      const roleIds = dto.roleIds ?? [];
+      const roles = await this.prisma.role.findMany({ where: { id: { in: roleIds } }, select: { id: true } });
+      const ok = new Set(roles.map((r) => r.id));
+      const missing = roleIds.filter((rid) => !ok.has(rid));
+      if (missing.length) throw new ConflictException('Có role không tồn tại');
+      await this.prisma.userRoleLink.deleteMany({ where: { userId: id } });
+      await this.prisma.user.update({
+        where: { id },
+        data: {
+          fullName: dto.fullName,
+          email: dto.email?.trim().toLowerCase(),
+          role: dto.role,
+          status: dto.status,
+          departmentId: dto.departmentId === undefined ? undefined : dto.departmentId,
+          userRoles: roleIds.length
+            ? { create: roleIds.map((roleId) => ({ role: { connect: { id: roleId } } })) }
+            : undefined,
+        },
+      });
+      return this.findOne(id);
     }
     return this.prisma.user.update({
       where: { id },
@@ -52,6 +113,12 @@ export class UsersService {
       },
       select: publicSelect,
     });
+  }
+
+  async remove(id: string) {
+    await this.prisma.user.findUniqueOrThrow({ where: { id } });
+    await this.prisma.user.delete({ where: { id } });
+    return { ok: true };
   }
 
   /** Đặt mật khẩu mới (admin reset) — optional */

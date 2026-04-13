@@ -1,6 +1,6 @@
 'use client';
 
-import { LockOutlined, UserOutlined } from '@ant-design/icons';
+import { LockOutlined, SafetyCertificateOutlined, UserOutlined } from '@ant-design/icons';
 import { Button, Card, Form, Input, Typography, message } from 'antd';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -26,39 +26,55 @@ export default function LoginPage() {
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'linear-gradient(135deg, #f0f5ff 0%, #e6f4ff 100%)',
-      }}
-    >
-      <Card style={{ width: 400, boxShadow: '0 4px 24px rgba(0,0,0,0.08)' }}>
-        <Typography.Title level={3} style={{ textAlign: 'center', marginBottom: 24 }}>
-          sQUIZ SFB — CMS
-        </Typography.Title>
-        <Form layout="vertical" onFinish={onFinish} initialValues={{ email: 'admin@squiz.local' }}>
-          <Form.Item
-            name="email"
-            rules={[
-              { required: true, message: 'Nhập email' },
-              { pattern: /^[^@\s]+@[^@\s]+$/, message: 'Email không hợp lệ (hỗ trợ domain .local)' },
-            ]}
+    <div className="cms-login-page">
+      <div className="cms-login-panel">
+        <Card className="cms-login-card-pro" bordered={false}>
+          <div className="cms-login-icon-wrap" aria-hidden>
+            <SafetyCertificateOutlined />
+          </div>
+          <span className="cms-login-kicker">Hệ thống quản lý đào tạo</span>
+          <Typography.Title level={3} className="cms-login-title">
+            Đăng nhập quản trị
+          </Typography.Title>
+          <Typography.Text className="cms-login-sub">
+            sQUIZ SFB — Ngân hàng câu hỏi &amp; đề thi
+          </Typography.Text>
+
+          <Form
+            className="cms-login-form"
+            layout="vertical"
+            requiredMark={false}
+            onFinish={onFinish}
+            initialValues={{ email: 'admin@squiz.local' }}
+            size="large"
           >
-            <Input prefix={<UserOutlined />} placeholder="Email" size="large" />
-          </Form.Item>
-          <Form.Item name="password" rules={[{ required: true, message: 'Nhập mật khẩu' }]}>
-            <Input.Password prefix={<LockOutlined />} placeholder="Mật khẩu" size="large" />
-          </Form.Item>
-          <Form.Item>
-            <Button type="primary" htmlType="submit" block size="large" loading={loading}>
-              Đăng nhập
-            </Button>
-          </Form.Item>
-        </Form>
-      </Card>
+            <Form.Item
+              label="Email"
+              name="email"
+              rules={[
+                { required: true, message: 'Vui lòng nhập email' },
+                { pattern: /^[^@\s]+@[^@\s]+$/, message: 'Email không hợp lệ (hỗ trợ domain .local)' },
+              ]}
+            >
+              <Input prefix={<UserOutlined style={{ color: 'rgba(0,0,0,0.35)' }} />} placeholder="ten@domain.com" autoComplete="email" />
+            </Form.Item>
+            <Form.Item label="Mật khẩu" name="password" rules={[{ required: true, message: 'Vui lòng nhập mật khẩu' }]}>
+              <Input.Password prefix={<LockOutlined style={{ color: 'rgba(0,0,0,0.35)' }} />} placeholder="••••••••" autoComplete="current-password" />
+            </Form.Item>
+            <Form.Item style={{ marginTop: 8 }}>
+              <Button type="primary" htmlType="submit" block loading={loading} className="cms-login-submit">
+                Đăng nhập
+              </Button>
+            </Form.Item>
+          </Form>
+        </Card>
+
+        <div className="cms-login-footer">
+          Chỉ dành cho tài khoản quản trị được cấp quyền.
+          <br />
+          © {new Date().getFullYear()} sQUIZ SFB
+        </div>
+      </div>
     </div>
   );
 }

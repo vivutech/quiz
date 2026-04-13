@@ -1,21 +1,57 @@
 'use client';
 
-import { Select, Space, Table, Tag, Typography, message } from 'antd';
+import { DeleteOutlined, EditOutlined, EyeOutlined, PlusOutlined, ReloadOutlined, UserOutlined } from '@ant-design/icons';
+import { Button, Descriptions, Divider, Drawer, Empty, Form, Input, Modal, Select, Space, Table, Tag, Tooltip, message } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
+import { DashboardListShell } from '@/components/DashboardListShell';
 import { apiFetch } from '@/lib/api';
+import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
+import { useSessionPermissions } from '@/hooks/use-session-permissions';
+import { roleLabel, userStatusLabel, userStatusSelectOptions } from '@/lib/dashboard-labels';
 
 type Row = {
   id: string;
   email: string;
   fullName: string;
   role: string;
+  userRoles?: { role: { id: string; code: string; name: string } }[];
   status: string;
-  department: { name: string } | null;
+  departmentId: string | null;
+  department: { id: string; name: string } | null;
+  phone?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 };
+
+type Dept = { id: string; name: string };
+type RoleRow = { id: string; code: string; name: string };
 
 export default function UsersPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(false);
+  const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
+  const [departments, setDepartments] = useState<Dept[]>([]);
+  const [roles, setRoles] = useState<RoleRow[]>([]);
+  const { hasPerms } = useSessionPermissions();
+  const canWrite = hasPerms(['users:write']);
+
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Row | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detail, setDetail] = useState<Row | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [form] = Form.useForm<{
+    fullName: string;
+    email: string;
+    password?: string;
+    confirmPassword?: string;
+    newPassword?: string;
+    confirmNewPassword?: string;
+    role: string;
+    roleIds?: string[];
+    status: string;
+    departmentId?: string | null;
+  }>();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -29,71 +65,413 @@ export default function UsersPage() {
     }
   }, []);
 
+  const loadDeps = useCallback(async () => {
+    try {
+      const deps = await apiFetch<Dept[]>('/departments');
+      setDepartments(deps);
+    } catch {
+      setDepartments([]);
+    }
+  }, []);
+
+  const loadRoles = useCallback(async () => {
+    try {
+      const rs = await apiFetch<RoleRow[]>('/roles');
+      setRoles(rs);
+    } catch {
+      setRoles([]);
+    }
+  }, []);
+
   useEffect(() => {
     load();
   }, [load]);
 
-  const patch = async (id: string, patch: { role?: string; status?: string }) => {
+  useEffect(() => {
+    loadDeps();
+  }, [loadDeps]);
+
+  useEffect(() => {
+    loadRoles();
+  }, [loadRoles]);
+
+  /** Khi tạo mới: gán role đầu tiên khi danh sách roles vừa tải xong. */
+  useEffect(() => {
+    if (!open || editing) return;
+    const ids = form.getFieldValue('roleIds') as string[] | undefined;
+    if ((!ids || ids.length === 0) && roles.length > 0) {
+      form.setFieldsValue({ roleIds: [roles[0].id] });
+    }
+  }, [open, editing, roles, form]);
+
+  const ROLE_COLOR: Record<string, string> = {
+    ADMIN: 'red',
+    TEACHER: 'blue',
+    STUDENT: 'default',
+  };
+  const STATUS_COLOR: Record<string, string> = {
+    ACTIVE: 'green',
+    INACTIVE: 'default',
+  };
+
+  const openCreate = () => {
+    setEditing(null);
+    form.resetFields();
+    form.setFieldsValue({
+      role: 'STUDENT',
+      roleIds: roles[0]?.id ? [roles[0].id] : [],
+      status: 'ACTIVE',
+      departmentId: null,
+    });
+    setOpen(true);
+  };
+
+  const openEdit = (r: Row) => {
+    setEditing(r);
+    form.resetFields();
+    form.setFieldsValue({
+      fullName: r.fullName,
+      email: r.email,
+      role: r.role,
+      roleIds: (r.userRoles ?? []).map((x) => x.role.id),
+      status: r.status,
+      departmentId: r.departmentId ?? null,
+    });
+    setOpen(true);
+  };
+
+  const openDetail = async (r: Row) => {
+    setDetailOpen(true);
+    setDetail(null);
     try {
-      await apiFetch(`/users/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
-      message.success('Đã cập nhật');
+      const d = await apiFetch<Row>(`/users/${r.id}`);
+      setDetail(d);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không tải được chi tiết');
+    }
+  };
+
+  const onDelete = (r: Row) => {
+    Modal.confirm({
+      title: 'Xóa người dùng?',
+      content: (
+        <div>
+          <div><strong>{r.fullName}</strong></div>
+          <div style={{ marginTop: 4, color: 'rgba(0,0,0,0.65)' }}>{r.email}</div>
+          <div style={{ marginTop: 8, color: 'rgba(0,0,0,0.65)' }}>
+            Lưu ý: xóa là <strong>vĩnh viễn</strong> và có thể ảnh hưởng dữ liệu liên quan.
+          </div>
+        </div>
+      ),
+      okType: 'danger',
+      okText: 'Xóa',
+      cancelText: 'Hủy',
+      onOk: async () => {
+        try {
+          await apiFetch(`/users/${r.id}`, { method: 'DELETE' });
+          message.success('Đã xóa');
+          load();
+        } catch (e) {
+          message.error(e instanceof Error ? e.message : 'Không xóa được');
+        }
+      },
+    });
+  };
+
+  const onSubmit = async () => {
+    try {
+      const v = await form.validateFields();
+      setSaving(true);
+      if (editing) {
+        await apiFetch(`/users/${editing.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            fullName: v.fullName,
+            email: v.email,
+            role: v.role,
+            roleIds: v.roleIds ?? [],
+            status: v.status,
+            departmentId: v.departmentId ?? null,
+          }),
+        });
+        const np = (v.newPassword ?? '').trim();
+        if (np) {
+          await apiFetch(`/users/${editing.id}/password`, {
+            method: 'POST',
+            body: JSON.stringify({ password: np }),
+          });
+        }
+        message.success('Đã cập nhật');
+      } else {
+        await apiFetch('/users', {
+          method: 'POST',
+          body: JSON.stringify({
+            fullName: v.fullName,
+            email: v.email,
+            password: v.password,
+            role: v.role,
+            roleIds: v.roleIds ?? [],
+            status: v.status,
+            departmentId: v.departmentId ?? null,
+          }),
+        });
+        message.success('Đã tạo');
+      }
+      setOpen(false);
       load();
     } catch (e) {
+      if (e && typeof e === 'object' && 'errorFields' in (e as object)) return;
       message.error(e instanceof Error ? e.message : 'Lỗi');
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <div>
-      <Typography.Title level={4}>Người dùng</Typography.Title>
-      <Typography.Paragraph type="secondary">Chỉ ADMIN. Thay đổi vai trò / trạng thái tài khoản.</Typography.Paragraph>
+    <>
+      <DashboardListShell
+        icon={<UserOutlined />}
+        title="Người dùng"
+        description="Chỉ ADMIN. Thêm mới, xem chi tiết, cập nhật vai trò/trạng thái/đơn vị và xóa tài khoản."
+        headerExtra={
+          <Space wrap>
+            <Button icon={<ReloadOutlined />} onClick={() => load()}>
+              Làm mới
+            </Button>
+            {canWrite ? (
+              <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+                Thêm người dùng
+              </Button>
+            ) : null}
+          </Space>
+        }
+      >
+        <Table<Row>
+          rowKey="id"
+          loading={loading}
+          dataSource={rows}
+          size="middle"
+          scroll={{ x: 980 }}
+          pagination={bindAntTablePagination(tablePg, setTablePg, {
+            showSizeChanger: true,
+            pageSizeOptions: ['12', '24', '48'],
+            showTotal: (total) => `${total} người dùng`,
+          })}
+          locale={{
+            emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có người dùng." />,
+          }}
+          columns={[
+            createSttColumn<Row>(tablePg),
+            { title: 'Họ tên', dataIndex: 'fullName', ellipsis: true },
+            { title: 'Email', dataIndex: 'email', ellipsis: true, width: 240 },
+            {
+              title: 'Roles',
+              width: 240,
+              render: (_, r) => {
+                const rs = (r.userRoles ?? []).map((x) => x.role);
+                if (!rs.length) return <Tag>—</Tag>;
+                return (
+                  <Space size={4} wrap>
+                    {rs.map((x) => (
+                      <Tag key={x.id} color={ROLE_COLOR[x.code] || 'default'}>
+                        {roleLabel(x)}
+                      </Tag>
+                    ))}
+                  </Space>
+                );
+              },
+            },
+            {
+              title: 'Trạng thái',
+              dataIndex: 'status',
+              width: 140,
+              render: (status: string) => (
+                <Tag color={STATUS_COLOR[status] || 'default'}>{userStatusLabel(status)}</Tag>
+              ),
+            },
+            {
+              title: 'Đơn vị',
+              width: 200,
+              ellipsis: true,
+              render: (_, r) => r.department?.name || <Tag>—</Tag>,
+            },
+            {
+              title: 'Thao tác',
+              key: 'actions',
+              width: 160,
+              fixed: 'right',
+              render: (_, r) => (
+                <Space size={4}>
+                  <Tooltip title="Xem chi tiết">
+                    <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => openDetail(r)} />
+                  </Tooltip>
+                  {canWrite ? (
+                    <>
+                      <Tooltip title="Sửa">
+                        <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openEdit(r)} />
+                      </Tooltip>
+                      <Tooltip title="Xóa">
+                        <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => onDelete(r)} />
+                      </Tooltip>
+                    </>
+                  ) : null}
+                </Space>
+              ),
+            },
+          ]}
+        />
+      </DashboardListShell>
 
-      <Table
-        rowKey="id"
-        loading={loading}
-        dataSource={rows}
-        pagination={{ pageSize: 12 }}
-        columns={[
-          { title: 'Họ tên', dataIndex: 'fullName' },
-          { title: 'Email', dataIndex: 'email' },
-          {
-            title: 'Vai trò',
-            dataIndex: 'role',
-            render: (role: string, r) => (
-              <Select
-                value={role}
-                style={{ width: 130 }}
-                onChange={(v) => patch(r.id, { role: v })}
-                options={[
-                  { value: 'ADMIN', label: 'ADMIN' },
-                  { value: 'TEACHER', label: 'TEACHER' },
-                  { value: 'STUDENT', label: 'STUDENT' },
+      <Modal
+        title={editing ? 'Cập nhật người dùng' : 'Thêm người dùng'}
+        open={open}
+        onCancel={() => setOpen(false)}
+        onOk={onSubmit}
+        okText={editing ? 'Lưu thay đổi' : 'Tạo người dùng'}
+        cancelText="Đóng"
+        confirmLoading={saving}
+        destroyOnClose
+        width={640}
+        okButtonProps={{ disabled: !canWrite }}
+      >
+        <Form form={form} layout="vertical" requiredMark="optional" colon={false}>
+          <Form.Item name="fullName" label="Họ tên" rules={[{ required: true, message: 'Nhập họ tên' }]}>
+            <Input placeholder="Nguyễn Văn A" />
+          </Form.Item>
+          <Form.Item name="email" label="Email" rules={[{ required: true, message: 'Nhập email' }, { type: 'email' }]}>
+            <Input placeholder="user@domain.com" />
+          </Form.Item>
+          {!editing && (
+            <>
+              <Form.Item
+                name="password"
+                label="Mật khẩu"
+                rules={[{ required: true, message: 'Nhập mật khẩu' }, { min: 6, message: 'Tối thiểu 6 ký tự' }]}
+              >
+                <Input.Password placeholder="••••••••" />
+              </Form.Item>
+              <Form.Item
+                name="confirmPassword"
+                label="Nhập lại mật khẩu"
+                dependencies={['password']}
+                rules={[
+                  { required: true, message: 'Nhập lại mật khẩu' },
+                  ({ getFieldValue }) => ({
+                    validator: async (_, val) => {
+                      if (!val) return;
+                      if (val !== getFieldValue('password')) throw new Error('Mật khẩu nhập lại không khớp');
+                    },
+                  }),
                 ]}
-              />
-            ),
-          },
-          {
-            title: 'TT',
-            dataIndex: 'status',
-            width: 130,
-            render: (status: string, r) => (
-              <Select
-                value={status}
-                style={{ width: 120 }}
-                onChange={(v) => patch(r.id, { status: v })}
-                options={[
-                  { value: 'ACTIVE', label: 'ACTIVE' },
-                  { value: 'INACTIVE', label: 'INACTIVE' },
+              >
+                <Input.Password placeholder="••••••••" />
+              </Form.Item>
+            </>
+          )}
+          {editing && (
+            <>
+              <Divider style={{ margin: '16px 0 10px' }} />
+              <Form.Item
+                name="newPassword"
+                label="Đặt mật khẩu mới (tuỳ chọn)"
+                rules={[{ min: 6, message: 'Tối thiểu 6 ký tự' }]}
+                extra="Nếu để trống, hệ thống giữ nguyên mật khẩu hiện tại."
+              >
+                <Input.Password placeholder="••••••••" />
+              </Form.Item>
+              <Form.Item
+                name="confirmNewPassword"
+                label="Nhập lại mật khẩu mới"
+                dependencies={['newPassword']}
+                rules={[
+                  ({ getFieldValue }) => ({
+                    validator: async (_, val) => {
+                      const np = (getFieldValue('newPassword') as string | undefined)?.trim() ?? '';
+                      if (!np) return;
+                      if (!val) throw new Error('Nhập lại mật khẩu mới');
+                      if (val !== getFieldValue('newPassword')) throw new Error('Mật khẩu mới nhập lại không khớp');
+                    },
+                  }),
                 ]}
+              >
+                <Input.Password placeholder="••••••••" />
+              </Form.Item>
+            </>
+          )}
+          <Form.Item name="departmentId" label="Đơn vị">
+            <Select
+              allowClear
+              placeholder="Không gắn đơn vị"
+              options={departments.map((d) => ({ value: d.id, label: d.name }))}
+            />
+          </Form.Item>
+          <Space style={{ display: 'flex' }} size={12} align="start">
+            <Form.Item
+              name="roleIds"
+              label="Roles"
+              rules={[{ required: true, type: 'array', min: 1, message: 'Chọn ít nhất 1 role' }]}
+              style={{ flex: 1 }}
+            >
+              <Select
+                mode="multiple"
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                placeholder="Chọn role…"
+                options={roles.map((r) => ({ value: r.id, label: roleLabel(r) }))}
               />
-            ),
-          },
-          {
-            title: 'Đơn vị',
-            render: (_, r) => r.department?.name || <Tag>—</Tag>,
-          },
-        ]}
-      />
-    </div>
+            </Form.Item>
+            {/* Legacy enum role: giữ để tương thích backend, ẩn khỏi UI. */}
+            <Form.Item name="role" style={{ display: 'none' }}>
+              <Input />
+            </Form.Item>
+            <Form.Item
+              name="status"
+              label="Trạng thái"
+              rules={[{ required: true, message: 'Chọn trạng thái' }]}
+              style={{ flex: 1 }}
+            >
+              <Select options={userStatusSelectOptions()} />
+            </Form.Item>
+          </Space>
+        </Form>
+      </Modal>
+
+      <Drawer
+        title="Chi tiết người dùng"
+        open={detailOpen}
+        onClose={() => setDetailOpen(false)}
+        width={520}
+        destroyOnClose
+      >
+        {detail ? (
+          <Descriptions column={1} size="small" bordered>
+            <Descriptions.Item label="Họ tên">{detail.fullName}</Descriptions.Item>
+            <Descriptions.Item label="Email">{detail.email}</Descriptions.Item>
+            <Descriptions.Item label="Roles">
+              {(detail.userRoles ?? []).length ? (
+                <Space size={4} wrap>
+                  {(detail.userRoles ?? []).map((x) => (
+                    <Tag key={x.role.id} color={ROLE_COLOR[x.role.code] || 'default'}>
+                      {roleLabel(x.role)}
+                    </Tag>
+                  ))}
+                </Space>
+              ) : (
+                '—'
+              )}
+            </Descriptions.Item>
+            <Descriptions.Item label="Trạng thái">{userStatusLabel(detail.status)}</Descriptions.Item>
+            <Descriptions.Item label="Đơn vị">{detail.department?.name ?? '—'}</Descriptions.Item>
+            <Descriptions.Item label="Điện thoại">{detail.phone ?? '—'}</Descriptions.Item>
+            <Descriptions.Item label="Tạo lúc">{detail.createdAt ?? '—'}</Descriptions.Item>
+            <Descriptions.Item label="Cập nhật">{detail.updatedAt ?? '—'}</Descriptions.Item>
+            <Descriptions.Item label="ID">{detail.id}</Descriptions.Item>
+          </Descriptions>
+        ) : (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Đang tải chi tiết…" />
+        )}
+      </Drawer>
+    </>
   );
 }

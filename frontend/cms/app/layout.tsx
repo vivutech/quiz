@@ -15,7 +15,27 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="vi">
       <body>
         <AntdRegistry>
-          <ConfigProvider locale={viVN} theme={{ token: { colorPrimary: '#1677ff' } }}>
+          <ConfigProvider
+            locale={viVN}
+            theme={{
+              token: {
+                colorPrimary: '#1d8fcf',
+                colorInfo: '#2eabe2',
+                colorLink: '#1d8fcf',
+                borderRadiusLG: 12,
+              },
+              components: {
+                Layout: {
+                  headerBg: '#ffffff',
+                  bodyBg: '#eef6fb',
+                },
+                Menu: {
+                  darkItemBg: 'transparent',
+                  darkSubMenuItemBg: 'rgba(0,0,0,0.12)',
+                },
+              },
+            }}
+          >
             {children}
           </ConfigProvider>
         </AntdRegistry>

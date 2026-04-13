@@ -121,7 +121,7 @@ export default function LearnHomePage() {
                   }}
                   extra={
                     <Link href={`/learn/attempt/start?examId=${e.id}`}>
-                      <Button type="primary" icon={<PlayCircleOutlined />} style={{ background: '#059669' }}>
+                      <Button type="primary" icon={<PlayCircleOutlined />}>
                         Làm bài
                       </Button>
                     </Link>

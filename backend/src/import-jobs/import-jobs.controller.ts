@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { Roles } from '../common/decorators/roles.decorator';
+import { Permissions } from '../common/decorators/permissions.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { CreateImportJobDto } from './dto/create-import-job.dto';
 import { ImportJobsService } from './import-jobs.service';
@@ -16,21 +16,21 @@ export class ImportJobsController {
   constructor(private readonly jobs: ImportJobsService) {}
 
   @Post()
-  @Roles('ADMIN', 'TEACHER')
+  @Permissions('importJobs:write')
   @ApiOperation({ summary: 'Tạo job import (worker xử lý sau)' })
   create(@CurrentUser('id') userId: string, @Body() dto: CreateImportJobDto) {
     return this.jobs.create(userId, dto.sourceFileUrl);
   }
 
   @Get()
-  @Roles('ADMIN', 'TEACHER')
+  @Permissions('importJobs:read')
   @ApiOperation({ summary: 'Danh sách job import' })
   findAll() {
     return this.jobs.findAll();
   }
 
   @Post(':id/process')
-  @Roles('ADMIN', 'TEACHER')
+  @Permissions('importJobs:write')
   @ApiOperation({ summary: 'Xử lý job: GET JSON từ sourceFileUrl và tạo câu hỏi' })
   process(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.jobs.processJob(id, user.id, user.role);

@@ -98,7 +98,7 @@ export function LearnHeader({
                 <div className="learnHeaderUserLine">
                   <span className="learnHeaderUserName">{displayName}</span>
                   {roleTag ? (
-                    <Tag color="green" className="learnHeaderUserRoleTag">
+                    <Tag color="processing" className="learnHeaderUserRoleTag">
                       {roleTag}
                     </Tag>
                   ) : null}

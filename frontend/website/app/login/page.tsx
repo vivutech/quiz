@@ -62,7 +62,7 @@ export default function LoginPage() {
               Nền tảng ôn luyện &amp; thi thử: làm bài theo đề, tự lưu đáp án và xem lại lịch sử để cải thiện điểm số.
             </Typography.Paragraph>
             <Space wrap>
-              <Tag color="green">Ôn luyện</Tag>
+              <Tag color="processing">Ôn luyện</Tag>
               <Tag color="blue">Thi thử</Tag>
               <Tag color="gold">Autosave</Tag>
             </Space>
@@ -83,7 +83,7 @@ export default function LoginPage() {
                   Trang chủ
                 </Button>
               </Link>
-              <Tag color="green">Học viên</Tag>
+              <Tag color="processing">Học viên</Tag>
             </Space>
             <Divider style={{ margin: '12px 0 0 0' }} />
           </div>
@@ -111,7 +111,7 @@ export default function LoginPage() {
                 <Input.Password prefix={<LockOutlined />} placeholder="••••••••" size="large" autoComplete="current-password" />
               </Form.Item>
               <Form.Item style={{ marginBottom: 0 }}>
-                <Button type="primary" htmlType="submit" block size="large" loading={loading} style={{ background: '#059669', height: 44 }}>
+                <Button type="primary" htmlType="submit" block size="large" loading={loading} style={{ height: 44 }}>
                   Vào ôn luyện
                 </Button>
                 <Typography.Text type="secondary" style={{ display: 'block', marginTop: 10, fontSize: 12 }}>

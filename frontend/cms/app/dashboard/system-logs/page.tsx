@@ -1,8 +1,12 @@
 'use client';
 
-import { Table, Typography, message } from 'antd';
+import { FileSearchOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Button, Empty, Table, Typography, message } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
-import { apiFetch, getSessionUser } from '@/lib/api';
+import { DashboardListShell } from '@/components/DashboardListShell';
+import { apiFetch } from '@/lib/api';
+import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
+import { useSessionPermissions } from '@/hooks/use-session-permissions';
 
 type Row = {
   id: string;
@@ -15,10 +19,12 @@ type Row = {
 export default function SystemLogsPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(false);
-  const role = getSessionUser()?.role;
+  const [tablePg, setTablePg] = useState({ current: 1, pageSize: 15 });
+  const { hasPerms } = useSessionPermissions();
+  const canRead = hasPerms(['systemLogs:read']);
 
   const load = useCallback(async () => {
-    if (role !== 'ADMIN') return;
+    if (!canRead) return;
     setLoading(true);
     try {
       const data = await apiFetch<Row[]>('/system-logs?limit=80');
@@ -28,32 +34,53 @@ export default function SystemLogsPage() {
     } finally {
       setLoading(false);
     }
-  }, [role]);
+  }, [canRead]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  if (role !== 'ADMIN') {
-    return <Typography.Text type="danger">Chỉ ADMIN xem nhật ký.</Typography.Text>;
+  if (!canRead) {
+    return <Typography.Text type="danger">Bạn không có quyền xem nhật ký.</Typography.Text>;
   }
 
   return (
-    <div>
-      <Typography.Title level={4}>Nhật ký đăng nhập</Typography.Title>
-      <Typography.Paragraph type="secondary">system_logs — hành động LOGIN và endpoint.</Typography.Paragraph>
-      <Table
+    <DashboardListShell
+      icon={<FileSearchOutlined />}
+      title="Nhật ký đăng nhập"
+      description="system_logs — hành động LOGIN và endpoint (giới hạn 80 bản ghi gần nhất)."
+      headerExtra={
+        <Button icon={<ReloadOutlined />} onClick={() => load()}>
+          Làm mới
+        </Button>
+      }
+    >
+      <Table<Row>
         rowKey="id"
         loading={loading}
         dataSource={rows}
-        pagination={{ pageSize: 15 }}
+        size="middle"
+        scroll={{ x: 900 }}
+        pagination={bindAntTablePagination(tablePg, setTablePg, {
+          showSizeChanger: true,
+          pageSizeOptions: ['15', '30', '50'],
+          showTotal: (total) => `${total} dòng`,
+        })}
+        locale={{
+          emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có nhật ký." />,
+        }}
         columns={[
+          createSttColumn<Row>(tablePg),
           { title: 'Thời gian', dataIndex: 'createdAt', width: 200 },
-          { title: 'Người dùng', render: (_, r) => `${r.user.fullName} (${r.user.email})` },
-          { title: 'Hành động', dataIndex: 'action', width: 100 },
+          {
+            title: 'Người dùng',
+            ellipsis: true,
+            render: (_, r) => `${r.user.fullName} (${r.user.email})`,
+          },
+          { title: 'Hành động', dataIndex: 'action', width: 110 },
           { title: 'Endpoint', dataIndex: 'endpoint', ellipsis: true },
         ]}
       />
-    </div>
+    </DashboardListShell>
   );
 }

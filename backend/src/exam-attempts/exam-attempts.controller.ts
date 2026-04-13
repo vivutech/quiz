@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { Roles } from '../common/decorators/roles.decorator';
+import { Permissions } from '../common/decorators/permissions.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { GradeAttemptDto } from './dto/grade-attempt.dto';
 import { RegisterSubmissionDto } from './dto/register-submission.dto';
@@ -24,7 +24,7 @@ export class ExamAttemptsController {
   }
 
   @Get('attempts/pending-grading')
-  @Roles('ADMIN', 'TEACHER')
+  @Permissions('grading:read')
   @ApiOperation({ summary: 'Danh sách lượt chờ chấm tay' })
   listPendingGrading() {
     return this.attempts.listPendingGrading();
@@ -37,7 +37,7 @@ export class ExamAttemptsController {
   }
 
   @Patch('attempts/:id/grade')
-  @Roles('ADMIN', 'TEACHER')
+  @Permissions('grading:write')
   @ApiOperation({ summary: 'Chấm điểm các attempt_details + hoàn tất lượt (COMPLETED)' })
   grade(
     @Param('id', ParseUUIDPipe) id: string,
@@ -48,21 +48,21 @@ export class ExamAttemptsController {
   }
 
   @Post('exams/:examId/attempts/start')
-  @Roles('STUDENT', 'ADMIN', 'TEACHER')
+  @Permissions('attempts:start')
   @ApiOperation({ summary: 'Bắt đầu / tiếp tục lượt thi (materialize câu)' })
   start(@Param('examId', ParseUUIDPipe) examId: string, @CurrentUser('id') userId: string) {
     return this.attempts.start(examId, userId);
   }
 
   @Patch('attempts/:id/answers')
-  @Roles('STUDENT', 'ADMIN', 'TEACHER')
+  @Permissions('attempts:write')
   @ApiOperation({ summary: 'Autosave đáp án (merge answers_state)' })
   saveAnswers(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string, @Body() dto: SaveAnswersDto) {
     return this.attempts.saveAnswers(id, userId, dto.answersState);
   }
 
   @Post('attempts/:attemptId/submissions')
-  @Roles('STUDENT', 'ADMIN', 'TEACHER')
+  @Permissions('attempts:write')
   @ApiOperation({ summary: 'Đăng ký file nộp (sau khi upload qua presign MinIO/S3)' })
   registerSubmission(
     @Param('attemptId', ParseUUIDPipe) attemptId: string,
@@ -73,14 +73,14 @@ export class ExamAttemptsController {
   }
 
   @Post('attempts/:id/submit')
-  @Roles('STUDENT', 'ADMIN', 'TEACHER')
+  @Permissions('attempts:submit')
   @ApiOperation({ summary: 'Nộp bài + chấm MC' })
   submit(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string) {
     return this.attempts.submit(id, userId);
   }
 
   @Get('exams/:examId/attempts')
-  @Roles('ADMIN', 'TEACHER')
+  @Permissions('attempts:read')
   @ApiOperation({ summary: 'Danh sách lượt thi theo đề (CMS)' })
   listByExam(@Param('examId', ParseUUIDPipe) examId: string) {
     return this.attempts.listByExam(examId);

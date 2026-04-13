@@ -1,10 +1,14 @@
 'use client';
 
-import { PlusOutlined } from '@ant-design/icons';
-import { Button, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, Typography, message } from 'antd';
+import { FileTextOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Button, Empty, Form, Input, InputNumber, Modal, Select, Table, Tag, message } from 'antd';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { DashboardListShell } from '@/components/DashboardListShell';
 import { apiFetch } from '@/lib/api';
+import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
+import { useSessionPermissions } from '@/hooks/use-session-permissions';
+import { examStatusLabel } from '@/lib/dashboard-labels';
 
 type ExamRow = {
   id: string;
@@ -17,17 +21,14 @@ type ExamRow = {
   _count: { attempts: number };
 };
 
-const EXAM_STATUS_LABELS: Record<string, string> = {
-  DRAFT: 'Nháp',
-  PUBLISHED: 'Đã xuất bản',
-  ARCHIVED: 'Lưu trữ',
-};
-
 export default function ExamsPage() {
   const [rows, setRows] = useState<ExamRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm<{ title: string; instruction?: string; timeLimitMins?: number; displayMode: string }>();
+  const { hasPerms } = useSessionPermissions();
+  const canWrite = hasPerms(['exams:write']);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -68,46 +69,75 @@ export default function ExamsPage() {
   };
 
   return (
-    <div>
-      <Space style={{ marginBottom: 16, width: '100%', justifyContent: 'space-between' }} align="start">
-        <div>
-          <Typography.Title level={4} style={{ marginTop: 0 }}>
-            Đề thi
-          </Typography.Title>
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-            Tạo phần thi, gắn câu hỏi hoặc pool, rồi xuất bản. Học viên chỉ thấy đề ở trạng thái PUBLISHED.
-          </Typography.Paragraph>
-        </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>
-          Tạo đề
-        </Button>
-      </Space>
+    <>
+      <DashboardListShell
+        icon={<FileTextOutlined />}
+        title="Đề thi"
+        description="Tạo phần thi, gắn câu hỏi hoặc pool, rồi xuất bản. Học viên chỉ thấy đề ở trạng thái PUBLISHED."
+        headerExtra={
+          <>
+            <Button icon={<ReloadOutlined />} onClick={() => load()}>
+              Làm mới
+            </Button>
+            {canWrite ? (
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>
+                Tạo đề
+              </Button>
+            ) : null}
+          </>
+        }
+      >
+        <Table<ExamRow>
+          rowKey="id"
+          loading={loading}
+          dataSource={rows}
+          size="middle"
+          scroll={{ x: 920 }}
+          pagination={bindAntTablePagination(tablePg, setTablePg, {
+            showSizeChanger: true,
+            pageSizeOptions: ['10', '20', '40'],
+            showTotal: (total) => `${total} đề`,
+          })}
+          locale={{
+            emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có đề thi." />,
+          }}
+          columns={[
+            createSttColumn<ExamRow>(tablePg),
+            {
+              title: 'Tiêu đề',
+              dataIndex: 'title',
+              ellipsis: true,
+              render: (t, r) => <Link href={`/dashboard/exams/${r.id}`}>{t}</Link>,
+            },
+            {
+              title: 'Trạng thái',
+              dataIndex: 'status',
+              width: 150,
+              render: (s: string) => (
+                <Tag color={s === 'PUBLISHED' ? 'green' : s === 'DRAFT' ? 'default' : 'orange'}>
+                  {examStatusLabel(s)}
+                </Tag>
+              ),
+            },
+            { title: 'Phút', dataIndex: 'timeLimitMins', width: 80 },
+            { title: 'Lượt thi', dataIndex: ['_count', 'attempts'], width: 100 },
+            { title: 'Người tạo', dataIndex: ['createdBy', 'fullName'], ellipsis: true },
+          ]}
+        />
+      </DashboardListShell>
 
-      <Table
-        rowKey="id"
-        loading={loading}
-        dataSource={rows}
-        pagination={{ pageSize: 10 }}
-        columns={[
-          { title: 'Tiêu đề', dataIndex: 'title', render: (t, r) => <Link href={`/dashboard/exams/${r.id}`}>{t}</Link> },
-          {
-            title: 'Trạng thái',
-            dataIndex: 'status',
-            render: (s: string) => (
-              <Tag color={s === 'PUBLISHED' ? 'green' : s === 'DRAFT' ? 'default' : 'orange'}>
-                {EXAM_STATUS_LABELS[s] ?? s}
-              </Tag>
-            ),
-          },
-          { title: 'Phút', dataIndex: 'timeLimitMins', width: 80 },
-          { title: 'Lượt thi', dataIndex: ['_count', 'attempts'], width: 90 },
-          { title: 'Người tạo', dataIndex: ['createdBy', 'fullName'] },
-        ]}
-      />
-
-      <Modal title="Tạo đề mới" open={open} onCancel={() => setOpen(false)} onOk={onCreate} okText="Tạo" destroyOnClose>
-        <Form form={form} layout="vertical" initialValues={{ displayMode: 'ONE_BY_ONE' }}>
-          <Form.Item name="title" label="Tiêu đề" rules={[{ required: true }]}>
+      <Modal
+        title="Tạo đề mới"
+        open={open}
+        onCancel={() => setOpen(false)}
+        onOk={onCreate}
+        okText="Tạo"
+        destroyOnClose
+        width={560}
+        okButtonProps={{ disabled: !canWrite }}
+      >
+        <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ displayMode: 'ONE_BY_ONE' }}>
+          <Form.Item name="title" label="Tiêu đề" rules={[{ required: true, message: 'Nhập tiêu đề' }]}>
             <Input />
           </Form.Item>
           <Form.Item name="instruction" label="Hướng dẫn">
@@ -126,6 +156,6 @@ export default function ExamsPage() {
           </Form.Item>
         </Form>
       </Modal>
-    </div>
+    </>
   );
 }

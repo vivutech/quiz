@@ -1,9 +1,12 @@
 'use client';
 
-import { PlayCircleOutlined, PlusOutlined } from '@ant-design/icons';
-import { Button, Form, Input, Modal, Space, Table, Tag, Typography, message } from 'antd';
+import { ImportOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Button, Empty, Form, Input, Modal, Table, Tag, Tooltip, message } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
+import { DashboardListShell } from '@/components/DashboardListShell';
 import { apiFetch } from '@/lib/api';
+import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
+import { useSessionPermissions } from '@/hooks/use-session-permissions';
 
 type Row = {
   id: string;
@@ -17,8 +20,11 @@ type Row = {
 export default function ImportJobsPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(false);
+  const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm<{ sourceFileUrl: string }>();
+  const { hasPerms } = useSessionPermissions();
+  const canWrite = hasPerms(['importJobs:write']);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -61,57 +67,97 @@ export default function ImportJobsPage() {
   };
 
   return (
-    <div>
-      <Space style={{ marginBottom: 16, width: '100%', justifyContent: 'space-between' }} align="start">
-        <div>
-          <Typography.Title level={4} style={{ marginTop: 0 }}>
-            Import câu hỏi
-          </Typography.Title>
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-            URL trỏ tới file JSON (mảng các object: topicId, type, content, difficulty, options, correctAnswer, …). Bấm «Xử lý» để
-            tải và tạo câu hỏi.
-          </Typography.Paragraph>
-        </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>
-          Tạo job
-        </Button>
-      </Space>
-
-      <Table
-        rowKey="id"
-        loading={loading}
-        dataSource={rows}
-        columns={[
-          { title: 'File', dataIndex: 'sourceFileUrl', ellipsis: true },
-          { title: 'Trạng thái', dataIndex: 'status', width: 120, render: (s: string) => <Tag>{s}</Tag> },
-          { title: 'Kết quả', width: 100, render: (_, r) => (r.resultSummary != null ? JSON.stringify(r.resultSummary).slice(0, 40) : '—') },
-          { title: 'Người tạo', dataIndex: ['createdBy', 'fullName'] },
-          { title: 'Tạo lúc', dataIndex: 'createdAt', width: 200 },
-          {
-            title: '',
-            width: 110,
-            render: (_, r) => (
-              <Button
-                size="small"
-                type="primary"
-                icon={<PlayCircleOutlined />}
-                disabled={r.status === 'PROCESSING'}
-                onClick={() => processJob(r.id)}
-              >
-                Xử lý
+    <>
+      <DashboardListShell
+        icon={<ImportOutlined />}
+        title="Import câu hỏi"
+        description="URL trỏ tới file JSON (mảng các object: topicId, type, content, difficulty, options, correctAnswer, …). Bấm «Xử lý» để tải và tạo câu hỏi."
+        headerExtra={
+          <>
+            <Button icon={<ReloadOutlined />} onClick={() => load()}>
+              Làm mới
+            </Button>
+            {canWrite ? (
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>
+                Tạo job
               </Button>
-            ),
-          },
-        ]}
-      />
+            ) : null}
+          </>
+        }
+      >
+        <Table<Row>
+          rowKey="id"
+          loading={loading}
+          dataSource={rows}
+          size="middle"
+          scroll={{ x: 960 }}
+          pagination={bindAntTablePagination(tablePg, setTablePg, {
+            showSizeChanger: true,
+            pageSizeOptions: ['12', '24', '48'],
+            showTotal: (total) => `${total} job`,
+          })}
+          locale={{
+            emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có job import." />,
+          }}
+          columns={[
+            createSttColumn<Row>(tablePg),
+            { title: 'File', dataIndex: 'sourceFileUrl', ellipsis: true },
+            {
+              title: 'Trạng thái',
+              dataIndex: 'status',
+              width: 130,
+              render: (s: string) => <Tag>{s}</Tag>,
+            },
+            {
+              title: 'Kết quả',
+              width: 120,
+              ellipsis: true,
+              render: (_, r) =>
+                r.resultSummary != null ? JSON.stringify(r.resultSummary).slice(0, 48) : '—',
+            },
+            { title: 'Người tạo', dataIndex: ['createdBy', 'fullName'], ellipsis: true },
+            { title: 'Tạo lúc', dataIndex: 'createdAt', width: 200 },
+            {
+              title: 'Thao tác',
+              width: 110,
+              fixed: 'right',
+              render: (_, r) => (
+                <Tooltip title="Chạy import">
+                  <Button
+                    size="small"
+                    type="primary"
+                    icon={<PlayCircleOutlined />}
+                    disabled={!canWrite || r.status === 'PROCESSING'}
+                    onClick={() => processJob(r.id)}
+                  >
+                    Xử lý
+                  </Button>
+                </Tooltip>
+              ),
+            },
+          ]}
+        />
+      </DashboardListShell>
 
-      <Modal title="Tạo job import" open={open} onCancel={() => setOpen(false)} onOk={onCreate} okText="Tạo" destroyOnClose>
-        <Form form={form} layout="vertical">
-          <Form.Item name="sourceFileUrl" label="URL file nguồn" rules={[{ required: true }]}>
+      <Modal
+        title="Tạo job import"
+        open={open}
+        onCancel={() => setOpen(false)}
+        onOk={onCreate}
+        okText="Tạo"
+        destroyOnClose
+        okButtonProps={{ disabled: !canWrite }}
+      >
+        <Form form={form} layout="vertical" requiredMark="optional">
+          <Form.Item
+            name="sourceFileUrl"
+            label="URL file nguồn"
+            rules={[{ required: true, message: 'Nhập URL' }]}
+          >
             <Input placeholder="https://..." />
           </Form.Item>
         </Form>
       </Modal>
-    </div>
+    </>
   );
 }

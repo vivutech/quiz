@@ -81,6 +81,167 @@ async function main() {
     },
   });
 
+  // RBAC: permissions + roles mặc định (có thể CRUD trong CMS).
+  const perms = [
+    { key: 'rbac:read', name: 'RBAC - xem' },
+    { key: 'rbac:write', name: 'RBAC - chỉnh' },
+    { key: 'storage:presign', name: 'Storage - presign' },
+    { key: 'categories:read', name: 'Danh mục - xem' },
+    { key: 'categories:write', name: 'Danh mục - tạo/sửa' },
+    { key: 'categories:delete', name: 'Danh mục - xóa' },
+    { key: 'topics:read', name: 'Chủ đề - xem' },
+    { key: 'topics:write', name: 'Chủ đề - tạo/sửa' },
+    { key: 'topics:delete', name: 'Chủ đề - xóa' },
+    { key: 'tags:read', name: 'Tag - xem' },
+    { key: 'tags:write', name: 'Tag - tạo/sửa' },
+    { key: 'tags:delete', name: 'Tag - xóa' },
+    { key: 'questions:read', name: 'Câu hỏi - xem' },
+    { key: 'questions:write', name: 'Câu hỏi - tạo/sửa' },
+    { key: 'questions:delete', name: 'Câu hỏi - xóa' },
+    { key: 'media:read', name: 'Media - xem' },
+    { key: 'media:write', name: 'Media - quản lý' },
+    { key: 'departments:read', name: 'Đơn vị - xem' },
+    { key: 'departments:write', name: 'Đơn vị - tạo/sửa' },
+    { key: 'departments:delete', name: 'Đơn vị - xóa' },
+    { key: 'importJobs:read', name: 'Import - xem' },
+    { key: 'importJobs:write', name: 'Import - tạo/xử lý' },
+    { key: 'feedbacks:read', name: 'Phản hồi - xem' },
+    { key: 'feedbacks:resolve', name: 'Phản hồi - xử lý' },
+    { key: 'users:read', name: 'Người dùng - xem' },
+    { key: 'users:write', name: 'Người dùng - quản lý' },
+    { key: 'systemLogs:read', name: 'Nhật ký - xem' },
+    { key: 'exams:write', name: 'Đề thi - tạo/sửa' },
+    { key: 'exams:delete', name: 'Đề thi - xóa' },
+    { key: 'exams:publish', name: 'Đề thi - publish' },
+    { key: 'grading:read', name: 'Chấm bài - xem' },
+    { key: 'grading:write', name: 'Chấm bài - chấm' },
+    { key: 'attempts:read', name: 'Lượt thi - xem (CMS)' },
+    { key: 'attempts:start', name: 'Lượt thi - start' },
+    { key: 'attempts:write', name: 'Lượt thi - lưu bài' },
+    { key: 'attempts:submit', name: 'Lượt thi - nộp bài' },
+  ] as const;
+
+  for (const p of perms) {
+    await prisma.permission.upsert({
+      where: { key: p.key },
+      update: { name: p.name },
+      create: { key: p.key, name: p.name },
+    });
+  }
+
+  const allPermIds = await prisma.permission.findMany({ select: { id: true, key: true } });
+  const byKey = new Map(allPermIds.map((p) => [p.key, p.id]));
+
+  async function upsertRole(code: string, name: string, permKeys: string[]) {
+    const permIds = permKeys.map((k) => byKey.get(k)).filter(Boolean) as string[];
+    const role = await prisma.role.upsert({
+      where: { code },
+      update: { name },
+      create: { code, name },
+    });
+    await prisma.rolePermission.deleteMany({ where: { roleId: role.id } });
+    if (permIds.length) {
+      await prisma.role.update({
+        where: { id: role.id },
+        data: {
+          rolePermissions: { create: permIds.map((pid) => ({ permission: { connect: { id: pid } } })) },
+        },
+      });
+    }
+    return role;
+  }
+
+  const roleAdmin = await upsertRole(
+    'ADMIN',
+    'Quản trị',
+    perms.map((p) => p.key),
+  );
+  const roleTeacher = await upsertRole(
+    'TEACHER',
+    'Giáo viên',
+    [
+      'rbac:read',
+      'storage:presign',
+      'categories:read',
+      'categories:write',
+      'topics:read',
+      'topics:write',
+      'tags:read',
+      'tags:write',
+      'questions:read',
+      'questions:write',
+      'media:read',
+      'media:write',
+      'departments:read',
+      'importJobs:read',
+      'importJobs:write',
+      'feedbacks:read',
+      'feedbacks:resolve',
+      'exams:write',
+      'exams:publish',
+      'grading:read',
+      'grading:write',
+      'attempts:read',
+    ],
+  );
+  const roleStudent = await upsertRole(
+    'STUDENT',
+    'Học viên',
+    ['storage:presign', 'attempts:start', 'attempts:write', 'attempts:submit'],
+  );
+
+  // Gán role mặc định cho các user seed.
+  await prisma.userRoleLink.deleteMany({ where: { userId: { in: [admin.id, teacher.id, student.id] } } });
+  await prisma.userRoleLink.createMany({
+    data: [
+      { userId: admin.id, roleId: roleAdmin.id },
+      { userId: teacher.id, roleId: roleTeacher.id },
+      { userId: student.id, roleId: roleStudent.id },
+    ],
+    skipDuplicates: true,
+  });
+
+  // Default CMS roles/permissions (có thể chỉnh trong CMS và lưu vào DB).
+  await prisma.appSetting.upsert({
+    where: { key: 'cms_role_permissions' },
+    create: {
+      key: 'cms_role_permissions',
+      value: {
+        ADMIN: [
+          'bank:read',
+          'bank:write',
+          'exam:read',
+          'exam:write',
+          'grading:read',
+          'grading:write',
+          'media:read',
+          'media:write',
+          'feedback:read',
+          'feedback:resolve',
+          'users:read',
+          'users:write',
+          'systemLogs:read',
+          'roles:read',
+        ],
+        TEACHER: [
+          'bank:read',
+          'bank:write',
+          'exam:read',
+          'exam:write',
+          'grading:read',
+          'grading:write',
+          'media:read',
+          'media:write',
+          'feedback:read',
+          'feedback:resolve',
+          'roles:read',
+        ],
+        STUDENT: [],
+      } as unknown as Prisma.InputJsonValue,
+    },
+    update: {},
+  });
+
   const student2 = await prisma.user.upsert({
     where: { email: 'student2@squiz.local' },
     update: { passwordHash: passStudent, fullName: 'Học viên thứ hai', role: 'STUDENT', status: 'ACTIVE' },

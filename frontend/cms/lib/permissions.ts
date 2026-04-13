@@ -1,0 +1,40 @@
+/** Permission key trong RBAC (lưu ở DB). */
+export type CmsPermission = string;
+
+/** Route → permission tối thiểu để vào trang. */
+export const ROUTE_PERMISSIONS: Record<string, CmsPermission[]> = {
+  '/dashboard': [],
+
+  '/dashboard/categories': ['categories:read'],
+  '/dashboard/topics': ['topics:read'],
+  '/dashboard/tags': ['tags:read'],
+  '/dashboard/questions': ['questions:read'],
+  '/dashboard/import-jobs': ['importJobs:read'],
+
+  '/dashboard/exams': ['exams:write'],
+  '/dashboard/grading': ['grading:read'],
+
+  '/dashboard/departments': ['departments:read'],
+  '/dashboard/media': ['media:read'],
+  '/dashboard/feedbacks': ['feedbacks:read'],
+
+  '/dashboard/users': ['users:read'],
+  '/dashboard/system-logs': ['systemLogs:read'],
+  '/dashboard/roles': ['rbac:read'],
+};
+
+export function hasPerms(perms: string[] | undefined, required: CmsPermission[]): boolean {
+  if (!required.length) return true;
+  const set = new Set((perms ?? []).map(String));
+  return required.every((p) => set.has(p));
+}
+
+export function canAccessPath(perms: string[] | undefined, pathname: string): boolean {
+  const hit = Object.entries(ROUTE_PERMISSIONS)
+    .filter(([base]) => pathname === base || pathname.startsWith(base + '/'))
+    .sort((a, b) => b[0].length - a[0].length)[0];
+  if (!hit) return true;
+  const required = hit[1];
+  return hasPerms(perms, required);
+}
+

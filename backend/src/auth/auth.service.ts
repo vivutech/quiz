@@ -18,7 +18,20 @@ export class AuthService {
 
   async login(dto: LoginDto, req?: Request) {
     const email = dto.email.trim().toLowerCase();
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      include: {
+        userRoles: {
+          include: {
+            role: {
+              include: {
+                rolePermissions: { include: { permission: true } },
+              },
+            },
+          },
+        },
+      },
+    });
     if (!user) {
       if (process.env.NODE_ENV !== 'production') {
         this.logger.warn(`Đăng nhập: không có user "${email}" — kiểm tra DB đã seed chưa (npm run setup / prisma db seed).`);
@@ -60,6 +73,14 @@ export class AuthService {
         email: user.email,
         fullName: user.fullName,
         role: user.role,
+        roles: (user.userRoles || []).map((x) => x.role.code),
+        permissions: Array.from(
+          new Set(
+            (user.userRoles || [])
+              .flatMap((x) => x.role.rolePermissions || [])
+              .map((rp) => rp.permission.key),
+          ),
+        ),
         departmentId: user.departmentId,
       },
     };

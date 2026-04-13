@@ -7,9 +7,17 @@ body {
 :root {
   --learn-max-width: 1040px;
   --learn-surface: #ffffff;
-  --learn-bg: #f6f7fb;
+  --learn-bg: #eef6fb;
   --learn-border: rgba(5, 5, 5, 0.06);
-  --learn-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+  --learn-shadow: 0 8px 24px rgba(29, 143, 207, 0.08);
+  /* Đồng bộ với CMS */
+  --brand-gradient: linear-gradient(
+    73deg,
+    rgb(29, 143, 207) 32.85%,
+    rgb(46, 171, 226) 82.8%
+  );
+  --brand-primary: #1d8fcf;
+  --brand-primary-light: #2eabe2;
 }
 
 body {
@@ -21,7 +29,7 @@ body {
   min-height: 100vh;
   position: relative;
   background:
-    linear-gradient(180deg, rgba(248, 250, 252, 0.9) 0%, rgba(241, 245, 249, 0.9) 40%, rgba(255, 255, 255, 0.96) 100%);
+    linear-gradient(180deg, rgba(238, 246, 251, 0.95) 0%, rgba(241, 248, 252, 0.92) 45%, rgba(255, 255, 255, 0.98) 100%);
   color: #0f172a;
 }
 
@@ -87,7 +95,7 @@ body {
 }
 
 .brandNameOnLight {
-  color: #059669;
+  color: var(--brand-primary);
 }
 
 .landingBanner .landingHeader {
@@ -112,7 +120,7 @@ body {
   border: 1px solid var(--learn-border);
   box-shadow: var(--learn-shadow);
   overflow: hidden;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(236, 253, 245, 0.72));
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(232, 246, 252, 0.85));
   backdrop-filter: blur(10px);
 }
 
@@ -168,9 +176,9 @@ body {
 .landingFooter {
   border-top: 1px solid var(--learn-border);
   background:
-    radial-gradient(900px 240px at 15% 0%, rgba(5, 150, 105, 0.08), transparent 60%),
-    radial-gradient(900px 240px at 90% 10%, rgba(59, 130, 246, 0.06), transparent 62%),
-    linear-gradient(180deg, rgba(241, 245, 249, 0.9) 0%, rgba(255, 255, 255, 0.96) 100%);
+    radial-gradient(900px 240px at 15% 0%, rgba(29, 143, 207, 0.1), transparent 60%),
+    radial-gradient(900px 240px at 90% 10%, rgba(46, 171, 226, 0.08), transparent 62%),
+    linear-gradient(180deg, rgba(238, 246, 251, 0.95) 0%, rgba(255, 255, 255, 0.98) 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
 }
 
@@ -197,15 +205,39 @@ body {
 }
 
 .landingFooterLink:hover {
-  color: rgba(5, 150, 105, 0.92);
+  color: var(--brand-primary);
 }
 
-/* Login */
+/* Login — nền đồng bộ CMS */
 .loginShell {
   min-height: 100vh;
   display: flex;
   align-items: stretch;
-  background: linear-gradient(180deg, rgba(248, 250, 252, 0.95) 0%, rgba(241, 245, 249, 0.95) 55%, rgba(255, 255, 255, 0.98) 100%);
+  position: relative;
+  overflow: hidden;
+  background: var(--brand-gradient);
+}
+
+.loginShell::before,
+.loginShell::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.loginShell::before {
+  width: min(120vw, 720px);
+  height: min(120vw, 720px);
+  top: -20%;
+  right: -18%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.2) 0%, transparent 68%);
+}
+.loginShell::after {
+  width: min(80vw, 420px);
+  height: min(80vw, 420px);
+  bottom: -12%;
+  left: -8%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.1) 0%, transparent 65%);
 }
 
 .loginLeft {
@@ -226,7 +258,7 @@ body {
 
 .loginLeftInner {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   height: 100%;
   padding: 42px 44px;
   display: flex;
@@ -235,6 +267,8 @@ body {
 }
 
 .loginRight {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 520px;
   padding: 28px 16px;
@@ -246,8 +280,13 @@ body {
 .loginCard {
   width: 100%;
   border-radius: 18px;
-  border: 1px solid var(--learn-border);
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.10);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.97);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow:
+    0 4px 6px -1px rgba(15, 80, 120, 0.08),
+    0 24px 48px -12px rgba(15, 60, 100, 0.2);
   overflow: hidden;
 }
 
@@ -277,7 +316,7 @@ body {
   padding: 0; /* thay cho default 0 50px */
   color: rgba(0, 0, 0, 0.88);
   line-height: 64px;
-  background: #001529;
+  background: #ffffff !important;
 }
 
 .learnHeader {
@@ -285,12 +324,12 @@ body {
   top: 0;
   z-index: 10;
   backdrop-filter: saturate(180%) blur(10px);
-  border-bottom: 1px solid var(--learn-border);
+  border-bottom: 1px solid rgba(29, 143, 207, 0.12);
   height: 64px;
   line-height: 25px;
   color: rgba(0, 0, 0, 0.88);
-  background: #001529;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.06);
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(29, 143, 207, 0.06);
 }
 
 .learnHeaderInner {
@@ -336,7 +375,7 @@ body {
 
 .learnHeaderBrand:hover {
   background: rgba(255, 255, 255, 0.95);
-  border-color: rgba(5, 150, 105, 0.22);
+  border-color: rgba(29, 143, 207, 0.25);
 }
 
 .learnHeaderBrandText {
@@ -437,7 +476,7 @@ body {
 }
 
 .learnHeaderAvatar {
-  background: #059669 !important;
+  background: var(--brand-gradient) !important;
   flex-shrink: 0;
 }
 
@@ -446,10 +485,10 @@ body {
 }
 
 .learnSider {
-  border-right: 1px solid var(--learn-border);
+  border-right: 1px solid rgba(29, 143, 207, 0.1);
   background:
-    radial-gradient(900px 240px at 20% 0%, rgba(5, 150, 105, 0.10), transparent 60%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(248, 250, 252, 0.94) 100%);
+    radial-gradient(900px 240px at 20% 0%, rgba(29, 143, 207, 0.08), transparent 60%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(238, 246, 251, 0.98) 100%);
 }
 
 .learnSiderInner {
@@ -509,11 +548,11 @@ body {
 }
 
 .learnSider :where(.ant-menu-item-selected) {
-  background: rgba(5, 150, 105, 0.12) !important;
+  background: rgba(29, 143, 207, 0.12) !important;
 }
 
 .learnSider :where(.ant-menu-item-selected .ant-menu-title-content) {
-  color: #047857;
+  color: #156896;
   font-weight: 600;
 }
 
@@ -541,13 +580,13 @@ body {
 }
 
 .learnFooter {
-  border-top: 1px solid var(--learn-border);
+  border-top: 1px solid rgba(29, 143, 207, 0.1);
   background:
-    radial-gradient(900px 220px at 15% 0%, rgba(5, 150, 105, 0.07), transparent 60%),
-    radial-gradient(900px 220px at 90% 10%, rgba(59, 130, 246, 0.06), transparent 62%),
-    rgba(255, 255, 255, 0.78);
+    radial-gradient(900px 220px at 15% 0%, rgba(29, 143, 207, 0.08), transparent 60%),
+    radial-gradient(900px 220px at 90% 10%, rgba(46, 171, 226, 0.07), transparent 62%),
+    rgba(255, 255, 255, 0.92);
   border-radius: 16px;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.05);
+  box-shadow: 0 8px 24px rgba(29, 143, 207, 0.07);
   margin-top: auto;
 }
 
@@ -640,7 +679,7 @@ body {
 .learnQuestionStage {
   border-radius: 16px;
   padding: 14px;
-  background: radial-gradient(1200px 220px at 10% 0%, rgba(5, 150, 105, 0.16), transparent 55%),
+  background: radial-gradient(1200px 220px at 10% 0%, rgba(29, 143, 207, 0.16), transparent 55%),
     radial-gradient(900px 240px at 90% 0%, rgba(59, 130, 246, 0.12), transparent 60%),
     rgba(255, 255, 255, 0.55);
   border: 1px solid var(--learn-border);
@@ -653,7 +692,7 @@ body {
   background:
     linear-gradient(180deg, rgba(255,255,255,0.78), rgba(255,255,255,0.9)),
     radial-gradient(900px 360px at 12% 0%, rgba(59, 130, 246, 0.12), transparent 55%),
-    radial-gradient(800px 320px at 88% 0%, rgba(5, 150, 105, 0.14), transparent 55%),
+    radial-gradient(800px 320px at 88% 0%, rgba(29, 143, 207, 0.14), transparent 55%),
     #ffffff;
   box-shadow: 0 10px 30px rgba(0,0,0,0.06);
 }
@@ -709,13 +748,13 @@ body {
 
 .learnQuizOption:hover {
   transform: translateY(-1px);
-  border-color: rgba(5, 150, 105, 0.35);
+  border-color: rgba(29, 143, 207, 0.35);
   box-shadow: 0 6px 16px rgba(0,0,0,0.06);
 }
 
 .learnQuizOptionSelected {
-  border-color: rgba(5, 150, 105, 0.6);
-  box-shadow: 0 8px 20px rgba(5, 150, 105, 0.12);
+  border-color: rgba(29, 143, 207, 0.6);
+  box-shadow: 0 8px 20px rgba(29, 143, 207, 0.12);
 }
 
 .learnQuizLetter {
@@ -731,8 +770,8 @@ body {
 }
 
 .learnQuizOptionSelected .learnQuizLetter {
-  background: rgba(5, 150, 105, 0.14);
-  border-color: rgba(5, 150, 105, 0.28);
+  background: rgba(29, 143, 207, 0.14);
+  border-color: rgba(29, 143, 207, 0.28);
 }
 
 .learnQuizOptionText {
@@ -775,9 +814,9 @@ body {
 }
 
 .learnQuizOptionSingle.learnQuizOptionSelected .learnQuizLetter::after {
-  border-color: rgba(5, 150, 105, 0.65);
+  border-color: rgba(29, 143, 207, 0.65);
   background:
-    radial-gradient(circle at 50% 50%, rgba(5, 150, 105, 0.9) 0 35%, transparent 38%),
+    radial-gradient(circle at 50% 50%, rgba(29, 143, 207, 0.9) 0 35%, transparent 38%),
     rgba(255, 255, 255, 0.95);
 }
 
@@ -788,7 +827,7 @@ body {
 }
 
 .learnQuizOptionMulti.learnQuizOptionSelected .learnQuizLetter::after {
-  border-color: rgba(5, 150, 105, 0.65);
+  border-color: rgba(29, 143, 207, 0.65);
   background: rgba(255, 255, 255, 0.95);
 }
 
@@ -799,8 +838,8 @@ body {
   right: -7px;
   width: 10px;
   height: 6px;
-  border-left: 3px solid rgba(5, 150, 105, 0.95);
-  border-bottom: 3px solid rgba(5, 150, 105, 0.95);
+  border-left: 3px solid rgba(29, 143, 207, 0.95);
+  border-bottom: 3px solid rgba(29, 143, 207, 0.95);
   transform: rotate(-45deg);
   transform-origin: left bottom;
   pointer-events: none;

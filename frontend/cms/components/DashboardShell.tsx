@@ -18,11 +18,12 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
-import { Avatar, Dropdown, Layout, Menu, theme, Typography } from 'antd';
+import { Avatar, Dropdown, Layout, Menu, message, theme, Typography } from 'antd';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { clearToken, getSessionUser, getToken } from '@/lib/api';
+import { canAccessPath } from '@/lib/permissions';
 
 const { Header, Sider, Content } = Layout;
 
@@ -46,7 +47,7 @@ function findSelectedKey(pathname: string, items: MenuProps['items']): string {
 }
 
 /** Menu theo luồng tài liệu: ngân hàng → đề thi → quản trị / phản hồi */
-function buildMenuItems(role: string | undefined): MenuProps['items'] {
+function buildMenuItems(): MenuProps['items'] {
   const bank: MenuProps['items'] = [
     {
       key: '/dashboard/categories',
@@ -146,28 +147,35 @@ function buildMenuItems(role: string | undefined): MenuProps['items'] {
     },
   ];
 
-  if (role === 'ADMIN') {
-    system.push(
-      {
-        key: '/dashboard/users',
-        icon: <UserOutlined />,
-        label: (
-          <Link href="/dashboard/users" title="Vai trò, trạng thái tài khoản">
-            Người dùng
-          </Link>
-        ),
-      },
-      {
-        key: '/dashboard/system-logs',
-        icon: <FileSearchOutlined />,
-        label: (
-          <Link href="/dashboard/system-logs" title="Đăng nhập và thao tác audit">
-            Nhật ký đăng nhập
-          </Link>
-        ),
-      },
-    );
-  }
+  system.push(
+    {
+      key: '/dashboard/users',
+      icon: <UserOutlined />,
+      label: (
+        <Link href="/dashboard/users" title="Quản lý người dùng & gán role">
+          Người dùng
+        </Link>
+      ),
+    },
+    {
+      key: '/dashboard/roles',
+      icon: <SettingOutlined />,
+      label: (
+        <Link href="/dashboard/roles" title="Quản trị Role/Permission">
+          Roles &amp; permissions
+        </Link>
+      ),
+    },
+    {
+      key: '/dashboard/system-logs',
+      icon: <FileSearchOutlined />,
+      label: (
+        <Link href="/dashboard/system-logs" title="Đăng nhập và thao tác audit">
+          Nhật ký đăng nhập
+        </Link>
+      ),
+    },
+  );
 
   return [
     {
@@ -215,11 +223,42 @@ function buildMenuItems(role: string | undefined): MenuProps['items'] {
   ];
 }
 
+function filterMenuByAccess(perms: string[] | undefined, items: MenuProps['items']): MenuProps['items'] {
+  const walk = (nodes: MenuProps['items']): MenuProps['items'] => {
+    if (!nodes) return nodes;
+    const out: NonNullable<MenuProps['items']> = [];
+    for (const n of nodes) {
+      if (!n || typeof n !== 'object') continue;
+      const item = n as { key?: string; children?: MenuProps['items']; type?: string };
+      if (item.type === 'divider') {
+        out.push(n);
+        continue;
+      }
+      const key = item.key ? String(item.key) : '';
+      const children = item.children ? walk(item.children) : item.children;
+      const isRouteKey = key.startsWith('/dashboard');
+      const ok = !isRouteKey || canAccessPath(perms, key);
+      if (!ok) continue;
+      if (children && Array.isArray(children)) {
+        const cleaned = children.filter(Boolean);
+        if (item.children && cleaned.length === 0 && !isRouteKey) {
+          continue;
+        }
+        out.push({ ...(n as object), children: cleaned } as unknown as NonNullable<MenuProps['items']>[number]);
+      } else {
+        out.push(n);
+      }
+    }
+    return out;
+  };
+  return walk(items);
+}
+
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [ready, setReady] = useState(false);
-  const [role, setRole] = useState<string | undefined>(undefined);
+  const [permissions, setPermissions] = useState<string[]>([]);
   const {
     token: { colorBgContainer, borderRadiusLG },
   } = theme.useToken();
@@ -229,11 +268,19 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       router.replace('/login');
       return;
     }
-    setRole(getSessionUser()?.role);
+    setPermissions(getSessionUser()?.permissions ?? []);
     setReady(true);
   }, [router]);
 
-  const items = useMemo(() => buildMenuItems(role), [role]);
+  useEffect(() => {
+    if (!ready) return;
+    if (!canAccessPath(permissions, pathname)) {
+      message.error('Bạn không có quyền truy cập trang này.');
+      router.replace('/dashboard');
+    }
+  }, [ready, permissions, pathname, router]);
+
+  const items = useMemo(() => filterMenuByAccess(permissions, buildMenuItems()), [permissions]);
   const selectedKeys = useMemo(() => [findSelectedKey(pathname, items)], [pathname, items]);
 
   const openKeys = useMemo(() => {
@@ -253,6 +300,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     }
     if (
       k.startsWith('/dashboard/departments') ||
+      k.startsWith('/dashboard/media') ||
       k.startsWith('/dashboard/feedbacks') ||
       k.startsWith('/dashboard/users') ||
       k.startsWith('/dashboard/system-logs')
@@ -264,24 +312,49 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   if (!ready) {
     return (
-      <div style={{ padding: 48, textAlign: 'center' }}>
-        <Typography.Text>Đang tải…</Typography.Text>
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'var(--cms-shell-bg, #eef6fb)',
+        }}
+      >
+        <Typography.Text style={{ color: 'var(--cms-primary, #1d8fcf)', fontSize: 15 }}>Đang tải…</Typography.Text>
       </div>
     );
   }
 
   return (
-    <Layout style={{ minHeight: '100vh' }}>
-      <Sider breakpoint="lg" collapsedWidth={0} width={252}>
-        <div style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
-          <Typography.Title level={5} style={{ color: '#fff', margin: 0 }}>
+    <Layout style={{ minHeight: '100vh', background: 'var(--cms-shell-bg, #eef6fb)' }}>
+      <Sider
+        breakpoint="lg"
+        collapsedWidth={0}
+        width={264}
+        className="cms-sider"
+        style={{
+          background: 'var(--cms-gradient, linear-gradient(73deg, rgb(29, 143, 207) 32.85%, rgb(46, 171, 226) 82.8%))',
+          boxShadow: '4px 0 24px rgba(29, 143, 207, 0.15)',
+        }}
+      >
+        <div
+          style={{
+            padding: '18px 18px 14px',
+            borderBottom: '1px solid rgba(255,255,255,0.18)',
+          }}
+        >
+          <Typography.Title level={4} style={{ color: '#fff', margin: 0, fontWeight: 700, letterSpacing: '-0.02em' }}>
             sQUIZ CMS
           </Typography.Title>
-          <Typography.Text style={{ color: 'rgba(255,255,255,0.65)', fontSize: 11, display: 'block', marginTop: 4 }}>
+          <Typography.Text
+            style={{ color: 'rgba(255,255,255,0.85)', fontSize: 12, display: 'block', marginTop: 6, lineHeight: 1.45 }}
+          >
             Menu theo luồng nghiệp vụ
           </Typography.Text>
         </div>
         <Menu
+          className="cms-sider-menu"
           theme="dark"
           mode="inline"
           defaultOpenKeys={['flow-bank', 'flow-exam', 'flow-sys']}
@@ -289,8 +362,19 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           items={items}
         />
       </Sider>
-      <Layout>
-        <Header style={{ background: colorBgContainer, padding: '0 24px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
+      <Layout style={{ background: 'transparent' }}>
+        <Header
+          className="cms-main-header"
+          style={{
+            background: '#ffffff',
+            padding: '0 24px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            height: 56,
+            lineHeight: '56px',
+          }}
+        >
           <Dropdown
             menu={{
               items: [
@@ -306,13 +390,26 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               ],
             }}
           >
-            <span style={{ cursor: 'pointer' }}>
-              <Avatar size="small" style={{ marginRight: 8 }} icon={<HomeOutlined />} />
+            <span style={{ cursor: 'pointer', color: 'rgba(0,0,0,0.78)', fontWeight: 500 }}>
+              <Avatar
+                size="small"
+                style={{ marginRight: 8, background: 'var(--cms-gradient)', verticalAlign: 'middle' }}
+                icon={<HomeOutlined />}
+              />
               Quản trị
             </span>
           </Dropdown>
         </Header>
-        <Content style={{ margin: 24, padding: 24, background: colorBgContainer, borderRadius: borderRadiusLG, minHeight: 360 }}>
+        <Content
+          className="cms-content-wrap"
+          style={{
+            margin: 20,
+            padding: 24,
+            background: colorBgContainer,
+            borderRadius: borderRadiusLG,
+            minHeight: 360,
+          }}
+        >
           {children}
         </Content>
       </Layout>

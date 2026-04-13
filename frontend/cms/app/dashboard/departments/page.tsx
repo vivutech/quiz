@@ -1,17 +1,23 @@
 'use client';
 
-import { PlusOutlined } from '@ant-design/icons';
-import { Button, Form, Input, Modal, Space, Table, Typography, message } from 'antd';
+import { PlusOutlined, ReloadOutlined, TeamOutlined } from '@ant-design/icons';
+import { Button, Empty, Form, Input, Modal, Table, message } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
+import { DashboardListShell } from '@/components/DashboardListShell';
 import { apiFetch } from '@/lib/api';
+import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
+import { useSessionPermissions } from '@/hooks/use-session-permissions';
 
 type Row = { id: string; name: string; _count: { users: number } };
 
 export default function DepartmentsPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(false);
+  const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm<{ name: string }>();
+  const { hasPerms } = useSessionPermissions();
+  const canWrite = hasPerms(['departments:write']);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -44,33 +50,66 @@ export default function DepartmentsPage() {
   };
 
   return (
-    <div>
-      <Space style={{ marginBottom: 16, width: '100%', justifyContent: 'space-between' }} align="start">
-        <Typography.Title level={4} style={{ marginTop: 0 }}>
-          Đơn vị / khoa
-        </Typography.Title>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>
-          Thêm đơn vị
-        </Button>
-      </Space>
+    <>
+      <DashboardListShell
+        icon={<TeamOutlined />}
+        title="Đơn vị / khoa"
+        description="Nhóm người dùng theo đơn vị. Số user hiển thị số tài khoản đang gắn với đơn vị."
+        headerExtra={
+          <>
+            <Button icon={<ReloadOutlined />} onClick={() => load()}>
+              Làm mới
+            </Button>
+            {canWrite ? (
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>
+                Thêm đơn vị
+              </Button>
+            ) : null}
+          </>
+        }
+      >
+        <Table<Row>
+          rowKey="id"
+          loading={loading}
+          dataSource={rows}
+          size="middle"
+          scroll={{ x: 480 }}
+          pagination={bindAntTablePagination(tablePg, setTablePg, {
+            showSizeChanger: true,
+            pageSizeOptions: ['12', '24', '48'],
+            showTotal: (total) => `${total} đơn vị`,
+          })}
+          locale={{
+            emptyText: (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="Chưa có đơn vị — nhấn Thêm đơn vị."
+              />
+            ),
+          }}
+          columns={[
+            createSttColumn<Row>(tablePg),
+            { title: 'Tên', dataIndex: 'name', ellipsis: true },
+            { title: 'Số user', dataIndex: ['_count', 'users'], width: 100 },
+          ]}
+        />
+      </DashboardListShell>
 
-      <Table
-        rowKey="id"
-        loading={loading}
-        dataSource={rows}
-        columns={[
-          { title: 'Tên', dataIndex: 'name' },
-          { title: 'Số user', dataIndex: ['_count', 'users'], width: 100 },
-        ]}
-      />
-
-      <Modal title="Đơn vị mới" open={open} onCancel={() => setOpen(false)} onOk={onCreate} okText="Lưu" destroyOnClose>
-        <Form form={form} layout="vertical">
-          <Form.Item name="name" label="Tên" rules={[{ required: true }]}>
-            <Input />
+      <Modal
+        title="Đơn vị mới"
+        open={open}
+        onCancel={() => setOpen(false)}
+        onOk={onCreate}
+        okText="Lưu"
+        destroyOnClose
+        okButtonProps={{ disabled: !canWrite }}
+      >
+        <Form form={form} layout="vertical" requiredMark="optional">
+          <Form.Item name="name" label="Tên" rules={[{ required: true, message: 'Nhập tên' }]}>
+            <Input placeholder="Tên đơn vị" />
           </Form.Item>
         </Form>
       </Modal>
-    </div>
+    </>
   );
 }

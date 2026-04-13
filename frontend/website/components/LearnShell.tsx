@@ -48,8 +48,16 @@ export function LearnShell({ children }: { children: React.ReactNode }) {
 
   if (!ready) {
     return (
-      <div style={{ padding: 48, textAlign: 'center' }}>
-        <Typography.Text>Đang tải…</Typography.Text>
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'var(--learn-bg, #eef6fb)',
+        }}
+      >
+        <Typography.Text style={{ color: '#1d8fcf', fontSize: 15 }}>Đang tải…</Typography.Text>
       </div>
     );
   }

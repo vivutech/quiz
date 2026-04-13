@@ -1,7 +1,7 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { Roles } from '../common/decorators/roles.decorator';
+import { Permissions } from '../common/decorators/permissions.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { StorageService } from './storage.service';
 
@@ -13,7 +13,7 @@ export class StorageController {
   constructor(private readonly storage: StorageService) {}
 
   @Get('presign')
-  @Roles('ADMIN', 'TEACHER', 'STUDENT')
+  @Permissions('storage:presign')
   @ApiOperation({ summary: 'Presigned PUT lên MinIO/S3 (upload trực tiếp từ client)' })
   presign(
     @Query('key') key: string,

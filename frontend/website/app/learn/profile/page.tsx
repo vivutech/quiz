@@ -65,7 +65,7 @@ export default function ProfilePage() {
         <Form.Item label="Nội dung">
           <Input.TextArea rows={4} value={fb} onChange={(e) => setFb(e.target.value)} placeholder="Góp ý hệ thống, nội dung ôn tập…" />
         </Form.Item>
-        <Button type="primary" onClick={sendFeedback} style={{ background: '#059669' }}>
+        <Button type="primary" onClick={sendFeedback}>
           Gửi
         </Button>
       </Form>

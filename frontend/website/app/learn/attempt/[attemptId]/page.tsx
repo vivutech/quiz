@@ -723,7 +723,7 @@ export default function AttemptPage() {
                 <Button icon={<SaveOutlined />} onClick={save} loading={saving}>
                   Lưu nháp
                 </Button>
-                <Button type="primary" icon={<SendOutlined />} onClick={submit} style={{ background: '#059669' }}>
+                <Button type="primary" icon={<SendOutlined />} onClick={submit}>
                   Nộp bài
                 </Button>
               </>
@@ -1049,7 +1049,7 @@ export default function AttemptPage() {
       ))}
 
       {!done && (
-        <Button type="primary" block size="large" icon={<SendOutlined />} onClick={submit} style={{ background: '#059669' }}>
+        <Button type="primary" block size="large" icon={<SendOutlined />} onClick={submit}>
           Nộp bài
         </Button>
       )}

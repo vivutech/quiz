@@ -1,8 +1,12 @@
 'use client';
 
-import { Button, Form, Input, Modal, Space, Table, Typography, message } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
+import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, TagsOutlined } from '@ant-design/icons';
+import { Button, Empty, Form, Input, Modal, Space, Table, Tooltip, message } from 'antd';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { DashboardListShell } from '@/components/DashboardListShell';
 import { apiFetch } from '@/lib/api';
+import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
+import { useSessionPermissions } from '@/hooks/use-session-permissions';
 
 type Tag = { id: string; name: string };
 
@@ -11,7 +15,12 @@ export default function TagsPage() {
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Tag | null>(null);
+  const [searchText, setSearchText] = useState('');
+  const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
   const [form] = Form.useForm();
+  const { hasPerms } = useSessionPermissions();
+  const canWrite = hasPerms(['tags:write']);
+  const canDelete = hasPerms(['tags:delete']);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -28,6 +37,12 @@ export default function TagsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const filteredRows = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((r) => r.name.toLowerCase().includes(q));
+  }, [rows, searchText]);
 
   const openCreate = () => {
     setEditing(null);
@@ -72,51 +87,102 @@ export default function TagsPage() {
   };
 
   return (
-    <div>
-      <Space style={{ marginBottom: 16, width: '100%', justifyContent: 'space-between' }}>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          Tags kiến thức
-        </Typography.Title>
-        <Button type="primary" onClick={openCreate}>
-          Thêm tag
-        </Button>
-      </Space>
-      <Table
-        rowKey="id"
-        loading={loading}
-        dataSource={rows}
-        columns={[
-          { title: 'Tên', dataIndex: 'name', key: 'name' },
-          {
-            title: '',
-            key: 'actions',
-            width: 160,
-            render: (_, r) => (
-              <Space>
-                <Button size="small" onClick={() => openEdit(r)}>
-                  Sửa
-                </Button>
-                <Button size="small" danger onClick={() => onDelete(r)}>
-                  Xóa
-                </Button>
-              </Space>
+    <>
+      <DashboardListShell
+        icon={<TagsOutlined />}
+        title="Tags kiến thức"
+        description="Nhãn gắn câu để lọc và báo cáo. Một câu có thể có nhiều tag."
+        headerExtra={
+          <>
+            <Button icon={<ReloadOutlined />} onClick={() => load()}>
+              Làm mới
+            </Button>
+            {canWrite ? (
+              <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+                Thêm tag
+              </Button>
+            ) : null}
+          </>
+        }
+        filters={
+          <Input.Search
+            allowClear
+            placeholder="Tìm theo tên tag…"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            style={{ maxWidth: 320 }}
+          />
+        }
+      >
+        <Table<Tag>
+          rowKey="id"
+          loading={loading}
+          dataSource={filteredRows}
+          size="middle"
+          scroll={{ x: 560 }}
+          pagination={bindAntTablePagination(tablePg, setTablePg, {
+            showSizeChanger: true,
+            pageSizeOptions: ['12', '24', '48'],
+            showTotal: (total) => `${total} tag`,
+          })}
+          locale={{
+            emptyText: (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  searchText.trim()
+                    ? 'Không có tag khớp tìm kiếm.'
+                    : 'Chưa có tag — nhấn Thêm tag.'
+                }
+              />
             ),
-          },
-        ]}
-      />
+          }}
+          columns={[
+            createSttColumn<Tag>(tablePg),
+            { title: 'Tên', dataIndex: 'name', key: 'name', ellipsis: true },
+            ...(canWrite || canDelete
+              ? [
+                  {
+                    title: 'Thao tác',
+                    key: 'actions',
+                    width: 120,
+                    fixed: 'right' as const,
+                    render: (_: unknown, r: Tag) => (
+                      <Space size={4}>
+                        {canWrite ? (
+                          <Tooltip title="Sửa">
+                            <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openEdit(r)} />
+                          </Tooltip>
+                        ) : null}
+                        {canDelete ? (
+                          <Tooltip title="Xóa">
+                            <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => onDelete(r)} />
+                          </Tooltip>
+                        ) : null}
+                      </Space>
+                    ),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </DashboardListShell>
+
       <Modal
         title={editing ? 'Sửa tag' : 'Thêm tag'}
         open={open}
         onCancel={() => setOpen(false)}
         onOk={onSubmit}
         destroyOnClose
+        okText={editing ? 'Cập nhật' : 'Tạo mới'}
+        okButtonProps={{ disabled: !canWrite }}
       >
-        <Form form={form} layout="vertical">
-          <Form.Item name="name" label="Tên" rules={[{ required: true }]}>
-            <Input />
+        <Form form={form} layout="vertical" requiredMark="optional">
+          <Form.Item name="name" label="Tên" rules={[{ required: true, message: 'Nhập tên tag' }]}>
+            <Input placeholder="Tên tag" />
           </Form.Item>
         </Form>
       </Modal>
-    </div>
+    </>
   );
 }

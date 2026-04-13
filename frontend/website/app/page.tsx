@@ -78,9 +78,7 @@ export default function LandingPage() {
                   </>
                 ) : (
                   <Link href="/login">
-                    <Button type="primary" style={{ background: '#059669' }}>
-                      Đăng nhập
-                    </Button>
+                    <Button type="primary">Đăng nhập</Button>
                   </Link>
                 )}
               </Space>
@@ -123,12 +121,7 @@ export default function LandingPage() {
 
                       <Space wrap size="middle">
                         <Link href={primaryHref}>
-                          <Button
-                            type="primary"
-                            size="large"
-                            icon={<BookOutlined />}
-                            style={{ background: '#059669', height: 44, paddingInline: 22 }}
-                          >
+                          <Button type="primary" size="large" icon={<BookOutlined />} style={{ height: 44, paddingInline: 22 }}>
                             {loggedIn ? 'Vào ôn luyện' : 'Bắt đầu thi thử'}
                           </Button>
                         </Link>
@@ -169,7 +162,7 @@ export default function LandingPage() {
                             { title: 'Sau khi nộp', desc: 'Xem lại lịch sử và chi tiết bài đã hoàn thành.' },
                           ].map((x) => (
                             <div key={x.title} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-                              <span style={{ color: '#059669', marginTop: 2 }}>
+                              <span style={{ color: '#1d8fcf', marginTop: 2 }}>
                                 <CheckCircleOutlined />
                               </span>
                               <div>
@@ -203,7 +196,7 @@ export default function LandingPage() {
           <Row gutter={[20, 20]}>
             {[
               {
-                icon: <ThunderboltOutlined style={{ fontSize: 22, color: '#059669' }} />,
+                icon: <ThunderboltOutlined style={{ fontSize: 22, color: '#1d8fcf' }} />,
                 title: 'Làm bài mượt & rõ',
                 desc: 'Nhóm câu theo Phần/Pool; điều hướng nhanh bằng mục lục; giảm cảm giác “màn đề thi thô”.',
               },
@@ -254,7 +247,7 @@ export default function LandingPage() {
                   lịch sử làm bài.
                 </Typography.Text>
                 <Space wrap>
-                  <Tag color="green">Ôn luyện</Tag>
+                  <Tag color="processing">Ôn luyện</Tag>
                   <Tag color="blue">Thi thử</Tag>
                   <Tag color="gold">Autosave</Tag>
                 </Space>

@@ -20,6 +20,8 @@ import { DepartmentsModule } from './departments/departments.module';
 import { ImportJobsModule } from './import-jobs/import-jobs.module';
 import { SystemLogsModule } from './system-logs/system-logs.module';
 import { MediaModule } from './media/media.module';
+import { SettingsModule } from './settings/settings.module';
+import { RbacModule } from './rbac/rbac.module';
 
 @Module({
   imports: [
@@ -45,6 +47,8 @@ import { MediaModule } from './media/media.module';
     FeedbacksModule,
     UsersModule,
     DepartmentsModule,
+    SettingsModule,
+    RbacModule,
     ImportJobsModule,
     SystemLogsModule,
     StorageModule,

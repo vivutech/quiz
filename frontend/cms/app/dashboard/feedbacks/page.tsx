@@ -1,9 +1,13 @@
 'use client';
 
-import { CheckOutlined } from '@ant-design/icons';
-import { Button, Table, Tag, Typography, message } from 'antd';
+import { CheckOutlined, CommentOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Button, Empty, Table, Tag, message } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
-import { apiFetch, getSessionUser } from '@/lib/api';
+import { DashboardListShell } from '@/components/DashboardListShell';
+import { apiFetch } from '@/lib/api';
+import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
+import { useSessionPermissions } from '@/hooks/use-session-permissions';
+import { feedbackStatusLabel } from '@/lib/dashboard-labels';
 
 type Row = {
   id: string;
@@ -17,7 +21,9 @@ type Row = {
 export default function FeedbacksPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(false);
-  const role = getSessionUser()?.role;
+  const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
+  const { hasPerms } = useSessionPermissions();
+  const canResolve = hasPerms(['feedbacks:resolve']);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -46,30 +52,56 @@ export default function FeedbacksPage() {
   };
 
   return (
-    <div>
-      <Typography.Title level={4}>Phản hồi</Typography.Title>
-      <Typography.Paragraph type="secondary">Phản hồi từ học viên / người dùng.</Typography.Paragraph>
-
-      <Table
+    <DashboardListShell
+      icon={<CommentOutlined />}
+      title="Phản hồi"
+      description="Phản hồi từ học viên và người dùng. ADMIN có thể đánh dấu đã xử lý khi phản hồi còn ở trạng thái chờ xử lý."
+      headerExtra={
+        <Button icon={<ReloadOutlined />} onClick={() => load()}>
+          Làm mới
+        </Button>
+      }
+    >
+      <Table<Row>
         rowKey="id"
         loading={loading}
         dataSource={rows}
-        pagination={{ pageSize: 10 }}
+        size="middle"
+        scroll={{ x: 900 }}
+        pagination={bindAntTablePagination(tablePg, setTablePg, {
+          showSizeChanger: true,
+          pageSizeOptions: ['10', '20', '40'],
+          showTotal: (total) => `${total} phản hồi`,
+        })}
+        locale={{
+          emptyText: (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có phản hồi." />
+          ),
+        }}
         columns={[
-          { title: 'Người gửi', render: (_, r) => `${r.user.fullName} (${r.user.email})` },
+          createSttColumn<Row>(tablePg),
+          {
+            title: 'Người gửi',
+            width: 240,
+            ellipsis: true,
+            render: (_, r) => `${r.user.fullName} (${r.user.email})`,
+          },
           { title: 'Nội dung', dataIndex: 'content', ellipsis: true },
           {
-            title: 'TT',
+            title: 'Trạng thái',
             dataIndex: 'status',
-            width: 110,
-            render: (s: string) => <Tag color={s === 'RESOLVED' ? 'green' : 'gold'}>{s}</Tag>,
+            width: 120,
+            render: (s: string) => (
+              <Tag color={s === 'RESOLVED' ? 'green' : 'gold'}>{feedbackStatusLabel(s)}</Tag>
+            ),
           },
           { title: 'Gửi lúc', dataIndex: 'createdAt', width: 200 },
           {
-            title: '',
+            title: 'Thao tác',
             width: 120,
+            fixed: 'right',
             render: (_, r) =>
-              role === 'ADMIN' && r.status === 'PENDING' ? (
+              canResolve && r.status === 'PENDING' ? (
                 <Button size="small" type="primary" icon={<CheckOutlined />} onClick={() => resolve(r.id)}>
                   Xử lý
                 </Button>
@@ -77,6 +109,6 @@ export default function FeedbacksPage() {
           },
         ]}
       />
-    </div>
+    </DashboardListShell>
   );
 }

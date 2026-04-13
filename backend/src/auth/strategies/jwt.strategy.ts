@@ -28,11 +28,39 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
         fullName: true,
         status: true,
         departmentId: true,
+        userRoles: {
+          select: {
+            role: {
+              select: {
+                code: true,
+                name: true,
+                rolePermissions: { select: { permission: { select: { key: true } } } },
+              },
+            },
+          },
+        },
       },
     });
     if (!user || user.status !== 'ACTIVE') {
       throw new UnauthorizedException();
     }
-    return user;
+    const roles = (user.userRoles || []).map((x) => x.role.code);
+    const permissions = Array.from(
+      new Set(
+        (user.userRoles || [])
+          .flatMap((x) => x.role.rolePermissions || [])
+          .map((rp) => rp.permission.key),
+      ),
+    );
+    return {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      fullName: user.fullName,
+      status: user.status,
+      departmentId: user.departmentId,
+      roles,
+      permissions,
+    };
   }
 }

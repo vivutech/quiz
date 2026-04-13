@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, UseGuards } f
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { Roles } from '../common/decorators/roles.decorator';
+import { Permissions } from '../common/decorators/permissions.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { CreateFeedbackDto } from './dto/create-feedback.dto';
 import { FeedbacksService } from './feedbacks.service';
@@ -21,14 +21,14 @@ export class FeedbacksController {
   }
 
   @Get()
-  @Roles('ADMIN', 'TEACHER')
+  @Permissions('feedbacks:read')
   @ApiOperation({ summary: 'Danh sách phản hồi' })
   findAll() {
     return this.feedbacks.findAll();
   }
 
   @Patch(':id/resolve')
-  @Roles('ADMIN')
+  @Permissions('feedbacks:resolve')
   @ApiOperation({ summary: 'Đánh dấu đã xử lý' })
   resolve(@Param('id', ParseUUIDPipe) id: string) {
     return this.feedbacks.resolve(id);

@@ -72,7 +72,15 @@ export async function apiFetch<T = unknown>(path: string, init: RequestInit = {}
 
 export type LoginRes = {
   accessToken: string;
-  user: { id: string; email: string; fullName: string; role: string; departmentId: string | null };
+  user: {
+    id: string;
+    email: string;
+    fullName: string;
+    role: string;
+    departmentId: string | null;
+    roles?: string[];
+    permissions?: string[];
+  };
 };
 
 export async function login(email: string, password: string) {

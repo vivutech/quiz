@@ -101,6 +101,7 @@ model User {
   passwordHash   String       @map("password_hash") @db.VarChar(255)
   fullName       String       @map("full_name") @db.VarChar(255)
   phone          String?      @db.VarChar(50)
+  /** Legacy role enum (giữ để tương thích). RBAC mới dùng `userRoles`. */
   role           UserRole
   departmentId   String?      @map("department_id") @db.Uuid
   status         UserStatus   @default(ACTIVE)
@@ -108,6 +109,7 @@ model User {
   updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   department     Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  userRoles      UserRoleLink[]
   systemLogs     SystemLog[]
   feedbacks      Feedback[]
   examsCreated   Exam[]       @relation("ExamCreatedBy")
@@ -120,6 +122,68 @@ model User {
   @@index([departmentId])
   @@index([role])
   @@map("users")
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique @db.VarChar(80)
+  name        String           @db.VarChar(255)
+  description String?
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  rolePermissions RolePermission[]
+  userRoles       UserRoleLink[]
+
+  @@index([code])
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique @db.VarChar(120)
+  name        String   @db.VarChar(255)
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  rolePermissions RolePermission[]
+
+  @@index([key])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+model UserRoleLink {
+  userId String @map("user_id") @db.Uuid
+  roleId String @map("role_id") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model AppSetting {
+  /** Key duy nhất cho từng cấu hình (VD: cms_role_permissions) */
+  key       String   @id @db.VarChar(120)
+  value     Json
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("app_settings")
 }
 
 model SystemLog {
