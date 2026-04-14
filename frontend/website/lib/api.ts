@@ -77,7 +77,7 @@ export async function apiFetch<T = unknown>(path: string, init: RequestInit = {}
   }
   const text = await res.text();
   if (!res.ok) {
-    throw new Error(text || res.statusText);
+    throw new Error(parseApiErrorMessage(text) || res.statusText);
   }
   if (!text) return {} as T;
   try {

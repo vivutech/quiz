@@ -1,6 +1,19 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { ExamDisplayMode, ExamStatus } from '@prisma/client';
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  Min,
+  MinLength,
+  ValidateIf,
+} from 'class-validator';
 
 export class UpdateExamDto {
   @ApiPropertyOptional()
@@ -39,4 +52,29 @@ export class UpdateExamDto {
   @IsOptional()
   @IsEnum(ExamStatus)
   status?: ExamStatus;
+
+  @ApiPropertyOptional({ type: [String], description: 'Gửi [] để mở cho mọi đơn vị; không gửi = giữ nguyên.' })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  departmentIds?: string[];
+
+  @ApiPropertyOptional({ nullable: true, description: 'null = không giới hạn số lượt' })
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsInt()
+  @Min(1)
+  maxAttemptsPerUser?: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsDateString()
+  availableFrom?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsDateString()
+  availableUntil?: string | null;
 }

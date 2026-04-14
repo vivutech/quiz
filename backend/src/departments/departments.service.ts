@@ -17,7 +17,13 @@ export class DepartmentsService {
   async findOne(id: string) {
     const d = await this.prisma.department.findUnique({
       where: { id },
-      include: { _count: { select: { users: true } } },
+      include: {
+        _count: { select: { users: true } },
+        users: {
+          orderBy: { createdAt: 'desc' },
+          select: { id: true, email: true, fullName: true, role: true, status: true, createdAt: true },
+        },
+      },
     });
     if (!d) throw new NotFoundException();
     return d;
@@ -36,5 +42,16 @@ export class DepartmentsService {
     await this.findOne(id);
     await this.prisma.department.delete({ where: { id } });
     return { ok: true };
+  }
+
+  async addUsers(departmentId: string, userIds: string[]) {
+    await this.findOne(departmentId);
+    const uniq = Array.from(new Set((userIds || []).filter(Boolean)));
+    if (!uniq.length) return { ok: true, updated: 0 };
+    const res = await this.prisma.user.updateMany({
+      where: { id: { in: uniq } },
+      data: { departmentId },
+    });
+    return { ok: true, updated: res.count };
   }
 }

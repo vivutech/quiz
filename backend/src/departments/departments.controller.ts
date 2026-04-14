@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { AddDepartmentUsersDto } from './dto/add-users.dto';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { UpdateDepartmentDto } from './dto/update-department.dto';
 import { DepartmentsService } from './departments.service';
@@ -47,5 +48,12 @@ export class DepartmentsController {
   @ApiOperation({ summary: 'Xóa đơn vị' })
   remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.departments.remove(id);
+  }
+
+  @Post(':id/users')
+  @Permissions('departments:write')
+  @ApiOperation({ summary: 'Gán nhiều user vào đơn vị (set users.department_id)' })
+  addUsers(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AddDepartmentUsersDto) {
+    return this.departments.addUsers(id, dto.userIds);
   }
 }

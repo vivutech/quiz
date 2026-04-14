@@ -4,12 +4,11 @@ import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, SafetyOutli
 import { Button, Card, Empty, Form, Input, Modal, Select, Space, Table, Tabs, Tag, Tooltip, Typography, message } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
+import { DashboardActionBar } from '@/components/DashboardActionBar';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import { apiFetch } from '@/lib/api';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
-
-type PermRow = { id: string; key: string; name: string; description?: string; _count?: { rolePermissions: number } };
-type RoleRow = { id: string; code: string; name: string; description?: string; _count?: { rolePermissions: number; userRoles: number } };
+import type { PermRow, RoleRow } from '@/models';
 
 function genRoleCode(name: string): string {
   const base = (name || '')
@@ -159,18 +158,29 @@ export default function RolesPage() {
             title: 'Thao tác',
             width: 120,
             render: (_, r) => (
-              <Space size={4}>
-                {canWrite ? (
-                  <>
-                    <Tooltip title="Sửa">
-                      <Button type="text" size="small" icon={<EditOutlined />} onClick={() => void openEditRole(r)} />
-                    </Tooltip>
-                    <Tooltip title="Xóa">
-                      <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => deleteRole(r)} />
-                    </Tooltip>
-                  </>
-                ) : null}
-              </Space>
+              <DashboardActionBar
+                items={[
+                  ...(canWrite
+                    ? [
+                        {
+                          key: 'edit',
+                          tooltip: 'Sửa',
+                          icon: <EditOutlined style={{ fontSize: 15 }} />,
+                          onClick: () => void openEditRole(r),
+                          tone: 'violet' as const,
+                        },
+                        {
+                          key: 'delete',
+                          tooltip: 'Xóa',
+                          icon: <DeleteOutlined style={{ fontSize: 15 }} />,
+                          onClick: () => deleteRole(r),
+                          danger: true,
+                          tone: 'danger' as const,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
             ),
           },
         ]}
@@ -194,18 +204,29 @@ export default function RolesPage() {
             title: 'Thao tác',
             width: 120,
             render: (_, r) => (
-              <Space size={4}>
-                {canWrite ? (
-                  <>
-                    <Tooltip title="Sửa">
-                      <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openEditPerm(r)} />
-                    </Tooltip>
-                    <Tooltip title="Xóa">
-                      <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => deletePerm(r)} />
-                    </Tooltip>
-                  </>
-                ) : null}
-              </Space>
+              <DashboardActionBar
+                items={[
+                  ...(canWrite
+                    ? [
+                        {
+                          key: 'edit',
+                          tooltip: 'Sửa',
+                          icon: <EditOutlined style={{ fontSize: 15 }} />,
+                          onClick: () => openEditPerm(r),
+                          tone: 'violet' as const,
+                        },
+                        {
+                          key: 'delete',
+                          tooltip: 'Xóa',
+                          icon: <DeleteOutlined style={{ fontSize: 15 }} />,
+                          onClick: () => deletePerm(r),
+                          danger: true,
+                          tone: 'danger' as const,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
             ),
           },
         ]}

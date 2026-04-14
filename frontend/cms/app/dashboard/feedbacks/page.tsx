@@ -4,22 +4,15 @@ import { CheckOutlined, CommentOutlined, ReloadOutlined } from '@ant-design/icon
 import { Button, Empty, Table, Tag, message } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
+import { DashboardActionBar } from '@/components/DashboardActionBar';
 import { apiFetch } from '@/lib/api';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import { feedbackStatusLabel } from '@/lib/dashboard-labels';
-
-type Row = {
-  id: string;
-  content: string;
-  status: string;
-  createdAt: string;
-  resolvedAt: string | null;
-  user: { fullName: string; email: string };
-};
+import type { FeedbackListRow } from '@/models';
 
 export default function FeedbacksPage() {
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<FeedbackListRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
   const { hasPerms } = useSessionPermissions();
@@ -28,7 +21,7 @@ export default function FeedbacksPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiFetch<Row[]>('/feedbacks');
+      const data = await apiFetch<FeedbackListRow[]>('/feedbacks');
       setRows(data);
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Lỗi');
@@ -62,7 +55,7 @@ export default function FeedbacksPage() {
         </Button>
       }
     >
-      <Table<Row>
+      <Table<FeedbackListRow>
         rowKey="id"
         loading={loading}
         dataSource={rows}
@@ -79,7 +72,7 @@ export default function FeedbacksPage() {
           ),
         }}
         columns={[
-          createSttColumn<Row>(tablePg),
+          createSttColumn<FeedbackListRow>(tablePg),
           {
             title: 'Người gửi',
             width: 240,
@@ -102,9 +95,17 @@ export default function FeedbacksPage() {
             fixed: 'right',
             render: (_, r) =>
               canResolve && r.status === 'PENDING' ? (
-                <Button size="small" type="primary" icon={<CheckOutlined />} onClick={() => resolve(r.id)}>
-                  Xử lý
-                </Button>
+                <DashboardActionBar
+                  items={[
+                    {
+                      key: 'resolve',
+                      tooltip: 'Xử lý',
+                      icon: <CheckOutlined style={{ fontSize: 15 }} />,
+                      onClick: () => resolve(r.id),
+                      tone: 'emerald',
+                    },
+                  ]}
+                />
               ) : null,
           },
         ]}

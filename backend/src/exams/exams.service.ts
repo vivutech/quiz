@@ -1,5 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ExamStatus, Prisma } from '@prisma/client';
+import type { AuthUser } from '../common/decorators/current-user.decorator';
+import { userCanAccessExamByDepartments } from '../common/utils/exam-access.util';
 import { parseMatrixRows } from '../common/utils/matrix-config.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { AddExamQuestionDto } from './dto/add-exam-question.dto';
@@ -13,10 +15,25 @@ import { UpdateExamSectionDto } from './dto/update-section.dto';
 export class ExamsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAllForRole(role: string, status?: ExamStatus) {
+  private async assertDepartmentIdsExist(ids: string[]) {
+    if (!ids.length) return;
+    const uniq = [...new Set(ids)];
+    const n = await this.prisma.department.count({ where: { id: { in: uniq } } });
+    if (n !== uniq.length) throw new BadRequestException('Một hoặc nhiều đơn vị không tồn tại');
+  }
+
+  async findAllForUser(user: AuthUser, status?: ExamStatus) {
     const where: Prisma.ExamWhereInput = {};
-    if (role === 'STUDENT') {
+    if (user.role === 'STUDENT') {
       where.status = ExamStatus.PUBLISHED;
+      if (user.departmentId) {
+        where.OR = [
+          { examDepartments: { none: {} } },
+          { examDepartments: { some: { departmentId: user.departmentId } } },
+        ];
+      } else {
+        where.examDepartments = { none: {} };
+      }
     } else if (status) {
       where.status = status;
     }
@@ -28,20 +45,27 @@ export class ExamsService {
         title: true,
         status: true,
         timeLimitMins: true,
+        maxAttemptsPerUser: true,
+        availableFrom: true,
+        availableUntil: true,
         displayMode: true,
         isDynamic: true,
         createdAt: true,
         updatedAt: true,
         createdBy: { select: { id: true, fullName: true, email: true } },
+        examDepartments: {
+          select: { department: { select: { id: true, name: true } } },
+        },
         _count: { select: { attempts: true } },
       },
     });
   }
 
-  async findOne(id: string, role: string) {
+  async findOne(id: string, user: AuthUser) {
     const exam = await this.prisma.exam.findUnique({
       where: { id },
       include: {
+        examDepartments: { include: { department: { select: { id: true, name: true } } } },
         createdBy: { select: { id: true, fullName: true, email: true } },
         sections: {
           orderBy: { orderIndex: 'asc' },
@@ -69,22 +93,38 @@ export class ExamsService {
       },
     });
     if (!exam) throw new NotFoundException('Không tìm thấy đề');
-    if (role === 'STUDENT' && exam.status !== ExamStatus.PUBLISHED) {
-      throw new ForbiddenException('Đề chưa được xuất bản');
+    if (user.role === 'STUDENT') {
+      if (exam.status !== ExamStatus.PUBLISHED) {
+        throw new ForbiddenException('Đề chưa được xuất bản');
+      }
+      if (!userCanAccessExamByDepartments(user.departmentId, exam.examDepartments)) {
+        throw new ForbiddenException('Bạn không thuộc đơn vị được phép thi đề này');
+      }
     }
     return exam;
   }
 
   async create(dto: CreateExamDto, createdById: string) {
+    const deptIds = [...new Set(dto.departmentIds ?? [])];
+    await this.assertDepartmentIdsExist(deptIds);
     return this.prisma.exam.create({
       data: {
         title: dto.title,
         instruction: dto.instruction,
         timeLimitMins: dto.timeLimitMins ?? null,
+        maxAttemptsPerUser: dto.maxAttemptsPerUser ?? null,
+        availableFrom: dto.availableFrom ? new Date(dto.availableFrom) : null,
+        availableUntil: dto.availableUntil ? new Date(dto.availableUntil) : null,
         isDynamic: dto.isDynamic ?? false,
         matrixConfig: dto.matrixConfig as Prisma.InputJsonValue | undefined,
         displayMode: dto.displayMode ?? 'ONE_BY_ONE',
         createdById,
+        examDepartments: deptIds.length
+          ? { create: deptIds.map((departmentId) => ({ departmentId })) }
+          : undefined,
+      },
+      include: {
+        examDepartments: { include: { department: { select: { id: true, name: true } } } },
       },
     });
   }
@@ -123,20 +163,48 @@ export class ExamsService {
       }
     }
 
+    if (dto.departmentIds !== undefined) {
+      const deptIds = [...new Set(dto.departmentIds)];
+      await this.assertDepartmentIdsExist(deptIds);
+    }
+
+    const data: Prisma.ExamUpdateInput = {
+      title: dto.title,
+      instruction: dto.instruction,
+      timeLimitMins: dto.timeLimitMins,
+      isDynamic: dto.isDynamic,
+      matrixConfig: turningOffDynamic
+        ? Prisma.JsonNull
+        : (dto.matrixConfig as Prisma.InputJsonValue | undefined),
+      displayMode: dto.displayMode,
+      status: dto.status,
+    };
+    if (dto.maxAttemptsPerUser !== undefined) {
+      data.maxAttemptsPerUser = dto.maxAttemptsPerUser;
+    }
+    if (dto.availableFrom !== undefined) {
+      data.availableFrom = dto.availableFrom ? new Date(dto.availableFrom) : null;
+    }
+    if (dto.availableUntil !== undefined) {
+      data.availableUntil = dto.availableUntil ? new Date(dto.availableUntil) : null;
+    }
+
     const updated = await this.prisma.exam.update({
       where: { id },
-      data: {
-        title: dto.title,
-        instruction: dto.instruction,
-        timeLimitMins: dto.timeLimitMins,
-        isDynamic: dto.isDynamic,
-        matrixConfig: turningOffDynamic
-          ? Prisma.JsonNull
-          : (dto.matrixConfig as Prisma.InputJsonValue | undefined),
-        displayMode: dto.displayMode,
-        status: dto.status,
-      },
+      data,
     });
+
+    if (dto.departmentIds !== undefined) {
+      const deptIds = [...new Set(dto.departmentIds)];
+      await this.prisma.$transaction(async (tx) => {
+        await tx.examDepartment.deleteMany({ where: { examId: id } });
+        if (deptIds.length) {
+          await tx.examDepartment.createMany({
+            data: deptIds.map((departmentId) => ({ examId: id, departmentId })),
+          });
+        }
+      });
+    }
 
     if (turningOffDynamic) {
       await this.deleteAutoDynamicSections(id);
@@ -149,7 +217,36 @@ export class ExamsService {
       }
     }
 
-    return updated;
+    return this.prisma.exam.findUniqueOrThrow({
+      where: { id },
+      include: {
+        examDepartments: { include: { department: { select: { id: true, name: true } } } },
+        createdBy: { select: { id: true, fullName: true, email: true } },
+        sections: {
+          orderBy: { orderIndex: 'asc' },
+          include: {
+            examQuestionGroups: {
+              orderBy: { code: 'asc' },
+              include: {
+                members: {
+                  include: {
+                    question: { select: { id: true, content: true, type: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        examQuestions: {
+          orderBy: [{ section: { orderIndex: 'asc' } }, { orderIndex: 'asc' }],
+          include: {
+            question: { select: { id: true, type: true, content: true, difficulty: true } },
+            group: { select: { id: true, code: true, pickCount: true } },
+            section: { select: { id: true, code: true, title: true, orderIndex: true } },
+          },
+        },
+      },
+    });
   }
 
   async remove(id: string) {

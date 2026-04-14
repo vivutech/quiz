@@ -4,17 +4,17 @@ import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, TagsOutline
 import { Button, Empty, Form, Input, Modal, Space, Table, Tooltip, message } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
+import { DashboardActionBar } from '@/components/DashboardActionBar';
 import { apiFetch } from '@/lib/api';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
-
-type Tag = { id: string; name: string };
+import type { TagRow } from '@/models';
 
 export default function TagsPage() {
-  const [rows, setRows] = useState<Tag[]>([]);
+  const [rows, setRows] = useState<TagRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<Tag | null>(null);
+  const [editing, setEditing] = useState<TagRow | null>(null);
   const [searchText, setSearchText] = useState('');
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
   const [form] = Form.useForm();
@@ -25,7 +25,7 @@ export default function TagsPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiFetch<Tag[]>('/tags');
+      const data = await apiFetch<TagRow[]>('/tags');
       setRows(data);
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Lỗi tải');
@@ -50,7 +50,7 @@ export default function TagsPage() {
     setOpen(true);
   };
 
-  const openEdit = (r: Tag) => {
+  const openEdit = (r: TagRow) => {
     setEditing(r);
     form.setFieldsValue(r);
     setOpen(true);
@@ -73,7 +73,7 @@ export default function TagsPage() {
     }
   };
 
-  const onDelete = (r: Tag) => {
+  const onDelete = (r: TagRow) => {
     Modal.confirm({
       title: 'Xóa tag?',
       content: r.name,
@@ -114,7 +114,7 @@ export default function TagsPage() {
           />
         }
       >
-        <Table<Tag>
+        <Table<TagRow>
           rowKey="id"
           loading={loading}
           dataSource={filteredRows}
@@ -138,7 +138,7 @@ export default function TagsPage() {
             ),
           }}
           columns={[
-            createSttColumn<Tag>(tablePg),
+            createSttColumn<TagRow>(tablePg),
             { title: 'Tên', dataIndex: 'name', key: 'name', ellipsis: true },
             ...(canWrite || canDelete
               ? [
@@ -147,19 +147,34 @@ export default function TagsPage() {
                     key: 'actions',
                     width: 120,
                     fixed: 'right' as const,
-                    render: (_: unknown, r: Tag) => (
-                      <Space size={4}>
-                        {canWrite ? (
-                          <Tooltip title="Sửa">
-                            <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openEdit(r)} />
-                          </Tooltip>
-                        ) : null}
-                        {canDelete ? (
-                          <Tooltip title="Xóa">
-                            <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => onDelete(r)} />
-                          </Tooltip>
-                        ) : null}
-                      </Space>
+                    render: (_: unknown, r: TagRow) => (
+                      <DashboardActionBar
+                        items={[
+                          ...(canWrite
+                            ? [
+                                {
+                                  key: 'edit',
+                                  tooltip: 'Sửa',
+                                  icon: <EditOutlined style={{ fontSize: 15 }} />,
+                                  onClick: () => openEdit(r),
+                                  tone: 'violet' as const,
+                                },
+                              ]
+                            : []),
+                          ...(canDelete
+                            ? [
+                                {
+                                  key: 'delete',
+                                  tooltip: 'Xóa',
+                                  icon: <DeleteOutlined style={{ fontSize: 15 }} />,
+                                  onClick: () => onDelete(r),
+                                  danger: true,
+                                  tone: 'danger' as const,
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
                     ),
                   },
                 ]

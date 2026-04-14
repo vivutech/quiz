@@ -74,3 +74,7 @@ Chi tiết DTO: Swagger `/api/docs` — `backend/src/exams/exams.controller.ts`.
 | Publish báo thiếu câu | Phải có ít nhất một slot hợp lệ **hoặc** đề động có `matrix_config` (luồng khác). |
 | Pool không đủ câu khi Start | Số câu trong pool < `pick_count` — thêm câu vào group hoặc giảm `pick_count`. |
 | Học viên không thấy đề | Chỉ **PUBLISHED** mới hiện với STUDENT trong `GET /api/exams`. |
+
+## 6. Phạm vi đơn vị, cửa sời & lượt thi (bổ sung)
+
+Sau khi có cấu trúc phần/slot/pool, có thể cấu hình thêm **đơn vị được phép thi**, **khung giờ mở đề**, **tối đa lượt / user** trên chi tiết đề (CMS) hoặc `PATCH /api/exams/:id`. Chi tiết quy tắc và API: **[12-de-theo-don-vi-va-cua-so-thoi-gian.md](./12-de-theo-don-vi-va-cua-so-thoi-gian.md)**.

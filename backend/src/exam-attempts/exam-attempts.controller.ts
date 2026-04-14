@@ -50,8 +50,8 @@ export class ExamAttemptsController {
   @Post('exams/:examId/attempts/start')
   @Permissions('attempts:start')
   @ApiOperation({ summary: 'Bắt đầu / tiếp tục lượt thi (materialize câu)' })
-  start(@Param('examId', ParseUUIDPipe) examId: string, @CurrentUser('id') userId: string) {
-    return this.attempts.start(examId, userId);
+  start(@Param('examId', ParseUUIDPipe) examId: string, @CurrentUser() user: AuthUser) {
+    return this.attempts.start(examId, user);
   }
 
   @Patch('attempts/:id/answers')

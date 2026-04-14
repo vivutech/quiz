@@ -1,4 +1,6 @@
 import { ForbiddenException, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import type { AuthUser } from '../common/decorators/current-user.decorator';
+import { availabilityErrorMessage, userCanAccessExamByDepartments } from '../common/utils/exam-access.util';
 import {
   ExamAttemptStatus,
   ExamStatus,
@@ -79,6 +81,7 @@ export class ExamAttemptsService {
       orderBy: { startTime: 'desc' },
       include: {
         exam: { select: { id: true, title: true, status: true, timeLimitMins: true } },
+        departmentAtAttempt: { select: { id: true, name: true } },
       },
     });
   }
@@ -90,6 +93,7 @@ export class ExamAttemptsService {
       orderBy: { startTime: 'desc' },
       include: {
         user: { select: { id: true, email: true, fullName: true, role: true } },
+        departmentAtAttempt: { select: { id: true, name: true } },
       },
     });
   }
@@ -318,10 +322,12 @@ export class ExamAttemptsService {
     };
   }
 
-  async start(examId: string, userId: string) {
+  async start(examId: string, user: AuthUser) {
+    const userId = user.id;
     const exam = await this.prisma.exam.findUnique({
       where: { id: examId },
       include: {
+        examDepartments: { select: { departmentId: true } },
         sections: { orderBy: { orderIndex: 'asc' } },
         examQuestions: {
           orderBy: [{ section: { orderIndex: 'asc' } }, { orderIndex: 'asc' }],
@@ -337,6 +343,11 @@ export class ExamAttemptsService {
     if (exam.status !== ExamStatus.PUBLISHED) {
       throw new BadRequestException('Đề chưa được xuất bản');
     }
+    if (!userCanAccessExamByDepartments(user.departmentId, exam.examDepartments)) {
+      throw new ForbiddenException('Bạn không thuộc đơn vị được phép thi đề này');
+    }
+    const availErr = availabilityErrorMessage(exam);
+    if (availErr) throw new BadRequestException(availErr);
 
     const existing = await this.prisma.examAttempt.findFirst({
       where: { userId, examId, status: ExamAttemptStatus.IN_PROGRESS },
@@ -345,12 +356,22 @@ export class ExamAttemptsService {
       return this.findOne(existing.id, userId, 'STUDENT');
     }
 
+    const attemptCount = await this.prisma.examAttempt.count({ where: { userId, examId } });
+    if (exam.maxAttemptsPerUser != null && attemptCount >= exam.maxAttemptsPerUser) {
+      throw new BadRequestException('Đã hết số lượt thi cho phép');
+    }
+
     const useMatrix = exam.isDynamic && exam.examQuestions.length === 0;
     const matrixRows = parseMatrixRows(exam.matrixConfig);
 
     const attempt = await this.prisma.$transaction(async (tx) => {
       const a = await tx.examAttempt.create({
-        data: { userId, examId, status: ExamAttemptStatus.IN_PROGRESS },
+        data: {
+          userId,
+          examId,
+          status: ExamAttemptStatus.IN_PROGRESS,
+          departmentIdAtAttempt: user.departmentId,
+        },
       });
 
       let orderIndex = 0;

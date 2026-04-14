@@ -1,6 +1,18 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ExamDisplayMode } from '@prisma/client';
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 
 export class CreateExamDto {
   @ApiProperty({ maxLength: 500 })
@@ -33,4 +45,26 @@ export class CreateExamDto {
   @IsOptional()
   @IsEnum(ExamDisplayMode)
   displayMode?: ExamDisplayMode;
+
+  @ApiPropertyOptional({ type: [String], description: 'Đơn vị được phép thi. Rỗng/không gửi = mọi đơn vị.' })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  departmentIds?: string[];
+
+  @ApiPropertyOptional({ description: 'null = không giới hạn số lượt / user' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  maxAttemptsPerUser?: number;
+
+  @ApiPropertyOptional({ description: 'ISO 8601 — bắt đầu cho phép vào thi' })
+  @IsOptional()
+  @IsDateString()
+  availableFrom?: string;
+
+  @ApiPropertyOptional({ description: 'ISO 8601 — hết hạn vào thi' })
+  @IsOptional()
+  @IsDateString()
+  availableUntil?: string;
 }

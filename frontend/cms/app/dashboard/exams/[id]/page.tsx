@@ -2,28 +2,40 @@
 
 import {
   ArrowLeftOutlined,
+  AppstoreOutlined,
+  CalendarOutlined,
   DeleteOutlined,
+  FileTextOutlined,
+  NumberOutlined,
   PlusOutlined,
   RocketOutlined,
+  TeamOutlined,
+  FormOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import {
   Button,
   Card,
+  Col,
   Collapse,
+  DatePicker,
   Form,
   Input,
   InputNumber,
   Modal,
+  Row,
   Select,
   Space,
   Switch,
   Table,
+  Tabs,
   Tag,
   Tooltip,
   Typography,
   message,
 } from 'antd';
+import type { Dayjs } from 'dayjs';
+import dayjs from 'dayjs';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -47,6 +59,8 @@ type ExamSection = {
   examQuestionGroups?: PoolGroup[];
 };
 
+type Dept = { id: string; name: string };
+
 type ExamDetail = {
   id: string;
   title: string;
@@ -58,6 +72,10 @@ type ExamDetail = {
   matrixConfig?: {
     rows?: { topicId: string; count: number; points?: number; difficulty?: string }[];
   };
+  maxAttemptsPerUser?: number | null;
+  availableFrom?: string | null;
+  availableUntil?: string | null;
+  examDepartments?: { department: Dept }[];
   sections: ExamSection[];
   examQuestions: {
     id: string;
@@ -72,7 +90,13 @@ type ExamDetail = {
 };
 
 type ExamQuestionSlot = NonNullable<ExamDetail['examQuestions']>[number];
-type AttemptRow = { id: string; status: string; user: { fullName: string }; startTime: string };
+type AttemptRow = {
+  id: string;
+  status: string;
+  user: { fullName: string };
+  startTime: string;
+  departmentAtAttempt?: Dept | null;
+};
 
 type QuestionDifficulty = 'EASY' | 'MEDIUM' | 'HARD';
 const MATRIX_DIFFICULTIES = new Set<QuestionDifficulty>(['EASY', 'MEDIUM', 'HARD']);
@@ -160,6 +184,15 @@ export default function ExamDetailPage() {
   const [groupForm] = Form.useForm<{ code: string; pickCount: number }>();
   const [memberForm] = Form.useForm<{ questionId: string }>();
   const [poolSlotForm] = Form.useForm<{ sectionId: string; orderIndex: number; points: number; groupId: string }>();
+  const [basicForm] = Form.useForm<{ title: string; instruction?: string | null; displayMode: string }>();
+  const [settingsForm] = Form.useForm<{
+    departmentIds?: string[];
+    maxAttemptsPerUser?: number | null;
+    availability?: [Dayjs, Dayjs] | null;
+  }>();
+  const [departments, setDepartments] = useState<Dept[]>([]);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [savingBasic, setSavingBasic] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
   const [poolSectionId, setPoolSectionId] = useState<string | null>(null);
   const [memberOpen, setMemberOpen] = useState(false);
@@ -213,7 +246,7 @@ export default function ExamDetailPage() {
       const [e, q, att] = await Promise.all([
         apiFetch<ExamDetail>(`/exams/${id}`),
         apiFetch<QOpt[]>('/questions'),
-        apiFetch<{ id: string; status: string; user: { fullName: string }; startTime: string }[]>(`/exams/${id}/attempts`),
+        apiFetch<AttemptRow[]>(`/exams/${id}/attempts`),
       ]);
       setExam(e);
       setQuestions(q);
@@ -239,10 +272,62 @@ export default function ExamDetailPage() {
     }
   }, []);
 
+  const loadDepartments = useCallback(async () => {
+    try {
+      const d = await apiFetch<Dept[]>('/departments');
+      setDepartments(d);
+    } catch {
+      setDepartments([]);
+    }
+  }, []);
+
   useEffect(() => {
     load();
     loadTopics();
-  }, [load, loadTopics]);
+    loadDepartments();
+  }, [load, loadTopics, loadDepartments]);
+
+  useEffect(() => {
+    if (!exam) return;
+    basicForm.setFieldsValue({
+      title: exam.title,
+      instruction: exam.instruction ?? undefined,
+      displayMode: exam.displayMode,
+    });
+    const range: [Dayjs, Dayjs] | undefined =
+      exam.availableFrom && exam.availableUntil
+        ? [dayjs(exam.availableFrom), dayjs(exam.availableUntil)]
+        : undefined;
+    settingsForm.setFieldsValue({
+      departmentIds: exam.examDepartments?.map((x) => x.department.id) ?? [],
+      maxAttemptsPerUser: exam.maxAttemptsPerUser ?? undefined,
+      availability: range,
+    });
+  }, [exam, settingsForm, basicForm]);
+
+  const saveExamBasic = async () => {
+    if (!canWrite) return;
+    if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
+    setSavingBasic(true);
+    try {
+      const v = await basicForm.validateFields();
+      await apiFetch(`/exams/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          title: v.title,
+          instruction: v.instruction ?? null,
+          displayMode: v.displayMode,
+        }),
+      });
+      message.success('Đã lưu thông tin đề');
+      load();
+    } catch (e) {
+      if (e && typeof e === 'object' && 'errorFields' in (e as object)) return;
+      message.error(e instanceof Error ? e.message : 'Không lưu được');
+    } finally {
+      setSavingBasic(false);
+    }
+  };
 
   const publish = async () => {
     try {
@@ -295,6 +380,32 @@ export default function ExamDetailPage() {
       message.error(e instanceof Error ? e.message : 'Không cập nhật được trạng thái');
     } finally {
       setSavingStatus(false);
+    }
+  };
+
+  const saveExamAccessSettings = async () => {
+    if (!canWrite) return;
+    setSavingSettings(true);
+    try {
+      const v = await settingsForm.validateFields();
+      const range = v.availability;
+      await apiFetch(`/exams/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          departmentIds: v.departmentIds ?? [],
+          maxAttemptsPerUser:
+            v.maxAttemptsPerUser === undefined || v.maxAttemptsPerUser === null ? null : v.maxAttemptsPerUser,
+          availableFrom: range?.[0] ? range[0].toISOString() : null,
+          availableUntil: range?.[1] ? range[1].toISOString() : null,
+        }),
+      });
+      message.success('Đã lưu phạm vi đơn vị & lượt thi');
+      load();
+    } catch (e) {
+      if (e && typeof e === 'object' && 'errorFields' in (e as object)) return;
+      message.error(e instanceof Error ? e.message : 'Không lưu được');
+    } finally {
+      setSavingSettings(false);
     }
   };
 
@@ -552,6 +663,9 @@ export default function ExamDetailPage() {
     });
   };
 
+  const labelDisplayMode = (m: string) =>
+    m === 'ONE_BY_ONE' ? 'Từng câu' : m === 'ALL_IN_ONE' ? 'Tất cả trên một trang' : m;
+
   if (!exam && !loading) {
     return (
       <Typography.Text type="danger">Không tìm thấy đề — <Link href="/dashboard/exams">Quay lại</Link></Typography.Text>
@@ -577,10 +691,16 @@ export default function ExamDetailPage() {
       </Space>
 
       {exam && (
-        <Typography.Paragraph type="secondary">{exam.instruction}</Typography.Paragraph>
-      )}
-
-      <Space wrap style={{ marginBottom: 16 }}>
+        <Tabs
+          defaultActiveKey="config"
+          style={{ marginBottom: 16 }}
+          items={[
+            {
+              key: 'config',
+              label: 'Cấu hình',
+              children: (
+                <>
+                  <Space wrap style={{ marginBottom: 16 }}>
         <Tooltip
           title={
             dynamicEnabled
@@ -1100,29 +1220,203 @@ export default function ExamDetailPage() {
           />
         </Card>
       )}
-
-      <Card title="Lượt thi gần đây" style={{ marginTop: 24 }} loading={loading}>
-        <Table
-          rowKey="id"
-          size="small"
-          dataSource={attempts}
-          pagination={bindAntTablePagination(attemptsTablePg, setAttemptsTablePg, {
-            showSizeChanger: true,
-            pageSizeOptions: ['8', '16', '32'],
-            showTotal: (total) => `${total} lượt`,
-          })}
-          columns={[
-            createSttColumn<AttemptRow>(attemptsTablePg),
-            { title: 'Học viên', dataIndex: ['user', 'fullName'] },
-            {
-              title: 'Trạng thái',
-              dataIndex: 'status',
-              render: (s: string) => <Tag>{attemptStatusLabel(s)}</Tag>,
+                </>
+              ),
             },
-            { title: 'Bắt đầu', dataIndex: 'startTime' },
+            {
+              key: 'info',
+              label: 'Thông tin',
+              children: (
+                <Card size="small" bordered={false} styles={{ body: { paddingTop: 8 } }}>
+                  {canWrite ? (
+                    <Form form={basicForm} layout="vertical" requiredMark="optional" colon={false}>
+                      <Row gutter={[16, 0]}>
+                        <Col xs={24} lg={14}>
+                          <Form.Item
+                            name="title"
+                            label={
+                              <Space size={6}>
+                                <FormOutlined />
+                                Tiêu đề
+                              </Space>
+                            }
+                            rules={[{ required: true, message: 'Nhập tiêu đề' }]}
+                          >
+                            <Input
+                              prefix={<FormOutlined />}
+                              placeholder="Tiêu đề đề thi"
+                              disabled={loading || savingBasic || editLocked}
+                            />
+                          </Form.Item>
+                        </Col>
+                        <Col xs={24} lg={10}>
+                          <Form.Item
+                            name="displayMode"
+                            label={
+                              <Space size={6}>
+                                <AppstoreOutlined />
+                                Loại hiển thị
+                              </Space>
+                            }
+                            rules={[{ required: true, message: 'Chọn loại hiển thị' }]}
+                          >
+                            <Select
+                              disabled={loading || savingBasic || editLocked}
+                              options={[
+                                { value: 'ONE_BY_ONE', label: 'Từng câu' },
+                                { value: 'ALL_IN_ONE', label: 'Tất cả trên một trang' },
+                              ]}
+                            />
+                          </Form.Item>
+                        </Col>
+                        <Col span={24}>
+                          <Form.Item
+                            name="instruction"
+                            label={
+                              <Space size={6}>
+                                <FileTextOutlined />
+                                Hướng dẫn
+                              </Space>
+                            }
+                          >
+                            <Input.TextArea
+                              rows={2}
+                              placeholder="Hướng dẫn cho thí sinh (tuỳ chọn)"
+                              disabled={loading || savingBasic || editLocked}
+                            />
+                          </Form.Item>
+                        </Col>
+                      </Row>
+                      <Button type="primary" onClick={saveExamBasic} loading={savingBasic} disabled={editLocked}>
+                        Lưu thông tin đề
+                      </Button>
+                    </Form>
+                  ) : (
+                    <Space direction="vertical" size="small" style={{ width: '100%' }}>
+                      <Typography.Text strong>{exam.title}</Typography.Text>
+                      <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
+                        {exam.instruction || '—'}
+                      </Typography.Paragraph>
+                      <Typography.Text type="secondary">Hiển thị: {labelDisplayMode(exam.displayMode)}</Typography.Text>
+                    </Space>
+                  )}
+                </Card>
+              ),
+            },
+            {
+              key: 'scope',
+              label: 'Phạm vi đơn vị & lượt thi',
+              children: (
+                <Card size="small" bordered={false} styles={{ body: { paddingTop: 8 } }}>
+                  {canWrite ? (
+                    <Form form={settingsForm} layout="vertical" requiredMark="optional" colon={false}>
+                      <Form.Item
+                        name="departmentIds"
+                        label={
+                          <Space size={6}>
+                            <TeamOutlined />
+                            Đơn vị được phép thi
+                          </Space>
+                        }
+                        extra="Không chọn đơn vị nào = mọi đơn vị. Chọn một hoặc nhiều để giới hạn."
+                      >
+                        <Select
+                          mode="multiple"
+                          allowClear
+                          placeholder="Tất cả đơn vị"
+                          optionFilterProp="label"
+                          options={departments.map((d) => ({ value: d.id, label: d.name }))}
+                        />
+                      </Form.Item>
+                      <Space style={{ display: 'flex' }} size={12} align="start" wrap>
+                        <Form.Item
+                          name="maxAttemptsPerUser"
+                          label={
+                            <Space size={6}>
+                              <NumberOutlined />
+                              Tối đa lượt / user
+                            </Space>
+                          }
+                          style={{ flex: 1, minWidth: 180 }}
+                        >
+                          <InputNumber min={1} placeholder="Không giới hạn" style={{ width: '100%' }} />
+                        </Form.Item>
+                      </Space>
+                      <Form.Item
+                        name="availability"
+                        label={
+                          <Space size={6}>
+                            <CalendarOutlined />
+                            Cửa sổ mở đề (bắt đầu — kết thúc)
+                          </Space>
+                        }
+                      >
+                        <DatePicker.RangePicker showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
+                      </Form.Item>
+                      <Button type="primary" onClick={saveExamAccessSettings} loading={savingSettings}>
+                        Lưu cài đặt
+                      </Button>
+                    </Form>
+                  ) : (
+                    <Space direction="vertical" size="small" style={{ width: '100%' }}>
+                      <Typography.Text>
+                        <strong>Đơn vị được phép thi:</strong>{' '}
+                        {exam.examDepartments?.length
+                          ? exam.examDepartments.map((x) => x.department.name).join(', ')
+                          : 'Tất cả đơn vị'}
+                      </Typography.Text>
+                      <Typography.Text>
+                        <strong>Tối đa lượt / user:</strong>{' '}
+                        {exam.maxAttemptsPerUser != null ? exam.maxAttemptsPerUser : 'Không giới hạn'}
+                      </Typography.Text>
+                      <Typography.Text>
+                        <strong>Cửa sổ mở đề:</strong>{' '}
+                        {exam.availableFrom && exam.availableUntil
+                          ? `${dayjs(exam.availableFrom).format('DD/MM/YYYY HH:mm')} — ${dayjs(exam.availableUntil).format('DD/MM/YYYY HH:mm')}`
+                          : 'Không giới hạn'}
+                      </Typography.Text>
+                    </Space>
+                  )}
+                </Card>
+              ),
+            },
+            {
+              key: 'attempts',
+              label: 'Lượt thi gần đây',
+              children: (
+                <Card bordered={false} loading={loading} styles={{ body: { paddingTop: 8 } }}>
+                  <Table
+                    rowKey="id"
+                    size="small"
+                    dataSource={attempts}
+                    pagination={bindAntTablePagination(attemptsTablePg, setAttemptsTablePg, {
+                      showSizeChanger: true,
+                      pageSizeOptions: ['8', '16', '32'],
+                      showTotal: (total) => `${total} lượt`,
+                    })}
+                    columns={[
+                      createSttColumn<AttemptRow>(attemptsTablePg),
+                      { title: 'Học viên', dataIndex: ['user', 'fullName'] },
+                      {
+                        title: 'Đơn vị (lúc thi)',
+                        width: 160,
+                        ellipsis: true,
+                        render: (_, r) => r.departmentAtAttempt?.name ?? '—',
+                      },
+                      {
+                        title: 'Trạng thái',
+                        dataIndex: 'status',
+                        render: (s: string) => <Tag>{attemptStatusLabel(s)}</Tag>,
+                      },
+                      { title: 'Bắt đầu', dataIndex: 'startTime' },
+                    ]}
+                  />
+                </Card>
+              ),
+            },
           ]}
         />
-      </Card>
+      )}
 
       <Modal
         title="Thêm phần thi"
@@ -1143,7 +1437,15 @@ export default function ExamDetailPage() {
           <Form.Item name="title" label="Tên phần" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
-          <Form.Item name="instruction" label="Hướng dẫn">
+          <Form.Item
+            name="instruction"
+            label={
+              <Space size={6}>
+                <FileTextOutlined />
+                Hướng dẫn
+              </Space>
+            }
+          >
             <Input.TextArea rows={2} />
           </Form.Item>
         </Form>

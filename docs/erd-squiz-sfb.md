@@ -35,6 +35,7 @@ Tài liệu này gộp **entity gốc** (Requirement Entity) và **bảng bổ s
 | 19 | `import_jobs` | Job import Word/Excel |
 | 20 | `media` | Thư viện file/media (CMS) |
 | 21 | `media_folders` | Thư mục lưu trữ media |
+| 22 | `exam_departments` | N–N **đề ↔ đơn vị** (phạm vi được thi) |
 
 ---
 
@@ -143,9 +144,21 @@ Tài liệu này gộp **entity gốc** (Requirement Entity) và **bảng bổ s
 | matrix_config | JSONB | nullable |
 | display_mode | `exam_display_mode` | ONE_BY_ONE, ALL_IN_ONE |
 | status | `exam_status` | DRAFT, PUBLISHED, ARCHIVED |
+| max_attempts_per_user | INTEGER | nullable — tối đa số lượt thi / user; `NULL` = không giới hạn |
+| available_from | TIMESTAMPTZ | nullable — bắt đầu cho phép **mở lượt mới** |
+| available_until | TIMESTAMPTZ | nullable — hết hạn mở lượt mới |
 | created_by | UUID FK | → users |
 | created_at | TIMESTAMPTZ | |
 | updated_at | TIMESTAMPTZ | |
+
+**Quy tắc phạm vi đơn vị:** bảng `exam_departments` liên kết đề với một hoặc nhiều `departments`. **Không có dòng** nào cho một đề ⇒ đề **mở cho mọi đơn vị** (học viên không có `department_id` vẫn thấy đề “mở” trong `GET /exams`). Có ít nhất một dòng ⇒ chỉ user có `users.department_id` **trùng** một trong các đơn vị đó mới thấy đề / `Start` được.
+
+### `exam_departments`
+
+| Cột | Kiểu | Ghi chú |
+|-----|------|---------|
+| exam_id | UUID FK | PK — → exams (ON DELETE CASCADE) |
+| department_id | UUID FK | PK — → departments (ON DELETE CASCADE) |
 
 ### `exam_sections`
 
@@ -203,6 +216,7 @@ Ràng buộc logic: `(group_id IS NOT NULL AND question_id IS NULL) OR (group_id
 | total_score | DECIMAL(10,4) | nullable |
 | start_time | TIMESTAMPTZ | |
 | end_time | TIMESTAMPTZ | nullable |
+| department_id_at_attempt | UUID FK | nullable → departments — **snapshot** đơn vị của user tại lúc bắt đầu lượt (thống kê ổn định khi user đổi phòng) |
 
 ### `exam_attempt_questions`
 
@@ -420,7 +434,7 @@ Giá trị enum **SUBMITTED** giữ trong DB để tương thích / mở rộng 
 - **File nộp**: `GET /api/storage/presign` (PUT trực tiếp MinIO/S3) → `POST /api/attempts/:attemptId/submissions`.
 - **Import ngân hàng**: tạo `import_jobs` rồi gọi `POST /api/import-jobs/:id/process` (xử lý đồng bộ trong request; worker RabbitMQ là tuỳ chọn hạ tầng).
 
-**Luồng nghiệp vụ chi tiết (theo từng file):** xem thư mục [`docs/flows/`](./flows/README.md).
+**Luồng nghiệp vụ chi tiết (theo từng file):** xem thư mục [`docs/flows/`](./flows/README.md) — riêng **đề theo đơn vị / cửa sời / lượt thi:** [`docs/flows/12-de-theo-don-vi-va-cua-so-thoi-gian.md`](./flows/12-de-theo-don-vi-va-cua-so-thoi-gian.md).
 
 ---
 
@@ -428,10 +442,13 @@ Giá trị enum **SUBMITTED** giữ trong DB để tương thích / mở rộng 
 
 Schema khớp 1:1: `docs/migrations/001_init_squiz_sfb_erd.sql`.
 
+**Bổ sung (đề ↔ đơn vị, cửa sời, snapshot lượt thi):** `docs/migrations/002_exam_departments_and_attempt_snapshot.sql` — chạy **sau** `001` trên cùng database.
+
 **Chạy migration (ví dụ):**
 
 ```bash
 psql -U postgres -d your_database -f docs/migrations/001_init_squiz_sfb_erd.sql
+psql -U postgres -d your_database -f docs/migrations/002_exam_departments_and_attempt_snapshot.sql
 ```
 
 - Bật extension `pgcrypto` (script đã có `CREATE EXTENSION IF NOT EXISTS "pgcrypto"`).

@@ -1,10 +1,11 @@
 'use client';
 
 import { BookOutlined, PlayCircleOutlined } from '@ant-design/icons';
-import { Button, Card, Empty, Input, List, Segmented, Space, Tag, Typography } from 'antd';
+import { Button, Card, Empty, Input, List, Segmented, Space, Tag, Tooltip, Typography } from 'antd';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { formatExamAvailability, formatExamDepartments } from '@/lib/learn-exam';
 import { PageHeader } from '@/components/learn/PageHeader';
 
 type ExamBrief = {
@@ -13,6 +14,10 @@ type ExamBrief = {
   status: string;
   timeLimitMins: number | null;
   displayMode: string;
+  maxAttemptsPerUser?: number | null;
+  availableFrom?: string | null;
+  availableUntil?: string | null;
+  examDepartments?: { department: { id: string; name: string } }[];
 };
 
 const DISPLAY_MODE_LABELS: Record<string, string> = {
@@ -26,6 +31,7 @@ export default function LearnHomePage() {
   const [q, setQ] = useState('');
   const [mode, setMode] = useState<'ALL' | 'TIMED' | 'UNTIMED'>('ALL');
   const [view, setView] = useState<'ALL' | 'ONE_BY_ONE' | 'ALL_IN_ONE'>('ALL');
+  const [nowTick, setNowTick] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -43,8 +49,15 @@ export default function LearnHomePage() {
     load();
   }, [load]);
 
+  /** Cập nhật theo phút để nút “Làm bài” bật khi đến giờ mở đề (không cần F5). */
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick((x) => x + 1), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const filtered = useMemo(() => {
     const qq = q.trim().toLowerCase();
+    void nowTick;
     return exams
       .filter((e) => {
         if (qq && !e.title.toLowerCase().includes(qq)) return false;
@@ -54,13 +67,13 @@ export default function LearnHomePage() {
         return true;
       })
       .sort((a, b) => a.title.localeCompare(b.title, 'vi'));
-  }, [exams, q, mode, view]);
+  }, [exams, q, mode, view, nowTick]);
 
   return (
     <div>
       <PageHeader
         title="Đề luyện tập"
-        subtitle="Chọn một đề đã xuất bản để bắt đầu. Hệ thống tạo lượt thi và lưu đáp án theo từng câu."
+        subtitle="Chỉ hiển thị đề đã xuất bản và phù hợp đơn vị của bạn. Một số đề có khung giờ mở — ngoài khung giờ sẽ không bắt đầu được."
         crumbs={[{ label: 'Ôn luyện', href: '/learn' }, { label: 'Danh sách đề' }]}
       />
 
@@ -110,39 +123,68 @@ export default function LearnHomePage() {
               loading={loading}
               itemLayout="vertical"
               dataSource={filtered}
-              renderItem={(e) => (
-                <List.Item
-                  key={e.id}
-                  style={{
-                    border: '1px solid rgba(5, 5, 5, 0.06)',
-                    borderRadius: 14,
-                    padding: 16,
-                    marginBottom: 12,
-                  }}
-                  extra={
-                    <Link href={`/learn/attempt/start?examId=${e.id}`}>
-                      <Button type="primary" icon={<PlayCircleOutlined />}>
-                        Làm bài
-                      </Button>
-                    </Link>
-                  }
-                >
-                  <List.Item.Meta
-                    title={<Typography.Text strong>{e.title}</Typography.Text>}
-                    description={
-                      <Space wrap style={{ marginTop: 6 }}>
-                        {e.timeLimitMins != null && e.timeLimitMins > 0 ? (
-                          <Tag>{e.timeLimitMins} phút</Tag>
-                        ) : (
-                          <Tag color="default">Không giới hạn</Tag>
-                        )}
-                        <Tag color="blue">{DISPLAY_MODE_LABELS[e.displayMode] ?? e.displayMode}</Tag>
-                        <Tag color="green">{e.status}</Tag>
-                      </Space>
+              renderItem={(e) => {
+                const win = formatExamAvailability(e.availableFrom, e.availableUntil);
+                const startDisabled = !win.canStart;
+                const deptText = formatExamDepartments(e.examDepartments);
+                const maxAttempts = e.maxAttemptsPerUser;
+
+                return (
+                  <List.Item
+                    key={e.id}
+                    style={{
+                      border: '1px solid rgba(5, 5, 5, 0.06)',
+                      borderRadius: 14,
+                      padding: 16,
+                      marginBottom: 12,
+                    }}
+                    extra={
+                      startDisabled ? (
+                        <Tooltip title={win.detail}>
+                          <Button type="primary" icon={<PlayCircleOutlined />} disabled>
+                            Làm bài
+                          </Button>
+                        </Tooltip>
+                      ) : (
+                        <Link href={`/learn/attempt/start?examId=${e.id}`}>
+                          <Button type="primary" icon={<PlayCircleOutlined />}>
+                            Làm bài
+                          </Button>
+                        </Link>
+                      )
                     }
-                  />
-                </List.Item>
-              )}
+                  >
+                    <List.Item.Meta
+                      title={<Typography.Text strong>{e.title}</Typography.Text>}
+                      description={
+                        <Space direction="vertical" size={6} style={{ marginTop: 6 }}>
+                          <Space wrap>
+                            {e.timeLimitMins != null && e.timeLimitMins > 0 ? (
+                              <Tag>{e.timeLimitMins} phút</Tag>
+                            ) : (
+                              <Tag color="default">Không giới hạn thời gian làm</Tag>
+                            )}
+                            <Tag color="blue">{DISPLAY_MODE_LABELS[e.displayMode] ?? e.displayMode}</Tag>
+                            {maxAttempts != null && maxAttempts > 0 ? (
+                              <Tag color="purple">Tối đa {maxAttempts} lượt / người</Tag>
+                            ) : (
+                              <Tag color="default">Không giới hạn số lượt</Tag>
+                            )}
+                            {startDisabled ? (
+                              <Tag color="red">{win.shortLabel}</Tag>
+                            ) : win.detail ? (
+                              <Tag color="cyan">{win.detail}</Tag>
+                            ) : null}
+                          </Space>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            <strong>Đơn vị:</strong> {deptText}
+                          </Typography.Text>
+                        </Space>
+                      }
+                    />
+                  </List.Item>
+                );
+              }}
             />
           )}
         </Space>

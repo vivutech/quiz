@@ -92,6 +92,9 @@ model Department {
   name  String @db.VarChar(255)
   users User[]
 
+  examDepartments       ExamDepartment[]
+  examAttemptsSnapshot  ExamAttempt[] @relation("ExamAttemptDepartmentSnapshot")
+
   @@map("departments")
 }
 
@@ -288,6 +291,11 @@ model Exam {
   title           String            @db.VarChar(500)
   instruction     String?
   timeLimitMins   Int?              @map("time_limit_mins")
+  /** null = không giới hạn số lượt / user */
+  maxAttemptsPerUser Int?           @map("max_attempts_per_user")
+  /** Cửa sổ cho phép bắt đầu lượt mới (null = không giới hạn) */
+  availableFrom   DateTime?         @map("available_from") @db.Timestamptz(6)
+  availableUntil  DateTime?         @map("available_until") @db.Timestamptz(6)
   isDynamic       Boolean           @default(false) @map("is_dynamic")
   matrixConfig    Json?             @map("matrix_config") @db.JsonB
   displayMode     ExamDisplayMode   @default(ONE_BY_ONE) @map("display_mode")
@@ -300,10 +308,26 @@ model Exam {
   sections     ExamSection[]
   examQuestions ExamQuestion[]
   attempts     ExamAttempt[]
+  examDepartments ExamDepartment[]
 
   @@index([createdById])
   @@index([status])
+  @@index([availableFrom])
+  @@index([availableUntil])
   @@map("exams")
+}
+
+/** Đề thi áp dụng cho nhiều đơn vị. Rỗng = mọi đơn vị (và user chưa gán đơn vị vẫn thấy đề “mở”). */
+model ExamDepartment {
+  examId       String @map("exam_id") @db.Uuid
+  departmentId String @map("department_id") @db.Uuid
+
+  exam       Exam       @relation(fields: [examId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@id([examId, departmentId])
+  @@index([departmentId])
+  @@map("exam_departments")
 }
 
 model ExamSection {
@@ -384,9 +408,12 @@ model ExamAttempt {
   totalScore    Decimal?           @map("total_score") @db.Decimal(10, 4)
   startTime     DateTime           @default(now()) @map("start_time") @db.Timestamptz(6)
   endTime       DateTime?          @map("end_time") @db.Timestamptz(6)
+  /** Snapshot đơn vị của user tại thời điểm bắt đầu lượt (thống kê theo phòng ban ổn định). */
+  departmentIdAtAttempt String?   @map("department_id_at_attempt") @db.Uuid
 
   user                 User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   exam                 Exam                   @relation(fields: [examId], references: [id], onDelete: Restrict)
+  departmentAtAttempt  Department?            @relation("ExamAttemptDepartmentSnapshot", fields: [departmentIdAtAttempt], references: [id], onDelete: SetNull)
   examAttemptQuestions ExamAttemptQuestion[]
   attemptDetails       AttemptDetail[]
   submissionFiles      SubmissionFile[]
@@ -394,6 +421,7 @@ model ExamAttempt {
   @@index([userId])
   @@index([examId])
   @@index([status])
+  @@index([departmentIdAtAttempt])
   @@map("exam_attempts")
 }
 

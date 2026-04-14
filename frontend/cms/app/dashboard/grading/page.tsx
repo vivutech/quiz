@@ -5,21 +5,15 @@ import { Button, Empty, Table, Tag, message } from 'antd';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
+import { DashboardActionBar } from '@/components/DashboardActionBar';
 import { apiFetch } from '@/lib/api';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import { attemptStatusLabel } from '@/lib/dashboard-labels';
-
-type Row = {
-  id: string;
-  status: string;
-  endTime: string | null;
-  exam: { id: string; title: string };
-  user: { fullName: string; email: string };
-};
+import type { PendingGradingListRow } from '@/models';
 
 export default function GradingListPage() {
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<PendingGradingListRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
   const { hasPerms } = useSessionPermissions();
@@ -29,7 +23,7 @@ export default function GradingListPage() {
     if (!canRead) return;
     setLoading(true);
     try {
-      const data = await apiFetch<Row[]>('/attempts/pending-grading');
+      const data = await apiFetch<PendingGradingListRow[]>('/attempts/pending-grading');
       setRows(data);
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Lỗi tải');
@@ -53,7 +47,7 @@ export default function GradingListPage() {
         </Button>
       }
     >
-      <Table<Row>
+      <Table<PendingGradingListRow>
         rowKey="id"
         loading={loading}
         dataSource={rows}
@@ -70,7 +64,7 @@ export default function GradingListPage() {
           ),
         }}
         columns={[
-          createSttColumn<Row>(tablePg),
+          createSttColumn<PendingGradingListRow>(tablePg),
           { title: 'Đề thi', dataIndex: ['exam', 'title'], ellipsis: true },
           {
             title: 'Học viên',
@@ -90,9 +84,16 @@ export default function GradingListPage() {
             fixed: 'right',
             render: (_, r) => (
               <Link href={`/dashboard/grading/${r.id}`}>
-                <Button type="primary" size="small" icon={<EyeOutlined />}>
-                  Mở chấm
-                </Button>
+                <DashboardActionBar
+                  items={[
+                    {
+                      key: 'open',
+                      tooltip: 'Mở chấm',
+                      icon: <EyeOutlined style={{ fontSize: 15 }} />,
+                      tone: 'primary',
+                    },
+                  ]}
+                />
               </Link>
             ),
           },

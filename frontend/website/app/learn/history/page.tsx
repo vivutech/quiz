@@ -4,6 +4,7 @@ import { Button, Card, Empty, Input, Segmented, Space, Table, Tag, Typography } 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { attemptStatusLabel } from '@/lib/learn-exam';
 import { PageHeader } from '@/components/learn/PageHeader';
 
 type Row = {
@@ -13,14 +14,7 @@ type Row = {
   endTime: string | null;
   totalScore: string | null;
   exam: { title: string };
-};
-
-const ATTEMPT_STATUS_LABELS: Record<string, string> = {
-  IN_PROGRESS: 'Đang làm',
-  SUBMITTED: 'Đã nộp',
-  PENDING_GRADING: 'Chờ chấm',
-  COMPLETED: 'Hoàn thành',
-  EXPIRED: 'Hết giờ',
+  departmentAtAttempt?: { id: string; name: string } | null;
 };
 
 function fmtTime(s: string | null | undefined): string {
@@ -121,7 +115,13 @@ export default function HistoryPage() {
                   title: 'Trạng thái',
                   dataIndex: 'status',
                   width: 140,
-                  render: (s: string) => <Tag>{ATTEMPT_STATUS_LABELS[s] ?? s}</Tag>,
+                  render: (s: string) => <Tag>{attemptStatusLabel(s)}</Tag>,
+                },
+                {
+                  title: 'Đơn vị (lúc thi)',
+                  width: 160,
+                  ellipsis: true,
+                  render: (_, r) => r.departmentAtAttempt?.name ?? '—',
                 },
                 {
                   title: 'Thời gian',

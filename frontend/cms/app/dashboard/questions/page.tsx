@@ -35,6 +35,7 @@ import {
 } from 'antd';
 import type { UploadProps } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { DashboardActionBar } from '@/components/DashboardActionBar';
 import {
   apiFetch,
   createMedia,
@@ -46,18 +47,7 @@ import {
 import { DIFFICULTIES, QUESTION_TYPES } from '@/lib/constants';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
-
-type TopicOption = { id: string; name: string; category?: { name: string } };
-type TagRow = { id: string; name: string };
-type QuestionRow = {
-  id: string;
-  topicId: string;
-  type: string;
-  content: string;
-  difficulty: string;
-  topic?: TopicOption;
-  questionTags?: { tag: TagRow }[];
-};
+import type { QuestionRow, TagRow, TopicOption } from '@/models';
 
 const QUESTION_TYPE_LABELS: Record<(typeof QUESTION_TYPES)[number], string> = {
   SINGLE_CHOICE: "Trắc nghiệm 1 đáp án",
@@ -754,18 +744,33 @@ export default function QuestionsPage() {
                     width: 120,
                     fixed: 'right' as const,
                     render: (_: unknown, r: QuestionRow) => (
-                      <Space size={4}>
-                        {canWrite ? (
-                          <Tooltip title="Sửa">
-                            <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openEdit(r)} />
-                          </Tooltip>
-                        ) : null}
-                        {canDelete ? (
-                          <Tooltip title="Xóa">
-                            <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => onDelete(r)} />
-                          </Tooltip>
-                        ) : null}
-                      </Space>
+                      <DashboardActionBar
+                        items={[
+                          ...(canWrite
+                            ? [
+                                {
+                                  key: 'edit',
+                                  tooltip: 'Sửa',
+                                  icon: <EditOutlined style={{ fontSize: 15 }} />,
+                                  onClick: () => openEdit(r),
+                                  tone: 'violet' as const,
+                                },
+                              ]
+                            : []),
+                          ...(canDelete
+                            ? [
+                                {
+                                  key: 'delete',
+                                  tooltip: 'Xóa',
+                                  icon: <DeleteOutlined style={{ fontSize: 15 }} />,
+                                  onClick: () => onDelete(r),
+                                  danger: true,
+                                  tone: 'danger' as const,
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
                     ),
                   },
                 ]

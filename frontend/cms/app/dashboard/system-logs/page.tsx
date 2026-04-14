@@ -7,17 +7,10 @@ import { DashboardListShell } from '@/components/DashboardListShell';
 import { apiFetch } from '@/lib/api';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
-
-type Row = {
-  id: string;
-  action: string;
-  endpoint: string;
-  createdAt: string;
-  user: { email: string; fullName: string; role: string };
-};
+import type { SystemLogRow } from '@/models';
 
 export default function SystemLogsPage() {
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<SystemLogRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 15 });
   const { hasPerms } = useSessionPermissions();
@@ -27,7 +20,7 @@ export default function SystemLogsPage() {
     if (!canRead) return;
     setLoading(true);
     try {
-      const data = await apiFetch<Row[]>('/system-logs?limit=80');
+      const data = await apiFetch<SystemLogRow[]>('/system-logs?limit=80');
       setRows(data);
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Lỗi');
@@ -55,7 +48,7 @@ export default function SystemLogsPage() {
         </Button>
       }
     >
-      <Table<Row>
+      <Table<SystemLogRow>
         rowKey="id"
         loading={loading}
         dataSource={rows}
@@ -70,7 +63,7 @@ export default function SystemLogsPage() {
           emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có nhật ký." />,
         }}
         columns={[
-          createSttColumn<Row>(tablePg),
+          createSttColumn<SystemLogRow>(tablePg),
           { title: 'Thời gian', dataIndex: 'createdAt', width: 200 },
           {
             title: 'Người dùng',

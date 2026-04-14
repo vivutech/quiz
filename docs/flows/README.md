@@ -18,6 +18,7 @@ Tài liệu **tách theo từng luồng**: mỗi file có **mục đích**, **ca
 | 9 | [09-cham-diem.md](./09-cham-diem.md) | Chấm tay, hoàn tất lượt thi |
 | 10 | [10-luu-tru-file-minio-s3.md](./10-luu-tru-file-minio-s3.md) | Presign upload, file nộp bài |
 | 11 | [11-hanh-chinh-trien-khai.md](./11-hanh-chinh-trien-khai.md) | Môi trường, Docker, Socket, checklist |
+| 12 | [12-de-theo-don-vi-va-cua-so-thoi-gian.md](./12-de-theo-don-vi-va-cua-so-thoi-gian.md) | Đề đa đơn vị, cửa sời, giới hạn lượt, snapshot đơn vị |
 
 **Tham chiếu schema & ERD tổng:** [`../erd-squiz-sfb.md`](../erd-squiz-sfb.md)  
 **Checklist QA:** [`../qa-checklist.md`](../qa-checklist.md)

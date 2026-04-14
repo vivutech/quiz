@@ -4,24 +4,18 @@ import { BookOutlined, DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutline
 import { Button, Empty, Form, Input, Modal, Select, Space, Table, Tooltip, message } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
+import { DashboardActionBar } from '@/components/DashboardActionBar';
 import { apiFetch } from '@/lib/api';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
-
-type Category = { id: string; name: string };
-type Topic = {
-  id: string;
-  name: string;
-  categoryId: string;
-  category?: { id: string; name: string };
-};
+import type { CategoryRow, TopicRow } from '@/models';
 
 export default function TopicsPage() {
-  const [rows, setRows] = useState<Topic[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [rows, setRows] = useState<TopicRow[]>([]);
+  const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<Topic | null>(null);
+  const [editing, setEditing] = useState<TopicRow | null>(null);
   const [searchText, setSearchText] = useState('');
   const [filterCategoryId, setFilterCategoryId] = useState<string | undefined>();
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
@@ -31,14 +25,14 @@ export default function TopicsPage() {
   const canDelete = hasPerms(['topics:delete']);
 
   const loadCats = useCallback(async () => {
-    const data = await apiFetch<Category[]>('/categories');
+    const data = await apiFetch<CategoryRow[]>('/categories');
     setCategories(data);
   }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiFetch<Topic[]>('/topics');
+      const data = await apiFetch<TopicRow[]>('/topics');
       setRows(data);
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Lỗi tải');
@@ -72,7 +66,7 @@ export default function TopicsPage() {
     setOpen(true);
   };
 
-  const openEdit = (r: Topic) => {
+  const openEdit = (r: TopicRow) => {
     setEditing(r);
     form.setFieldsValue({ name: r.name, categoryId: r.categoryId });
     setOpen(true);
@@ -95,7 +89,7 @@ export default function TopicsPage() {
     }
   };
 
-  const onDelete = (r: Topic) => {
+  const onDelete = (r: TopicRow) => {
     Modal.confirm({
       title: 'Xóa chủ đề?',
       content: r.name,
@@ -161,7 +155,7 @@ export default function TopicsPage() {
           </Space>
         }
       >
-        <Table<Topic>
+        <Table<TopicRow>
           rowKey="id"
           loading={loading}
           dataSource={filteredRows}
@@ -185,7 +179,7 @@ export default function TopicsPage() {
             ),
           }}
           columns={[
-            createSttColumn<Topic>(tablePg),
+            createSttColumn<TopicRow>(tablePg),
             { title: 'Tên', dataIndex: 'name', key: 'name', ellipsis: true },
             {
               title: 'Danh mục',
@@ -200,19 +194,34 @@ export default function TopicsPage() {
                     key: 'actions',
                     width: 120,
                     fixed: 'right' as const,
-                    render: (_: unknown, r: Topic) => (
-                      <Space size={4}>
-                        {canWrite ? (
-                          <Tooltip title="Sửa">
-                            <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openEdit(r)} />
-                          </Tooltip>
-                        ) : null}
-                        {canDelete ? (
-                          <Tooltip title="Xóa">
-                            <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => onDelete(r)} />
-                          </Tooltip>
-                        ) : null}
-                      </Space>
+                    render: (_: unknown, r: TopicRow) => (
+                      <DashboardActionBar
+                        items={[
+                          ...(canWrite
+                            ? [
+                                {
+                                  key: 'edit',
+                                  tooltip: 'Sửa',
+                                  icon: <EditOutlined style={{ fontSize: 15 }} />,
+                                  onClick: () => openEdit(r),
+                                  tone: 'violet' as const,
+                                },
+                              ]
+                            : []),
+                          ...(canDelete
+                            ? [
+                                {
+                                  key: 'delete',
+                                  tooltip: 'Xóa',
+                                  icon: <DeleteOutlined style={{ fontSize: 15 }} />,
+                                  onClick: () => onDelete(r),
+                                  danger: true,
+                                  tone: 'danger' as const,
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
                     ),
                   },
                 ]

@@ -75,3 +75,9 @@
 | `403` / không Start được | Đề không publish; hoặc vai trò không được phép (xem controller). |
 | Hết giờ không nộp được | Trạng thái đã **EXPIRED** — phải tạo/quy định lượt mới theo nghiệp vụ (nếu cho phép). |
 | Socket không kết nối | Vẫn lưu bằng REST; kiểm tra cổng API và CORS cho Socket. |
+
+## 6. Đồng bộ với đơn vị, cửa sời & giới hạn lượt
+
+- **Đơn vị:** `GET /api/exams` (học viên) chỉ trả đề **PUBLISHED** và **phù hợp** `users.department_id` (đề không gắn đơn vị nào = mở cho mọi đơn vị). Chi tiết: **[12-de-theo-don-vi-va-cua-so-thoi-gian.md](./12-de-theo-don-vi-va-cua-so-thoi-gian.md)**.
+- **Cửa sời / max lượt:** `POST .../attempts/start` có thể trả lỗi (message từ API). Website (`/learn`) nên hiển thị tag trạng thái và **tắt** nút “Làm bài” khi ngoài khung giờ; lỗi khi Start hiển thị rõ (parse `message` JSON).
+- **Lịch sử:** `GET /api/attempts/me` có thể kèm `departmentAtAttempt` (đơn vị tại lúc thi).

@@ -33,15 +33,17 @@ export class ExamsController {
   constructor(private readonly exams: ExamsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Danh sách đề (STUDENT chỉ thấy PUBLISHED)' })
+  @ApiOperation({
+    summary: 'Danh sách đề (STUDENT: PUBLISHED + theo đơn vị; để trống đơn vị trên đề = mọi đơn vị)',
+  })
   findAll(@CurrentUser() user: AuthUser, @Query('status') status?: ExamStatus) {
-    return this.exams.findAllForRole(user.role, status);
+    return this.exams.findAllForUser(user, status);
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Chi tiết đề + phần + slot câu' })
   findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
-    return this.exams.findOne(id, user.role);
+    return this.exams.findOne(id, user);
   }
 
   @Post()

@@ -678,10 +678,14 @@ async function main() {
         title: examTitle,
         instruction: 'Làm bài trung thực. Phần trắc nghiệm chọn một hoặc nhiều đáp án theo hướng dẫn từng câu.',
         timeLimitMins: 15,
+        maxAttemptsPerUser: 5,
         isDynamic: false,
         displayMode: ExamDisplayMode.ONE_BY_ONE,
         status: ExamStatus.PUBLISHED,
         createdById: admin.id,
+        examDepartments: {
+          create: [{ departmentId: deptIt.id }],
+        },
       },
     });
 
@@ -744,6 +748,23 @@ async function main() {
           orderIndex: 0,
           points: d(5),
         },
+      });
+    }
+  }
+
+  /** Đồng bộ đơn vị / max lượt cho đề mẫu chính (DB cũ có thể thiếu bảng exam_departments). */
+  const mainExamSync = await prisma.exam.findFirst({ where: { title: examTitle } });
+  if (mainExamSync) {
+    const edCount = await prisma.examDepartment.count({ where: { examId: mainExamSync.id } });
+    if (edCount === 0) {
+      await prisma.examDepartment.create({
+        data: { examId: mainExamSync.id, departmentId: deptIt.id },
+      });
+    }
+    if (mainExamSync.maxAttemptsPerUser == null) {
+      await prisma.exam.update({
+        where: { id: mainExamSync.id },
+        data: { maxAttemptsPerUser: 5 },
       });
     }
   }
@@ -1281,6 +1302,96 @@ async function main() {
     });
   }
 
+  /**
+   * Đề mẫu luồng: đơn vị + cửa sời + giới hạn lượt (`exam_departments`, `max_attempts_per_user`, …).
+   */
+  const deptScopeDemoTitle = `${SEED_TAG} [DEMO] Đề chỉ Phòng Đào tạo (HV Khoa IT không thấy)`;
+  let deptScopeExam = await prisma.exam.findFirst({ where: { title: deptScopeDemoTitle } });
+  if (!deptScopeExam) {
+    deptScopeExam = await prisma.exam.create({
+      data: {
+        title: deptScopeDemoTitle,
+        instruction:
+          'Chỉ gắn Phòng Đào tạo. Học viên mẫu (Khoa CNTT) không thấy trong GET /exams. Đăng nhập user thuộc Phòng Đào tạo để kiểm tra.',
+        timeLimitMins: 10,
+        maxAttemptsPerUser: 3,
+        isDynamic: false,
+        displayMode: ExamDisplayMode.ONE_BY_ONE,
+        status: ExamStatus.PUBLISHED,
+        createdById: teacher.id,
+        examDepartments: {
+          create: [{ departmentId: deptTraining.id }],
+        },
+      },
+    });
+    const sDemo = await prisma.examSection.create({
+      data: {
+        examId: deptScopeExam.id,
+        orderIndex: 0,
+        code: 'DEMO',
+        title: 'Phần demo',
+        maxScore: d(2),
+      },
+    });
+    const scDemo = pickQ('SC1');
+    if (scDemo) {
+      await prisma.examQuestion.create({
+        data: {
+          examId: deptScopeExam.id,
+          sectionId: sDemo.id,
+          questionId: scDemo,
+          orderIndex: 0,
+          points: d(1),
+        },
+      });
+    }
+  }
+
+  const openWindowAllTitle = `${SEED_TAG} [DEMO] Đề mọi đơn vị — cửa sời + tối đa 2 lượt`;
+  let openWindowExam = await prisma.exam.findFirst({ where: { title: openWindowAllTitle } });
+  if (!openWindowExam) {
+    const winFrom = new Date();
+    winFrom.setFullYear(winFrom.getFullYear() - 1);
+    const winUntil = new Date();
+    winUntil.setFullYear(winUntil.getFullYear() + 1);
+    openWindowExam = await prisma.exam.create({
+      data: {
+        title: openWindowAllTitle,
+        instruction:
+          'Không có dòng exam_departments → mọi đơn vị. maxAttemptsPerUser = 2; cửa sời mặc định rộng (1 năm trước → 1 năm sau).',
+        timeLimitMins: 8,
+        maxAttemptsPerUser: 2,
+        availableFrom: winFrom,
+        availableUntil: winUntil,
+        isDynamic: false,
+        displayMode: ExamDisplayMode.ALL_IN_ONE,
+        status: ExamStatus.PUBLISHED,
+        createdById: teacher.id,
+      },
+    });
+    const sWin = await prisma.examSection.create({
+      data: {
+        examId: openWindowExam.id,
+        orderIndex: 0,
+        code: 'WIN',
+        title: 'Phần trắc nghiệm',
+        maxScore: d(2),
+      },
+    });
+    const scWin = pickQ('SC2');
+    if (scWin) {
+      await prisma.examQuestion.create({
+        data: {
+          examId: openWindowExam.id,
+          sectionId: sWin.id,
+          questionId: scWin,
+          orderIndex: 0,
+          points: d(1),
+        },
+      });
+    }
+  }
+
   const examPublished = await prisma.exam.findFirst({ where: { title: examTitle } });
   if (examPublished) {
     const existingAttempt = await prisma.examAttempt.findFirst({
@@ -1292,6 +1403,7 @@ async function main() {
           userId: student.id,
           examId: examPublished.id,
           status: ExamAttemptStatus.COMPLETED,
+          departmentIdAtAttempt: student.departmentId,
           answersState: {
             note: `${SEED_TAG} bài nộp mẫu`,
             answers: { SC1: 'A', SC2: 'B' },
@@ -1424,6 +1536,7 @@ async function main() {
           userId: student.id,
           examId: fullExamRec.id,
           status: ExamAttemptStatus.COMPLETED,
+          departmentIdAtAttempt: student.departmentId,
           answersState: { note: `${SEED_TAG} completed full exam` } as Prisma.InputJsonValue,
           totalScore: d(4),
           endTime: new Date(),
@@ -1492,6 +1605,7 @@ async function main() {
             userId: student2.id,
             examId: fullExamRec.id,
             status: ExamAttemptStatus.PENDING_GRADING,
+            departmentIdAtAttempt: student2.departmentId,
             answersState: { note: `${SEED_TAG} pending grading full exam` } as Prisma.InputJsonValue,
             endTime: new Date(),
           },
@@ -1645,7 +1759,10 @@ async function main() {
       insuranceDynamic: insDynTitle,
       draft: draftTitle,
       archived: archTitle,
+      demoDeptScope: deptScopeDemoTitle,
+      demoOpenWindowMax2: openWindowAllTitle,
     },
+    docs: 'docs/flows/12-de-theo-don-vi-va-cua-so-thoi-gian.md',
   });
 }
 

@@ -4,21 +4,14 @@ import { ImportOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined } from
 import { Button, Empty, Form, Input, Modal, Table, Tag, Tooltip, message } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
+import { DashboardActionBar } from '@/components/DashboardActionBar';
 import { apiFetch } from '@/lib/api';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
-
-type Row = {
-  id: string;
-  status: string;
-  sourceFileUrl: string;
-  createdAt: string;
-  createdBy: { fullName: string };
-  resultSummary?: unknown;
-};
+import type { ImportJobRow } from '@/models';
 
 export default function ImportJobsPage() {
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<ImportJobRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
   const [open, setOpen] = useState(false);
@@ -29,7 +22,7 @@ export default function ImportJobsPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiFetch<Row[]>('/import-jobs');
+      const data = await apiFetch<ImportJobRow[]>('/import-jobs');
       setRows(data);
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Lỗi');
@@ -85,7 +78,7 @@ export default function ImportJobsPage() {
           </>
         }
       >
-        <Table<Row>
+        <Table<ImportJobRow>
           rowKey="id"
           loading={loading}
           dataSource={rows}
@@ -100,7 +93,7 @@ export default function ImportJobsPage() {
             emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có job import." />,
           }}
           columns={[
-            createSttColumn<Row>(tablePg),
+            createSttColumn<ImportJobRow>(tablePg),
             { title: 'File', dataIndex: 'sourceFileUrl', ellipsis: true },
             {
               title: 'Trạng thái',
@@ -122,17 +115,18 @@ export default function ImportJobsPage() {
               width: 110,
               fixed: 'right',
               render: (_, r) => (
-                <Tooltip title="Chạy import">
-                  <Button
-                    size="small"
-                    type="primary"
-                    icon={<PlayCircleOutlined />}
-                    disabled={!canWrite || r.status === 'PROCESSING'}
-                    onClick={() => processJob(r.id)}
-                  >
-                    Xử lý
-                  </Button>
-                </Tooltip>
+                <DashboardActionBar
+                  items={[
+                    {
+                      key: 'process',
+                      tooltip: !canWrite ? 'Cần quyền import-jobs:write' : r.status === 'PROCESSING' ? 'Đang xử lý…' : 'Chạy import',
+                      icon: <PlayCircleOutlined style={{ fontSize: 15 }} />,
+                      onClick: () => processJob(r.id),
+                      disabled: !canWrite || r.status === 'PROCESSING',
+                      tone: 'primary',
+                    },
+                  ]}
+                />
               ),
             },
           ]}

@@ -4,41 +4,26 @@ import { DeleteOutlined, EditOutlined, EyeOutlined, PlusOutlined, ReloadOutlined
 import { Button, Descriptions, Divider, Drawer, Empty, Form, Input, Modal, Select, Space, Table, Tag, Tooltip, message } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
+import { DashboardActionBar } from '@/components/DashboardActionBar';
 import { apiFetch } from '@/lib/api';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import { roleLabel, userStatusLabel, userStatusSelectOptions } from '@/lib/dashboard-labels';
-
-type Row = {
-  id: string;
-  email: string;
-  fullName: string;
-  role: string;
-  userRoles?: { role: { id: string; code: string; name: string } }[];
-  status: string;
-  departmentId: string | null;
-  department: { id: string; name: string } | null;
-  phone?: string | null;
-  createdAt?: string;
-  updatedAt?: string;
-};
-
-type Dept = { id: string; name: string };
-type RoleRow = { id: string; code: string; name: string };
+import type { RoleRow, UserDept, UserRow } from '@/models';
 
 export default function UsersPage() {
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
-  const [departments, setDepartments] = useState<Dept[]>([]);
+  const [departments, setDepartments] = useState<UserDept[]>([]);
   const [roles, setRoles] = useState<RoleRow[]>([]);
   const { hasPerms } = useSessionPermissions();
   const canWrite = hasPerms(['users:write']);
 
   const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<Row | null>(null);
+  const [editing, setEditing] = useState<UserRow | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [detail, setDetail] = useState<Row | null>(null);
+  const [detail, setDetail] = useState<UserRow | null>(null);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm<{
     fullName: string;
@@ -56,7 +41,7 @@ export default function UsersPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiFetch<Row[]>('/users');
+      const data = await apiFetch<UserRow[]>('/users');
       setRows(data);
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Lỗi');
@@ -67,7 +52,7 @@ export default function UsersPage() {
 
   const loadDeps = useCallback(async () => {
     try {
-      const deps = await apiFetch<Dept[]>('/departments');
+      const deps = await apiFetch<UserDept[]>('/departments');
       setDepartments(deps);
     } catch {
       setDepartments([]);
@@ -126,7 +111,7 @@ export default function UsersPage() {
     setOpen(true);
   };
 
-  const openEdit = (r: Row) => {
+  const openEdit = (r: UserRow) => {
     setEditing(r);
     form.resetFields();
     form.setFieldsValue({
@@ -140,18 +125,18 @@ export default function UsersPage() {
     setOpen(true);
   };
 
-  const openDetail = async (r: Row) => {
+  const openDetail = async (r: UserRow) => {
     setDetailOpen(true);
     setDetail(null);
     try {
-      const d = await apiFetch<Row>(`/users/${r.id}`);
+      const d = await apiFetch<UserRow>(`/users/${r.id}`);
       setDetail(d);
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Không tải được chi tiết');
     }
   };
 
-  const onDelete = (r: Row) => {
+  const onDelete = (r: UserRow) => {
     Modal.confirm({
       title: 'Xóa người dùng?',
       content: (
@@ -246,7 +231,7 @@ export default function UsersPage() {
           </Space>
         }
       >
-        <Table<Row>
+        <Table<UserRow>
           rowKey="id"
           loading={loading}
           dataSource={rows}
@@ -261,7 +246,7 @@ export default function UsersPage() {
             emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có người dùng." />,
           }}
           columns={[
-            createSttColumn<Row>(tablePg),
+            createSttColumn<UserRow>(tablePg),
             { title: 'Họ tên', dataIndex: 'fullName', ellipsis: true },
             { title: 'Email', dataIndex: 'email', ellipsis: true, width: 240 },
             {
@@ -301,21 +286,36 @@ export default function UsersPage() {
               width: 160,
               fixed: 'right',
               render: (_, r) => (
-                <Space size={4}>
-                  <Tooltip title="Xem chi tiết">
-                    <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => openDetail(r)} />
-                  </Tooltip>
-                  {canWrite ? (
-                    <>
-                      <Tooltip title="Sửa">
-                        <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openEdit(r)} />
-                      </Tooltip>
-                      <Tooltip title="Xóa">
-                        <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => onDelete(r)} />
-                      </Tooltip>
-                    </>
-                  ) : null}
-                </Space>
+                <DashboardActionBar
+                  items={[
+                    {
+                      key: 'detail',
+                      tooltip: 'Xem chi tiết',
+                      icon: <EyeOutlined style={{ fontSize: 15 }} />,
+                      onClick: () => openDetail(r),
+                      tone: 'primary',
+                    },
+                    ...(canWrite
+                      ? [
+                          {
+                            key: 'edit',
+                            tooltip: 'Sửa',
+                            icon: <EditOutlined style={{ fontSize: 15 }} />,
+                            onClick: () => openEdit(r),
+                            tone: 'violet' as const,
+                          },
+                          {
+                            key: 'delete',
+                            tooltip: 'Xóa',
+                            icon: <DeleteOutlined style={{ fontSize: 15 }} />,
+                            onClick: () => onDelete(r),
+                            danger: true,
+                            tone: 'danger' as const,
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
               ),
             },
           ]}
