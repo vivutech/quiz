@@ -8,6 +8,7 @@ import { AddExamQuestionDto } from './dto/add-exam-question.dto';
 import { CreateExamDto } from './dto/create-exam.dto';
 import { CreateExamSectionDto } from './dto/create-section.dto';
 import { CreateQuestionGroupDto } from './dto/create-question-group.dto';
+import { PatchQuestionGroupDto } from './dto/patch-question-group.dto';
 import { UpdateExamDto } from './dto/update-exam.dto';
 import { UpdateExamSectionDto } from './dto/update-section.dto';
 
@@ -323,6 +324,35 @@ export class ExamsService {
     });
   }
 
+  async reorderSections(examId: string, sectionIds: string[]) {
+    const sections = await this.prisma.examSection.findMany({
+      where: { examId },
+      select: { id: true },
+    });
+    if (!sections.length) throw new NotFoundException('Không tìm thấy phần thi');
+
+    const allowed = new Set(sections.map((s) => s.id));
+    for (const id of sectionIds) {
+      if (!allowed.has(id)) throw new BadRequestException('Có phần thi không thuộc đề này');
+    }
+    // Nếu client gửi thiếu/ thừa → reject (tránh mất thứ tự).
+    if (sectionIds.length !== sections.length) {
+      throw new BadRequestException('Danh sách phần thi không đầy đủ');
+    }
+
+    // Tránh unique constraint (exam_id, order_index) bằng cách set tạm sang range khác rồi set lại.
+    await this.prisma.$transaction(async (tx) => {
+      for (let i = 0; i < sectionIds.length; i++) {
+        await tx.examSection.update({ where: { id: sectionIds[i] }, data: { orderIndex: i + 1000 } });
+      }
+      for (let i = 0; i < sectionIds.length; i++) {
+        await tx.examSection.update({ where: { id: sectionIds[i] }, data: { orderIndex: i } });
+      }
+    });
+
+    return { ok: true };
+  }
+
   async removeSection(sectionId: string) {
     const sec = await this.prisma.examSection.findUnique({
       where: { id: sectionId },
@@ -383,6 +413,18 @@ export class ExamsService {
       where: { groupId_questionId: { groupId, questionId } },
     });
     return { ok: true };
+  }
+
+  async patchQuestionGroup(groupId: string, dto: PatchQuestionGroupDto) {
+    const g = await this.prisma.examQuestionGroup.findUnique({ where: { id: groupId } });
+    if (!g) throw new NotFoundException('Không tìm thấy pool');
+    return this.prisma.examQuestionGroup.update({
+      where: { id: groupId },
+      data: {
+        pickCount: dto.pickCount ?? undefined,
+      },
+      select: { id: true, code: true, pickCount: true },
+    });
   }
 
   async addExamQuestion(examId: string, dto: AddExamQuestionDto) {

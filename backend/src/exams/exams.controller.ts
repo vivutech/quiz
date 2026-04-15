@@ -21,8 +21,10 @@ import { AddExamQuestionDto } from './dto/add-exam-question.dto';
 import { CreateExamDto } from './dto/create-exam.dto';
 import { CreateExamSectionDto } from './dto/create-section.dto';
 import { CreateQuestionGroupDto } from './dto/create-question-group.dto';
+import { PatchQuestionGroupDto } from './dto/patch-question-group.dto';
 import { UpdateExamDto } from './dto/update-exam.dto';
 import { UpdateExamSectionDto } from './dto/update-section.dto';
+import { ReorderSectionsDto } from './dto/reorder-sections.dto';
 import { ExamsService } from './exams.service';
 
 @ApiTags('exams')
@@ -81,6 +83,13 @@ export class ExamsController {
     return this.exams.addSection(examId, dto);
   }
 
+  @Patch(':id/sections/reorder')
+  @Permissions('exams:write')
+  @ApiOperation({ summary: 'Sắp xếp lại thứ tự phần thi' })
+  reorderSections(@Param('id', ParseUUIDPipe) examId: string, @Body() dto: ReorderSectionsDto) {
+    return this.exams.reorderSections(examId, dto.sectionIds);
+  }
+
   @Patch('sections/:sectionId')
   @Permissions('exams:write')
   @ApiOperation({ summary: 'Sửa phần thi' })
@@ -124,6 +133,13 @@ export class ExamsController {
   @ApiOperation({ summary: 'Xóa pool (và slot trỏ tới pool)' })
   removeQuestionGroup(@Param('groupId', ParseUUIDPipe) groupId: string) {
     return this.exams.removeQuestionGroup(groupId);
+  }
+
+  @Patch('groups/:groupId')
+  @Permissions('exams:write')
+  @ApiOperation({ summary: 'Cập nhật pool (pickCount, ...)' })
+  patchQuestionGroup(@Param('groupId', ParseUUIDPipe) groupId: string, @Body() dto: PatchQuestionGroupDto) {
+    return this.exams.patchQuestionGroup(groupId, dto);
   }
 
   @Post(':id/exam-questions')

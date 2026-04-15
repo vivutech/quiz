@@ -2,17 +2,30 @@
 
 import {
   ArrowLeftOutlined,
+  AppstoreTwoTone,
   AppstoreOutlined,
-  CalendarOutlined,
+  CalendarTwoTone,
+  CopyOutlined,
+  DatabaseTwoTone,
   DeleteOutlined,
+  EditOutlined,
+  FileTextTwoTone,
   FileTextOutlined,
+  HistoryOutlined,
+  InfoCircleOutlined,
   NumberOutlined,
   PlusOutlined,
   RocketOutlined,
+  SaveOutlined,
+  SettingTwoTone,
+  TagsTwoTone,
   TeamOutlined,
   FormOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
+import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
+import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import {
   Button,
   Card,
@@ -23,6 +36,7 @@ import {
   Input,
   InputNumber,
   Modal,
+  Popover,
   Row,
   Select,
   Space,
@@ -43,6 +57,23 @@ import { apiFetch } from '@/lib/api';
 import { bindAntTablePagination, createSttColumn, createSttColumnStatic } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import { attemptStatusLabel, examStatusLabel, examStatusSelectOptions } from '@/lib/dashboard-labels';
+
+const C = {
+  primary: '#1d8fcf',
+  ink: 'rgba(0, 0, 0, 0.88)',
+};
+
+const BTN = {
+  radius: 10,
+  primary: {
+    borderRadius: 10,
+    fontWeight: 700,
+    background: 'linear-gradient(135deg, #1d8fcf 0%, #2eabe2 100%)',
+    border: 'none',
+    boxShadow: '0 6px 18px rgba(29, 143, 207, 0.28)',
+  } as const,
+  normal: { borderRadius: 10, fontWeight: 600 } as const,
+};
 
 type PoolGroup = {
   id: string;
@@ -88,6 +119,27 @@ type ExamDetail = {
     group: { id: string; code: string; pickCount: number } | null;
   }[];
 };
+
+function DraggableRow(props: React.HTMLAttributes<HTMLTableRowElement> & { 'data-row-key': string }) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: props['data-row-key'] });
+
+  const style: React.CSSProperties = {
+    ...props.style,
+    transform: CSS.Transform.toString(transform),
+    transition,
+    cursor: 'grab',
+    ...(isDragging ? { opacity: 0.6 } : null),
+  };
+
+  return <tr ref={setNodeRef} style={style} {...props} {...attributes} {...listeners} />;
+}
 
 type ExamQuestionSlot = NonNullable<ExamDetail['examQuestions']>[number];
 type AttemptRow = {
@@ -140,6 +192,13 @@ function questionTypeLabel(type: string | undefined | null): string {
   return QUESTION_TYPE_LABELS[type] ?? type;
 }
 
+function questionMatchesPickerDifficulty(q: QOpt, filter: string | undefined): boolean {
+  if (!filter) return true;
+  const d = (q.difficulty ?? '').trim();
+  if (filter === '__NONE__') return !d || !MATRIX_DIFFICULTIES.has(d as QuestionDifficulty);
+  return d === filter;
+}
+
 function normalizeMatrixRows(raw: unknown): MatrixRow[] {
   if (!raw || typeof raw !== 'object') return [];
   const rows = (raw as { rows?: unknown }).rows;
@@ -179,11 +238,11 @@ export default function ExamDetailPage() {
   const [matrixRows, setMatrixRows] = useState<MatrixRow[]>([]);
   const [secOpen, setSecOpen] = useState(false);
   const [slotOpen, setSlotOpen] = useState(false);
-  const [secForm] = Form.useForm<{ orderIndex: number; code: string; title: string; instruction?: string }>();
-  const [slotForm] = Form.useForm<{ sectionId: string; orderIndex: number; points: number; questionId: string }>();
-  const [groupForm] = Form.useForm<{ code: string; pickCount: number }>();
-  const [memberForm] = Form.useForm<{ questionId: string }>();
-  const [poolSlotForm] = Form.useForm<{ sectionId: string; orderIndex: number; points: number; groupId: string }>();
+  const [secForm] = Form.useForm<{ code: string; title: string; instruction?: string }>();
+  const [slotForm] = Form.useForm<{ sectionId: string; points: number; questionIds: string[] }>();
+  const [groupForm] = Form.useForm<{ code: string; questionIds?: string[] }>();
+  const [memberForm] = Form.useForm<{ questionIds: string[] }>();
+  const [poolSlotForm] = Form.useForm<{ sectionId: string; points: number; groupId: string }>();
   const [basicForm] = Form.useForm<{ title: string; instruction?: string | null; displayMode: string }>();
   const [settingsForm] = Form.useForm<{
     departmentIds?: string[];
@@ -198,6 +257,9 @@ export default function ExamDetailPage() {
   const [memberOpen, setMemberOpen] = useState(false);
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   const [poolSlotOpen, setPoolSlotOpen] = useState(false);
+  const [qPickerTopic, setQPickerTopic] = useState<string | undefined>();
+  const [qPickerType, setQPickerType] = useState<string | undefined>();
+  const [qPickerDifficulty, setQPickerDifficulty] = useState<string | undefined>();
   const [slotTablePg, setSlotTablePg] = useState({ current: 1, pageSize: 15 });
   const [attemptsTablePg, setAttemptsTablePg] = useState({ current: 1, pageSize: 8 });
   const { hasPerms } = useSessionPermissions();
@@ -206,6 +268,62 @@ export default function ExamDetailPage() {
   const canDelete = hasPerms(['exams:delete']);
 
   const editLocked = Boolean(exam?.status === 'PUBLISHED');
+
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const [slotOrderBySection, setSlotOrderBySection] = useState<Record<string, string[]>>({});
+  const [savingSlotOrder, setSavingSlotOrder] = useState(false);
+  const [sectionOrder, setSectionOrder] = useState<string[]>([]);
+  const [savingSectionOrder, setSavingSectionOrder] = useState(false);
+
+  const poolSlotSectionId = Form.useWatch('sectionId', poolSlotForm);
+
+  const nextOrderIndexBySectionId = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const slot of exam?.examQuestions || []) {
+      const secId = slot.section?.id;
+      if (!secId) continue;
+      const cur = m.get(secId) ?? -1;
+      m.set(secId, Math.max(cur, Number(slot.orderIndex) || 0));
+    }
+    for (const s of exam?.sections || []) {
+      if (!m.has(s.id)) m.set(s.id, -1);
+    }
+    // next = max + 1
+    const out = new Map<string, number>();
+    for (const [k, v] of m.entries()) out.set(k, v + 1);
+    return out;
+  }, [exam]);
+
+  useEffect(() => {
+    const sections = exam?.sections || [];
+    const slots = exam?.examQuestions || [];
+    const m: Record<string, string[]> = {};
+    for (const s of sections) m[s.id] = [];
+    for (const slot of slots) {
+      const secId = slot.section?.id;
+      if (!secId) continue;
+      if (!m[secId]) m[secId] = [];
+      m[secId].push(slot.id);
+    }
+    for (const secId of Object.keys(m)) {
+      m[secId].sort((a, b) => {
+        const sa = slots.find((x) => x.id === a);
+        const sb = slots.find((x) => x.id === b);
+        return (sa?.orderIndex ?? 0) - (sb?.orderIndex ?? 0);
+      });
+    }
+    setSlotOrderBySection(m);
+  }, [exam?.id, exam?.sections, exam?.examQuestions]);
+
+  useEffect(() => {
+    const sections = (exam?.sections || []).slice().sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
+    setSectionOrder(sections.map((s) => s.id));
+  }, [exam?.id, exam?.sections]);
+
+  useEffect(() => {
+    // Khi đổi phần thi thì reset pool để tránh chọn nhầm pool ở phần khác.
+    poolSlotForm.setFieldsValue({ groupId: undefined as unknown as string });
+  }, [poolSlotSectionId, poolSlotForm]);
 
   const topicLabelById = useMemo(() => {
     const m = new Map<string, string>();
@@ -239,6 +357,38 @@ export default function ExamDetailPage() {
     }
     return m;
   }, [matrixRows]);
+
+  /** Mọi câu đã gắn vào đề: slot cố định + mọi câu trong pool (không cho trùng trong cùng một đề). */
+  const usedQuestionIdsInExam = useMemo(() => {
+    const ids = new Set<string>();
+    for (const slot of exam?.examQuestions || []) {
+      if (slot.questionId) ids.add(slot.questionId);
+    }
+    for (const sec of exam?.sections || []) {
+      for (const g of sec.examQuestionGroups || []) {
+        for (const m of g.members || []) ids.add(m.question.id);
+      }
+    }
+    return ids;
+  }, [exam]);
+
+  const questionTypeSelectOptions = useMemo(() => {
+    const s = new Set<string>();
+    for (const q of questions) s.add(q.type);
+    return Array.from(s)
+      .sort()
+      .map((t) => ({ value: t, label: questionTypeLabel(t) }));
+  }, [questions]);
+
+  /** Câu chưa gắn đề, sau khi lọc chủ đề / loại / độ khó (dùng trong modal gắn câu). */
+  const filteredQuestionsForPicker = useMemo(() => {
+    return questions.filter((q) => {
+      if (usedQuestionIdsInExam.has(q.id)) return false;
+      if (qPickerTopic && q.topicId !== qPickerTopic) return false;
+      if (qPickerType && q.type !== qPickerType) return false;
+      return questionMatchesPickerDifficulty(q, qPickerDifficulty);
+    });
+  }, [questions, usedQuestionIdsInExam, qPickerTopic, qPickerType, qPickerDifficulty]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -304,6 +454,39 @@ export default function ExamDetailPage() {
       availability: range,
     });
   }, [exam, settingsForm, basicForm]);
+
+  const resetQuestionPickerFilters = useCallback(() => {
+    setQPickerTopic(undefined);
+    setQPickerType(undefined);
+    setQPickerDifficulty(undefined);
+  }, []);
+
+  useEffect(() => {
+    if (!groupOpen) return;
+    const cur = groupForm.getFieldValue('questionIds');
+    if (!Array.isArray(cur) || !cur.length) return;
+    const allowed = new Set(filteredQuestionsForPicker.map((q) => q.id));
+    const next = cur.filter((id: string) => allowed.has(id));
+    if (next.length !== cur.length) groupForm.setFieldsValue({ questionIds: next });
+  }, [filteredQuestionsForPicker, groupOpen, groupForm]);
+
+  useEffect(() => {
+    if (!memberOpen) return;
+    const qids = memberForm.getFieldValue('questionIds');
+    if (!Array.isArray(qids) || !qids.length) return;
+    const allowed = new Set(filteredQuestionsForPicker.map((q) => q.id));
+    const next = qids.filter((id: string) => allowed.has(id));
+    if (next.length !== qids.length) memberForm.setFieldsValue({ questionIds: next });
+  }, [filteredQuestionsForPicker, memberOpen, memberForm]);
+
+  useEffect(() => {
+    if (!slotOpen) return;
+    const qids = slotForm.getFieldValue('questionIds');
+    if (!Array.isArray(qids) || !qids.length) return;
+    const allowed = new Set(filteredQuestionsForPicker.map((q) => q.id));
+    const next = qids.filter((id: string) => allowed.has(id));
+    if (next.length !== qids.length) slotForm.setFieldsValue({ questionIds: next });
+  }, [filteredQuestionsForPicker, slotOpen, slotForm]);
 
   const saveExamBasic = async () => {
     if (!canWrite) return;
@@ -413,9 +596,10 @@ export default function ExamDetailPage() {
     if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
     try {
       const v = await secForm.validateFields();
+      const nextOrderIndex = Math.max(-1, ...(exam?.sections || []).map((s) => Number(s.orderIndex) || 0)) + 1;
       await apiFetch(`/exams/${id}/sections`, {
         method: 'POST',
-        body: JSON.stringify(v),
+        body: JSON.stringify({ ...v, orderIndex: nextOrderIndex }),
       });
       message.success('Đã thêm phần');
       setSecOpen(false);
@@ -427,20 +611,48 @@ export default function ExamDetailPage() {
     }
   };
 
+  const saveSectionOrder = async (orderedIds: string[]) => {
+    if (editLocked || !canWrite) return;
+    const key = 'save-section-order';
+    setSavingSectionOrder(true);
+    message.loading({ content: 'Đang lưu thứ tự phần thi…', key, duration: 0 });
+    try {
+      await apiFetch(`/exams/${id}/sections/reorder`, {
+        method: 'PATCH',
+        body: JSON.stringify({ sectionIds: orderedIds }),
+      });
+      message.success({ content: 'Đã lưu thứ tự phần thi', key, duration: 1.2 });
+    } catch (e) {
+      message.error({ content: e instanceof Error ? e.message : 'Không lưu được thứ tự phần thi', key, duration: 2 });
+      load();
+    } finally {
+      setSavingSectionOrder(false);
+    }
+  };
+
   const addSlot = async () => {
     if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
     try {
       const v = await slotForm.validateFields();
-      await apiFetch(`/exams/${id}/exam-questions`, {
-        method: 'POST',
-        body: JSON.stringify({
-          sectionId: v.sectionId,
-          orderIndex: v.orderIndex,
-          points: v.points,
-          questionId: v.questionId,
-        }),
-      });
-      message.success('Đã thêm câu vào đề');
+      const picked = Array.from(new Set((v.questionIds || []).filter(Boolean)));
+      if (!picked.length) return message.error('Chọn ít nhất 1 câu hỏi.');
+      const dup = picked.find((qid) => usedQuestionIdsInExam.has(qid));
+      if (dup) return message.error('Có câu đã có trong đề (slot cố định hoặc pool). Bỏ chọn câu trùng.');
+
+      let orderIndex = nextOrderIndexBySectionId.get(v.sectionId) ?? 0;
+      for (const questionId of picked) {
+        await apiFetch(`/exams/${id}/exam-questions`, {
+          method: 'POST',
+          body: JSON.stringify({
+            sectionId: v.sectionId,
+            orderIndex,
+            points: v.points,
+            questionId,
+          }),
+        });
+        orderIndex += 1;
+      }
+      message.success(`Đã thêm ${picked.length} câu vào đề`);
       setSlotOpen(false);
       slotForm.resetFields();
       load();
@@ -466,10 +678,23 @@ export default function ExamDetailPage() {
     if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
     try {
       const v = await groupForm.validateFields();
-      await apiFetch(`/exams/sections/${poolSectionId}/groups`, {
+      const questionIds = (v.questionIds || []).filter(Boolean);
+      if (questionIds.some((qid) => usedQuestionIdsInExam.has(qid))) {
+        return message.error('Một hoặc nhiều câu đã có trong đề. Bỏ chọn câu trùng.');
+      }
+      const pickCount = questionIds.length || 1;
+      const created = await apiFetch<{ id: string }>(`/exams/sections/${poolSectionId}/groups`, {
         method: 'POST',
-        body: JSON.stringify(v),
+        body: JSON.stringify({ code: v.code, pickCount }),
       });
+      if (questionIds.length) {
+        for (const questionId of questionIds) {
+          await apiFetch(`/exams/groups/${created.id}/members`, {
+            method: 'POST',
+            body: JSON.stringify({ questionId }),
+          });
+        }
+      }
       message.success('Đã tạo pool');
       setGroupOpen(false);
       setPoolSectionId(null);
@@ -486,11 +711,29 @@ export default function ExamDetailPage() {
     if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
     try {
       const v = await memberForm.validateFields();
-      await apiFetch(`/exams/groups/${activeGroupId}/members`, {
-        method: 'POST',
-        body: JSON.stringify(v),
-      });
-      message.success('Đã thêm câu vào pool');
+      const picked = Array.from(new Set((v.questionIds || []).filter(Boolean)));
+      if (!picked.length) return message.error('Chọn ít nhất 1 câu hỏi.');
+      if (picked.some((qid) => usedQuestionIdsInExam.has(qid))) {
+        return message.error('Một hoặc nhiều câu đã có trong đề (slot cố định hoặc pool khác). Bỏ chọn câu trùng.');
+      }
+      for (const questionId of picked) {
+        await apiFetch(`/exams/groups/${activeGroupId}/members`, {
+          method: 'POST',
+          body: JSON.stringify({ questionId }),
+        });
+      }
+
+      // Giữ pickCount đồng bộ với số câu trong pool (tối ưu thao tác).
+      const curGroup = (exam?.sections || []).flatMap((s) => s.examQuestionGroups || []).find((g) => g.id === activeGroupId);
+      if (curGroup) {
+        const nextPickCount = (curGroup.members?.length ?? 0) + picked.length;
+        await apiFetch(`/exams/groups/${activeGroupId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ pickCount: nextPickCount }),
+        });
+      }
+
+      message.success(`Đã thêm ${picked.length} câu vào pool`);
       setMemberOpen(false);
       setActiveGroupId(null);
       memberForm.resetFields();
@@ -505,6 +748,17 @@ export default function ExamDetailPage() {
     if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
     try {
       await apiFetch(`/exams/groups/${groupId}/members/${questionId}`, { method: 'DELETE' });
+
+      // Giữ pickCount đồng bộ với số câu còn lại trong pool.
+      const curGroup = (exam?.sections || []).flatMap((s) => s.examQuestionGroups || []).find((g) => g.id === groupId);
+      if (curGroup) {
+        const nextPickCount = Math.max(1, (curGroup.members?.length ?? 0) - 1);
+        await apiFetch(`/exams/groups/${groupId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ pickCount: nextPickCount }),
+        });
+      }
+
       message.success('Đã gỡ câu khỏi pool');
       load();
     } catch (e) {
@@ -516,11 +770,12 @@ export default function ExamDetailPage() {
     if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
     try {
       const v = await poolSlotForm.validateFields();
+      const orderIndex = nextOrderIndexBySectionId.get(v.sectionId) ?? 0;
       await apiFetch(`/exams/${id}/exam-questions`, {
         method: 'POST',
         body: JSON.stringify({
           sectionId: v.sectionId,
-          orderIndex: v.orderIndex,
+          orderIndex,
           points: v.points,
           groupId: v.groupId,
         }),
@@ -532,6 +787,29 @@ export default function ExamDetailPage() {
     } catch (e) {
       if (e && typeof e === 'object' && 'errorFields' in (e as object)) return;
       message.error(e instanceof Error ? e.message : 'Lỗi');
+    }
+  };
+
+  const saveSlotOrder = async (sectionId: string, orderedIds: string[]) => {
+    if (editLocked || !canWrite) return;
+    const key = `save-slot-order-${sectionId}`;
+    setSavingSlotOrder(true);
+    message.loading({ content: 'Đang lưu thứ tự…', key, duration: 0 });
+    try {
+      for (let i = 0; i < orderedIds.length; i++) {
+        const slotId = orderedIds[i];
+        await apiFetch(`/exams/exam-questions/${slotId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ orderIndex: i }),
+        });
+      }
+      message.success({ content: 'Đã lưu thứ tự', key, duration: 1.2 });
+      // Không gọi load() để tránh giật màn hình; state đã được reorder optimistically.
+    } catch (e) {
+      message.error({ content: e instanceof Error ? e.message : 'Không lưu được thứ tự', key, duration: 2 });
+      load(); // chỉ reload khi lỗi để sync lại
+    } finally {
+      setSavingSlotOrder(false);
     }
   };
 
@@ -666,6 +944,75 @@ export default function ExamDetailPage() {
   const labelDisplayMode = (m: string) =>
     m === 'ONE_BY_ONE' ? 'Từng câu' : m === 'ALL_IN_ONE' ? 'Tất cả trên một trang' : m;
 
+  const formatQuestionPickLabel = (q: QOpt, maxContent: number) => {
+    const tp = topicLabelById.get(q.topicId) ?? '—';
+    const diff =
+      q.difficulty && MATRIX_DIFFICULTIES.has(q.difficulty as QuestionDifficulty)
+        ? DIFFICULTY_LABELS[q.difficulty as QuestionDifficulty]
+        : q.difficulty
+          ? String(q.difficulty)
+          : '';
+    const mid = diff ? `${tp} · ${questionTypeLabel(q.type)} · ${diff}` : `${tp} · ${questionTypeLabel(q.type)}`;
+    return `${mid} — ${q.content.slice(0, maxContent)}…`;
+  };
+
+  const questionPickerFiltersRow = (
+    <Row gutter={[8, 8]} style={{ marginBottom: 8 }}>
+      <Col xs={24} sm={8}>
+        <Select
+          allowClear
+          placeholder="Chủ đề"
+          style={{ width: '100%' }}
+          value={qPickerTopic}
+          onChange={setQPickerTopic}
+          showSearch
+          optionFilterProp="label"
+          disabled={editLocked}
+          options={topics.map((t) => ({
+            value: t.id,
+            label: topicLabelById.get(t.id) ?? t.name,
+          }))}
+        />
+      </Col>
+      <Col xs={24} sm={8}>
+        <Select
+          allowClear
+          placeholder="Loại câu"
+          style={{ width: '100%' }}
+          value={qPickerType}
+          onChange={setQPickerType}
+          showSearch
+          optionFilterProp="label"
+          disabled={editLocked}
+          options={questionTypeSelectOptions}
+        />
+      </Col>
+      <Col xs={24} sm={8}>
+        <Select
+          allowClear
+          placeholder="Độ khó"
+          style={{ width: '100%' }}
+          value={qPickerDifficulty}
+          onChange={setQPickerDifficulty}
+          disabled={editLocked}
+          options={[
+            { value: 'EASY', label: DIFFICULTY_LABELS.EASY },
+            { value: 'MEDIUM', label: DIFFICULTY_LABELS.MEDIUM },
+            { value: 'HARD', label: DIFFICULTY_LABELS.HARD },
+            { value: '__NONE__', label: 'Chưa gán độ khó' },
+          ]}
+        />
+      </Col>
+    </Row>
+  );
+
+  const questionPickerHint = (
+    <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
+      {filteredQuestionsForPicker.length} câu phù hợp bộ lọc
+      {filteredQuestionsForPicker.length === 0 && ' — thử đổi lọc hoặc xóa lọc'}
+    </Typography.Text>
+  );
+
   if (!exam && !loading) {
     return (
       <Typography.Text type="danger">Không tìm thấy đề — <Link href="/dashboard/exams">Quay lại</Link></Typography.Text>
@@ -674,21 +1021,58 @@ export default function ExamDetailPage() {
 
   return (
     <div>
-      <Space style={{ marginBottom: 16 }}>
-        <Button icon={<ArrowLeftOutlined />} onClick={() => router.push('/dashboard/exams')}>
-          Danh sách
-        </Button>
-        {exam && (
-          <>
-            <Tag color={exam.status === 'PUBLISHED' ? 'green' : exam.status === 'DRAFT' ? 'default' : 'orange'}>
-              {examStatusLabel(exam.status)}
-            </Tag>
-            <Typography.Title level={4} style={{ margin: 0 }}>
-              {exam.title}
-            </Typography.Title>
-          </>
-        )}
-      </Space>
+      <Card
+        bordered={false}
+        style={{
+          marginBottom: 16,
+          borderRadius: 18,
+          overflow: 'hidden',
+          background: 'linear-gradient(90deg, rgba(29,143,207,0.10), rgba(255,255,255,1))',
+          border: '1px solid rgba(29,143,207,0.10)',
+        }}
+        styles={{ body: { padding: 14 } }}
+      >
+        <Space wrap align="center" style={{ width: '100%', justifyContent: 'space-between' }}>
+          <Space wrap align="center">
+            <Button
+              icon={<ArrowLeftOutlined />}
+              onClick={() => router.push('/dashboard/exams')}
+              style={BTN.normal}
+            >
+              Danh sách
+            </Button>
+            {exam && (
+              <Tag
+                style={{
+                  margin: 0,
+                  borderRadius: 999,
+                  padding: '3px 12px',
+                  fontWeight: 700,
+                  border: 'none',
+                  background:
+                    exam.status === 'PUBLISHED'
+                      ? 'linear-gradient(135deg, rgba(29,143,207,0.14), rgba(46,171,226,0.10))'
+                      : exam.status === 'DRAFT'
+                        ? 'rgba(0,0,0,0.06)'
+                        : 'linear-gradient(135deg, rgba(250,140,22,0.12), rgba(251,191,36,0.08))',
+                  color: exam.status === 'PUBLISHED' ? C.primary : C.ink,
+                }}
+              >
+                {examStatusLabel(exam.status)}
+              </Tag>
+            )}
+          </Space>
+
+          {exam && (
+            <Space direction="vertical" size={2} style={{ flex: 1, minWidth: 260 }}>
+              <Typography.Text style={{ fontSize: 16, fontWeight: 800, color: C.ink }}>{exam.title}</Typography.Text>
+              <Typography.Text type="secondary" ellipsis>
+                {exam.instruction || '—'}
+              </Typography.Text>
+            </Space>
+          )}
+        </Space>
+      </Card>
 
       {exam && (
         <Tabs
@@ -697,15 +1081,28 @@ export default function ExamDetailPage() {
           items={[
             {
               key: 'config',
-              label: 'Cấu hình',
+              label: (
+                <Space size={8}>
+                  <SettingTwoTone twoToneColor={C.primary} />
+                  Cấu hình
+                </Space>
+              ),
               children: (
-                <>
+                <Card
+                  bordered={false}
+                  style={{
+                    borderRadius: 18,
+                    background: 'linear-gradient(180deg, rgba(29,143,207,0.06), rgba(255,255,255,1))',
+                    border: '1px solid rgba(29,143,207,0.10)',
+                  }}
+                  styles={{ body: { padding: 14 } }}
+                >
                   <Space wrap style={{ marginBottom: 16 }}>
         <Tooltip
           title={
             dynamicEnabled
               ? 'Đề động dùng một phần thi do hệ thống tạo (AUTO). Không thêm phần thủ công.'
-              : undefined
+              : 'Thêm phần thi'
           }
         >
           <Button
@@ -713,6 +1110,7 @@ export default function ExamDetailPage() {
             icon={<PlusOutlined />}
             onClick={() => setSecOpen(true)}
             disabled={!canWrite || editLocked || dynamicEnabled}
+            style={BTN.primary}
           >
             Thêm phần thi
           </Button>
@@ -731,6 +1129,7 @@ export default function ExamDetailPage() {
               icon={<PlusOutlined />}
               onClick={() => setSlotOpen(true)}
               disabled={!canWrite || editLocked || !exam?.sections.length || dynamicEnabled}
+              style={BTN.normal}
             >
               Gắn câu hỏi vào đề
             </Button>
@@ -750,6 +1149,7 @@ export default function ExamDetailPage() {
               icon={<PlusOutlined />}
               onClick={() => setPoolSlotOpen(true)}
               disabled={!canWrite || editLocked || !exam?.sections.length || dynamicEnabled}
+              style={BTN.normal}
             >
               Slot pool (random)
             </Button>
@@ -763,17 +1163,31 @@ export default function ExamDetailPage() {
           onChange={updateStatus}
           options={examStatusSelectOptions()}
         />
-        <Button
-          icon={<RocketOutlined />}
-          onClick={publish}
-          disabled={!canPublish || exam?.status === 'PUBLISHED' || savingStatus}
-        >
-          Xuất bản
-        </Button>
+        <Tooltip title="Xuất bản">
+          <Button
+            icon={<RocketOutlined />}
+            onClick={publish}
+            disabled={!canPublish || exam?.status === 'PUBLISHED' || savingStatus}
+            style={BTN.normal}
+          >
+            Xuất bản
+          </Button>
+        </Tooltip>
       </Space>
 
       {exam && (
-        <Card title="Cấu hình đề động (matrix)" style={{ marginBottom: 24 }} size="small">
+        <Card
+          title={
+            <Space size={8}>
+              <AppstoreTwoTone twoToneColor={C.primary} />
+              Cấu hình đề động (matrix)
+            </Space>
+          }
+          style={{ marginBottom: 24, borderRadius: 16 }}
+          size="small"
+          bordered={false}
+          styles={{ header: { background: 'rgba(29,143,207,0.06)' }, body: { paddingTop: 12 } }}
+        >
           <Space direction="vertical" style={{ width: '100%' }} size="middle">
             {(() => {
               const hasSlots = (exam.examQuestions || []).length > 0;
@@ -992,28 +1406,32 @@ export default function ExamDetailPage() {
                           width: 140,
                           render: (_: unknown, _r: MatrixRow, idx: number) => (
                             <Space>
-                              <Button
-                                size="small"
-                                disabled={editLocked}
-                                onClick={() =>
-                                  setMatrixRows((prev) => {
-                                    const cur = prev[idx];
-                                    if (!cur) return prev;
-                                    const copy = { ...cur };
-                                    return [...prev.slice(0, idx + 1), copy, ...prev.slice(idx + 1)];
-                                  })
-                                }
-                              >
-                                Nhân bản
-                              </Button>
-                              <Button
-                                danger
-                                size="small"
-                                disabled={editLocked}
-                                onClick={() => setMatrixRows((prev) => prev.filter((_, i) => i !== idx))}
-                              >
-                                Xóa
-                              </Button>
+                              <Tooltip title="Nhân bản">
+                                <Button
+                                  aria-label="Nhân bản"
+                                  size="small"
+                                  icon={<CopyOutlined />}
+                                  disabled={editLocked}
+                                  onClick={() =>
+                                    setMatrixRows((prev) => {
+                                      const cur = prev[idx];
+                                      if (!cur) return prev;
+                                      const copy = { ...cur };
+                                      return [...prev.slice(0, idx + 1), copy, ...prev.slice(idx + 1)];
+                                    })
+                                  }
+                                />
+                              </Tooltip>
+                              <Tooltip title="Xóa">
+                                <Button
+                                  aria-label="Xóa"
+                                  danger
+                                  size="small"
+                                  icon={<DeleteOutlined />}
+                                  disabled={editLocked}
+                                  onClick={() => setMatrixRows((prev) => prev.filter((_, i) => i !== idx))}
+                                />
+                              </Tooltip>
                             </Space>
                           ),
                         },
@@ -1021,17 +1439,19 @@ export default function ExamDetailPage() {
                     />
 
                     <Space wrap>
-                      <Button
-                        disabled={editLocked}
-                        onClick={() =>
-                          setMatrixRows((prev) => [
-                            ...prev,
-                            { topicId: topics[0]?.id || '', count: 1, points: 1 },
-                          ])
-                        }
-                      >
-                        Thêm dòng
-                      </Button>
+                      <Tooltip title="Thêm dòng">
+                        <Button
+                          aria-label="Thêm dòng"
+                          disabled={editLocked}
+                          icon={<PlusOutlined />}
+                          onClick={() =>
+                            setMatrixRows((prev) => [
+                              ...prev,
+                              { topicId: topics[0]?.id || '', count: 1, points: 1 },
+                            ])
+                          }
+                        />
+                      </Tooltip>
                     </Space>
 
                     <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
@@ -1041,9 +1461,15 @@ export default function ExamDetailPage() {
                     </Typography.Paragraph>
 
                     <Space wrap style={{ justifyContent: 'flex-end', width: '100%' }}>
-                      <Button type="primary" onClick={saveDynamicConfig} loading={savingDynamic}>
-                        Lưu cấu hình
-                      </Button>
+                      <Tooltip title="Lưu cấu hình">
+                        <Button
+                          aria-label="Lưu cấu hình"
+                          type="primary"
+                          icon={<SaveOutlined />}
+                          onClick={saveDynamicConfig}
+                          loading={savingDynamic}
+                        />
+                      </Tooltip>
                     </Space>
                   </>
                 );
@@ -1055,7 +1481,7 @@ export default function ExamDetailPage() {
       {/* ===== LUỒNG SLOT/POOL (khi KHÔNG bật đề động) ===== */}
       {!dynamicEnabled && exam && (
         <Collapse
-          style={{ marginBottom: 24 }}
+          style={{ marginBottom: 24, borderRadius: 16, overflow: 'hidden' }}
           items={[
             {
               key: 'sections',
@@ -1065,33 +1491,85 @@ export default function ExamDetailPage() {
                 </>
               ),
               children: (
-                <Table
-                  size="small"
-                  rowKey="id"
-                  pagination={false}
-                  dataSource={[...exam.sections].sort((a, b) => a.orderIndex - b.orderIndex)}
-                  columns={[
-                    createSttColumnStatic<ExamSection>(),
+                (() => {
+                  const canDrag = canWrite && !editLocked && !savingSectionOrder;
+                  const byId = new Map<string, ExamSection>();
+                  for (const s of exam.sections || []) byId.set(s.id, s);
+                  const ordered = (sectionOrder.length ? sectionOrder : (exam.sections || []).map((s) => s.id))
+                    .map((id) => byId.get(id))
+                    .filter(Boolean) as ExamSection[];
+
+                  const ids = ordered.map((s) => s.id);
+                  const columns = [
+                    ...(canDrag
+                      ? ([
+                        {
+                          title: '↕',
+                          width: 44,
+                          render: () => <span style={{ cursor: 'grab', color: 'rgba(0,0,0,0.35)' }}>⋮⋮</span>,
+                        },
+                      ] as const)
+                      : ([] as const)),
                     { title: 'TT', dataIndex: 'orderIndex', width: 60 },
-                    { title: 'Mã', dataIndex: 'code' },
+                    { title: 'Mã', dataIndex: 'code', width: 120 },
                     { title: 'Tên', dataIndex: 'title' },
                     {
                       title: '',
-                      width: 90,
+                      width: 74,
                       render: (_: unknown, r: ExamSection) => (
-                        <Button
-                          size="small"
-                          danger
-                          icon={<DeleteOutlined />}
-                          disabled={!canDelete || editLocked}
-                          onClick={() => removeExamSection(r.id)}
-                        >
-                          Xóa
-                        </Button>
+                        <Tooltip title="Xóa phần thi">
+                          <Button
+                            aria-label="Xóa phần thi"
+                            size="small"
+                            danger
+                            icon={<DeleteOutlined />}
+                            disabled={!canDelete || editLocked}
+                            onClick={() => removeExamSection(r.id)}
+                          />
+                        </Tooltip>
                       ),
                     },
-                  ]}
-                />
+                  ];
+
+                  const table = (
+                    <Table
+                      size="small"
+                      rowKey="id"
+                      pagination={false}
+                      dataSource={ordered}
+                      columns={columns as any}
+                    />
+                  );
+
+                  if (!canDrag) return table;
+
+                  return (
+                    <DndContext
+                      sensors={sensors}
+                      collisionDetection={closestCenter}
+                      onDragEnd={({ active, over }) => {
+                        if (!over || active.id === over.id) return;
+                        const oldIndex = ids.indexOf(String(active.id));
+                        const newIndex = ids.indexOf(String(over.id));
+                        if (oldIndex < 0 || newIndex < 0) return;
+                        const next = arrayMove(ids, oldIndex, newIndex);
+                        setSectionOrder(next);
+                        saveSectionOrder(next);
+                      }}
+                    >
+                      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+                        <Table
+                          size="small"
+                          rowKey="id"
+                          pagination={false}
+                          dataSource={ordered}
+                          columns={columns as any}
+                          components={{ body: { row: DraggableRow } }}
+                        />
+                      </SortableContext>
+                    </DndContext>
+                  );
+                })()
               ),
             },
           ]}
@@ -1099,109 +1577,193 @@ export default function ExamDetailPage() {
       )}
 
       {!dynamicEnabled && exam && (
-        <Card title="Pool câu theo phần" style={{ marginBottom: 24 }} size="small">
+        <Card
+          title={
+            <Space size={8}>
+              <DatabaseTwoTone twoToneColor={C.primary} />
+              Nhóm câu hỏi theo phần
+            </Space>
+          }
+          style={{ marginBottom: 24, borderRadius: 16 }}
+          size="small"
+          bordered={false}
+          styles={{ header: { background: 'rgba(0,0,0,0.03)' }, body: { paddingTop: 12 } }}
+        >
           <Typography.Paragraph type="secondary">
-            Tạo nhóm pool trong từng phần, thêm câu vào nhóm, rồi thêm «slot pool» vào đề để mỗi lượt thi random đúng số
-            câu.
+            Tạo nhóm câu trong từng phần, thêm câu vào nhóm, rồi thêm «slot pool» vào đề để mỗi lượt thi random đúng số câu.
           </Typography.Paragraph>
-          {(exam.sections || []).map((sec) => (
-            <div key={sec.id} style={{ marginBottom: 16 }}>
-              <Space wrap style={{ marginBottom: 8 }}>
-                <Typography.Text strong>
-                  {sec.code} — {sec.title}
-                </Typography.Text>
-                <Button
+          <Collapse
+            style={{ background: 'transparent' }}
+            items={(exam.sections || []).map((sec) => ({
+              key: sec.id,
+              label: (
+                <Space wrap size={10} style={{ width: '100%', justifyContent: 'space-between' }}>
+                  <Space wrap size={10}>
+                    <Typography.Text strong>
+                      {sec.code} — {sec.title}
+                    </Typography.Text>
+                    <Tag style={{ margin: 0 }}>{(sec.examQuestionGroups || []).length} nhóm</Tag>
+                  </Space>
+                  <Button
+                    size="small"
+                    type="primary"
+                    disabled={!canWrite || editLocked}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPoolSectionId(sec.id);
+                      setGroupOpen(true);
+                    }}
+                    style={{ borderRadius: 10 }}
+                    icon={<PlusOutlined />}
+                    aria-label="Tạo nhóm"
+                  />
+                </Space>
+              ),
+              children: (
+                <Table
                   size="small"
-                  type="primary"
-                  disabled={!canWrite || editLocked}
-                  onClick={() => {
-                    setPoolSectionId(sec.id);
-                    setGroupOpen(true);
-                  }}
-                >
-                  Tạo pool mới
-                </Button>
-              </Space>
-              <Table
-                size="small"
-                rowKey="id"
-                pagination={false}
-                dataSource={sec.examQuestionGroups || []}
-                columns={[
-                  createSttColumnStatic<PoolGroup>(),
-                  { title: 'Mã pool', dataIndex: 'code' },
-                  { title: 'Lấy', dataIndex: 'pickCount', width: 70 },
-                  {
-                    title: 'Câu trong pool',
-                    render: (_, g: PoolGroup) => (
-                      <ul style={{ margin: 0, paddingLeft: 16 }}>
-                        {(g.members || []).map((m) => (
-                          <li key={m.question.id}>
-                            {questionTypeLabel(m.question.type)}: {m.question.content.slice(0, 50)}…{' '}
-                            <Button type="link" size="small" danger onClick={() => removePoolMember(g.id, m.question.id)}>
-                              Gỡ
-                            </Button>
-                          </li>
-                        ))}
-                      </ul>
-                    ),
-                  },
-                  {
-                    title: '',
-                    width: 220,
-                    render: (_, g: PoolGroup) => (
-                      <Space wrap>
-                        <Button
-                          size="small"
-                          disabled={!canWrite || editLocked}
-                          onClick={() => {
-                            setActiveGroupId(g.id);
-                            setMemberOpen(true);
-                          }}
-                        >
-                          Thêm câu
-                        </Button>
-                        <Button
-                          size="small"
-                          danger
-                          icon={<DeleteOutlined />}
-                          disabled={!canDelete || editLocked}
-                          onClick={() => removePoolGroupById(g.id)}
-                        >
-                          Xóa pool
-                        </Button>
-                      </Space>
-                    ),
-                  },
-                ]}
-              />
-            </div>
-          ))}
+                  rowKey="id"
+                  pagination={false}
+                  dataSource={sec.examQuestionGroups || []}
+                  locale={{ emptyText: <Typography.Text type="secondary">Chưa có nhóm câu trong phần này.</Typography.Text> }}
+                  columns={[
+                    { title: 'Mã', dataIndex: 'code', width: 120 },
+                    {
+                      title: 'Câu',
+                      render: (_: unknown, g: PoolGroup) => {
+                        const count = (g.members || []).length;
+                        const preview = (g.members || [])
+                          .slice(0, 2)
+                          .map((m) => `${questionTypeLabel(m.question.type)}: ${m.question.content.slice(0, 40)}…`)
+                          .join(' · ');
+                        return (
+                          <Space size={8} wrap style={{ maxWidth: 520 }}>
+                            <Tag style={{ margin: 0, borderRadius: 999 }}>{count}</Tag>
+                            {count ? (
+                              <Popover
+                                trigger="click"
+                                placement="topLeft"
+                                content={
+                                  <div style={{ maxWidth: 520 }}>
+                                    <Typography.Text strong>Trong nhóm</Typography.Text>
+                                    <ul style={{ margin: '8px 0 0', paddingLeft: 16 }}>
+                                      {(g.members || []).map((m) => (
+                                        <li key={m.question.id} style={{ marginBottom: 4 }}>
+                                          {questionTypeLabel(m.question.type)}: {m.question.content.slice(0, 80)}…{' '}
+                                          <Button
+                                            type="link"
+                                            size="small"
+                                            danger
+                                            disabled={editLocked}
+                                            onClick={() => removePoolMember(g.id, m.question.id)}
+                                          >
+                                            Gỡ
+                                          </Button>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                }
+                              >
+                                <Tooltip title="Xem / gỡ">
+                                  <Button aria-label="Xem / gỡ" type="link" size="small" icon={<FileTextTwoTone twoToneColor={C.primary} />} />
+                                </Tooltip>
+                              </Popover>
+                            ) : (
+                              <Typography.Text type="secondary">Chưa có câu</Typography.Text>
+                            )}
+                            {preview ? (
+                              <Tooltip title={preview}>
+                                <Typography.Text type="secondary" ellipsis style={{ maxWidth: 260, fontSize: 12 }}>
+                                  {preview}
+                                </Typography.Text>
+                              </Tooltip>
+                            ) : null}
+                          </Space>
+                        );
+                      },
+                    },
+                    {
+                      title: '',
+                      width: 200,
+                      render: (_: unknown, g: PoolGroup) => (
+                        <Space wrap>
+                          <Button
+                            size="small"
+                            disabled={!canWrite || editLocked}
+                            onClick={() => {
+                              setActiveGroupId(g.id);
+                              setMemberOpen(true);
+                            }}
+                            style={{ borderRadius: 10 }}
+                            icon={<PlusOutlined />}
+                            aria-label="Thêm câu"
+                          />
+                          <Button
+                            size="small"
+                            danger
+                            icon={<DeleteOutlined />}
+                            disabled={!canDelete || editLocked}
+                            onClick={() => removePoolGroupById(g.id)}
+                            style={{ borderRadius: 10 }}
+                            aria-label="Xóa nhóm"
+                          />
+                        </Space>
+                      ),
+                    },
+                  ]}
+                />
+              ),
+            }))}
+          />
         </Card>
       )}
 
       {!dynamicEnabled && (
-        <Card title="Slot câu trong đề" loading={loading}>
-          <Table
-            rowKey="id"
-            loading={loading}
-            dataSource={exam?.examQuestions || []}
-            pagination={bindAntTablePagination(slotTablePg, setSlotTablePg, {
-              showSizeChanger: true,
-              pageSizeOptions: ['10', '15', '30'],
-              showTotal: (total) => `${total} slot`,
-            })}
-            columns={[
-              createSttColumn<ExamQuestionSlot>(slotTablePg),
-              { title: 'Phần', render: (_, r) => r.section?.code },
-              { title: 'TT', dataIndex: 'orderIndex', width: 60 },
+        <Card
+          title={
+            <Space size={8}>
+              <TagsTwoTone twoToneColor={C.primary} />
+              Slot câu trong đề
+            </Space>
+          }
+          loading={loading}
+          bordered={false}
+          style={{ borderRadius: 16 }}
+          styles={{ header: { background: 'rgba(0,0,0,0.03)' }, body: { paddingTop: 12 } }}
+        >
+          {(() => {
+            const canDrag = canWrite && !editLocked && !savingSlotOrder;
+            const sections = (() => {
+              const list = exam?.sections || [];
+              if (!list.length) return list;
+              if (!sectionOrder.length) return list;
+              const byId = new Map(list.map((s) => [s.id, s] as const));
+              const ordered = sectionOrder.map((id) => byId.get(id)).filter(Boolean) as typeof list;
+              return ordered.length ? ordered : list;
+            })();
+            const allSlots = (exam?.examQuestions || []).slice();
+            const slotById = new Map<string, ExamQuestionSlot>();
+            for (const s of allSlots) slotById.set(s.id, s);
+
+            const columns = [
+              ...(canDrag
+                ? ([
+                  {
+                    title: '↕',
+                    width: 44,
+                    render: () => <span style={{ cursor: 'grab', color: 'rgba(0,0,0,0.35)' }}>⋮⋮</span>,
+                  },
+                ] as const)
+                : ([] as const)),
+              { title: 'Phần', width: 90, render: (_: unknown, r: ExamQuestionSlot) => r.section?.code },
               {
-                title: 'Câu / Pool',
-                render: (_, r) =>
+                title: 'Câu / Nhóm',
+                render: (_: unknown, r: ExamQuestionSlot) =>
                   r.question ? (
                     <span>{r.question.content.slice(0, 80)}…</span>
                   ) : r.group ? (
-                    <Tag>Pool {r.group.code} (lấy {r.group.pickCount})</Tag>
+                    <Tag>Nhóm {r.group.code} (lấy {r.group.pickCount})</Tag>
                   ) : (
                     '—'
                   ),
@@ -1209,41 +1771,140 @@ export default function ExamDetailPage() {
               { title: 'Điểm', dataIndex: 'points', width: 80 },
               {
                 title: '',
-                width: 90,
-                render: (_, r) => (
-                  <Button size="small" danger disabled={!canDelete || editLocked} onClick={() => removeSlot(r.id)}>
-                    Xóa
-                  </Button>
+                width: 74,
+                render: (_: unknown, r: ExamQuestionSlot) => (
+                  <Tooltip title="Xóa slot">
+                    <Button
+                      aria-label="Xóa slot"
+                      size="small"
+                      danger
+                      icon={<DeleteOutlined />}
+                      disabled={!canDelete || editLocked}
+                      onClick={() => removeSlot(r.id)}
+                    />
+                  </Tooltip>
                 ),
               },
-            ]}
-          />
+            ];
+
+            return (
+              <Space direction="vertical" style={{ width: '100%' }} size={12}>
+                {sections.map((sec) => {
+                  const order = slotOrderBySection[sec.id] || [];
+                  const data = order.map((id) => slotById.get(id)).filter(Boolean) as ExamQuestionSlot[];
+                  if (!data.length) return null;
+                  const ids = data.map((x) => x.id);
+                  return (
+                    <Card
+                      key={sec.id}
+                      size="small"
+                      bordered={false}
+                      style={{ borderRadius: 14, background: 'rgba(0,0,0,0.015)', border: '1px solid rgba(0,0,0,0.06)' }}
+                      styles={{ body: { padding: 12 } }}
+                      title={
+                        <Space size={10}>
+                          <Typography.Text strong>{sec.code}</Typography.Text>
+                          <Typography.Text type="secondary">{sec.title}</Typography.Text>
+                          {canDrag ? <Tag style={{ margin: 0 }}>Kéo thả để sắp xếp</Tag> : null}
+                        </Space>
+                      }
+                    >
+                      {canDrag ? (
+                        <DndContext
+                          sensors={sensors}
+                          collisionDetection={closestCenter}
+                          onDragEnd={({ active, over }) => {
+                            if (!over || active.id === over.id) return;
+                            const oldIndex = ids.indexOf(String(active.id));
+                            const newIndex = ids.indexOf(String(over.id));
+                            if (oldIndex < 0 || newIndex < 0) return;
+                            const next = arrayMove(ids, oldIndex, newIndex);
+                            setSlotOrderBySection((prev) => ({ ...prev, [sec.id]: next }));
+                            saveSlotOrder(sec.id, next);
+                          }}
+                        >
+                          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+                            <Table
+                              rowKey="id"
+                              size="small"
+                              pagination={false}
+                              dataSource={data}
+                              columns={columns as any}
+                              components={{ body: { row: DraggableRow } }}
+                            />
+                          </SortableContext>
+                        </DndContext>
+                      ) : (
+                        <Table rowKey="id" size="small" pagination={false} dataSource={data} columns={columns as any} />
+                      )}
+                    </Card>
+                  );
+                })}
+              </Space>
+            );
+          })()}
         </Card>
       )}
-                </>
+                </Card>
               ),
             },
             {
               key: 'info',
-              label: 'Thông tin',
+              label: (
+                <Space size={8}>
+                  <FileTextOutlined style={{ color: C.primary }} />
+                  Thông tin
+                </Space>
+              ),
               children: (
-                <Card size="small" bordered={false} styles={{ body: { paddingTop: 8 } }}>
+                <Card
+                  size="small"
+                  bordered={false}
+                  style={{
+                    borderRadius: 18,
+                    background: 'linear-gradient(180deg, rgba(29,143,207,0.06), rgba(255,255,255,1))',
+                    border: '1px solid rgba(29,143,207,0.10)',
+                  }}
+                  styles={{ body: { padding: 14 } }}
+                >
                   {canWrite ? (
                     <Form form={basicForm} layout="vertical" requiredMark="optional" colon={false}>
+                      <Space align="center" style={{ width: '100%', justifyContent: 'space-between', marginBottom: 10 }}>
+                        <Space size={10} align="center">
+                          <FileTextOutlined style={{ color: C.primary }} />
+                          <div>
+                            <Typography.Text strong>Thông tin đề</Typography.Text>
+                            <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                              Thiết lập nhanh các thông tin hiển thị của đề
+                            </Typography.Text>
+                          </div>
+                        </Space>
+                        <Button
+                          aria-label="Lưu thông tin đề"
+                          type="primary"
+                          icon={<SaveOutlined />}
+                          onClick={saveExamBasic}
+                          loading={savingBasic}
+                          disabled={editLocked}
+                          style={BTN.primary}
+                        >
+                          Lưu thay đổi
+                        </Button>
+                      </Space>
                       <Row gutter={[16, 0]}>
                         <Col xs={24} lg={14}>
                           <Form.Item
                             name="title"
                             label={
                               <Space size={6}>
-                                <FormOutlined />
+                                <EditOutlined style={{ color: C.primary }} />
                                 Tiêu đề
                               </Space>
                             }
                             rules={[{ required: true, message: 'Nhập tiêu đề' }]}
                           >
                             <Input
-                              prefix={<FormOutlined />}
+                              prefix={<EditOutlined style={{ color: 'rgba(0,0,0,0.45)' }} />}
                               placeholder="Tiêu đề đề thi"
                               disabled={loading || savingBasic || editLocked}
                             />
@@ -1254,7 +1915,7 @@ export default function ExamDetailPage() {
                             name="displayMode"
                             label={
                               <Space size={6}>
-                                <AppstoreOutlined />
+                                <AppstoreOutlined style={{ color: C.primary }} />
                                 Loại hiển thị
                               </Space>
                             }
@@ -1274,7 +1935,7 @@ export default function ExamDetailPage() {
                             name="instruction"
                             label={
                               <Space size={6}>
-                                <FileTextOutlined />
+                                <InfoCircleOutlined style={{ color: C.primary }} />
                                 Hướng dẫn
                               </Space>
                             }
@@ -1287,9 +1948,6 @@ export default function ExamDetailPage() {
                           </Form.Item>
                         </Col>
                       </Row>
-                      <Button type="primary" onClick={saveExamBasic} loading={savingBasic} disabled={editLocked}>
-                        Lưu thông tin đề
-                      </Button>
                     </Form>
                   ) : (
                     <Space direction="vertical" size="small" style={{ width: '100%' }}>
@@ -1305,16 +1963,52 @@ export default function ExamDetailPage() {
             },
             {
               key: 'scope',
-              label: 'Phạm vi đơn vị & lượt thi',
+              label: (
+                <Space size={8}>
+                  <TeamOutlined style={{ color: C.primary }} />
+                  Phạm vi đơn vị & lượt thi
+                </Space>
+              ),
               children: (
-                <Card size="small" bordered={false} styles={{ body: { paddingTop: 8 } }}>
+                <Card
+                  size="small"
+                  bordered={false}
+                  style={{
+                    borderRadius: 18,
+                    background: 'linear-gradient(180deg, rgba(0,0,0,0.02), rgba(255,255,255,1))',
+                    border: '1px solid rgba(0,0,0,0.08)',
+                  }}
+                  styles={{ body: { padding: 14 } }}
+                >
                   {canWrite ? (
                     <Form form={settingsForm} layout="vertical" requiredMark="optional" colon={false}>
+                      <Space align="center" style={{ width: '100%', justifyContent: 'space-between', marginBottom: 10 }}>
+                        <Space size={10} align="center">
+                          <TeamOutlined style={{ color: C.primary }} />
+                          <div>
+                            <Typography.Text strong>Phạm vi & lượt thi</Typography.Text>
+                            <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                              Giới hạn đơn vị được phép thi và số lượt tối đa mỗi thí sinh
+                            </Typography.Text>
+                          </div>
+                        </Space>
+                        <Button
+                          aria-label="Lưu cài đặt"
+                          type="primary"
+                          icon={<SaveOutlined />}
+                          onClick={saveExamAccessSettings}
+                          loading={savingSettings}
+                          disabled={editLocked}
+                          style={BTN.primary}
+                        >
+                          Lưu cài đặt
+                        </Button>
+                      </Space>
                       <Form.Item
                         name="departmentIds"
                         label={
                           <Space size={6}>
-                            <TeamOutlined />
+                            <TeamOutlined style={{ color: C.primary }} />
                             Đơn vị được phép thi
                           </Space>
                         }
@@ -1328,34 +2022,34 @@ export default function ExamDetailPage() {
                           options={departments.map((d) => ({ value: d.id, label: d.name }))}
                         />
                       </Form.Item>
-                      <Space style={{ display: 'flex' }} size={12} align="start" wrap>
-                        <Form.Item
-                          name="maxAttemptsPerUser"
-                          label={
-                            <Space size={6}>
-                              <NumberOutlined />
-                              Tối đa lượt / user
-                            </Space>
-                          }
-                          style={{ flex: 1, minWidth: 180 }}
-                        >
-                          <InputNumber min={1} placeholder="Không giới hạn" style={{ width: '100%' }} />
-                        </Form.Item>
-                      </Space>
-                      <Form.Item
-                        name="availability"
-                        label={
-                          <Space size={6}>
-                            <CalendarOutlined />
-                            Cửa sổ mở đề (bắt đầu — kết thúc)
-                          </Space>
-                        }
-                      >
-                        <DatePicker.RangePicker showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
-                      </Form.Item>
-                      <Button type="primary" onClick={saveExamAccessSettings} loading={savingSettings}>
-                        Lưu cài đặt
-                      </Button>
+                      <Row gutter={[12, 0]}>
+                        <Col xs={24} lg={8}>
+                          <Form.Item
+                            name="maxAttemptsPerUser"
+                            label={
+                              <Space size={6}>
+                                <NumberOutlined style={{ color: C.primary }} />
+                                Tối đa lượt / user
+                              </Space>
+                            }
+                          >
+                            <InputNumber min={1} placeholder="Không giới hạn" style={{ width: '100%' }} />
+                          </Form.Item>
+                        </Col>
+                        <Col xs={24} lg={16}>
+                          <Form.Item
+                            name="availability"
+                            label={
+                              <Space size={6}>
+                                <CalendarTwoTone twoToneColor={C.primary} />
+                                Cửa sổ mở đề (bắt đầu — kết thúc)
+                              </Space>
+                            }
+                          >
+                            <DatePicker.RangePicker showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
+                          </Form.Item>
+                        </Col>
+                      </Row>
                     </Form>
                   ) : (
                     <Space direction="vertical" size="small" style={{ width: '100%' }}>
@@ -1382,9 +2076,23 @@ export default function ExamDetailPage() {
             },
             {
               key: 'attempts',
-              label: 'Lượt thi gần đây',
+              label: (
+                <Space size={8}>
+                  <HistoryOutlined style={{ color: C.primary }} />
+                  Lượt thi gần đây
+                </Space>
+              ),
               children: (
-                <Card bordered={false} loading={loading} styles={{ body: { paddingTop: 8 } }}>
+                <Card
+                  bordered={false}
+                  loading={loading}
+                  style={{
+                    borderRadius: 18,
+                    background: 'linear-gradient(180deg, rgba(0,0,0,0.02), rgba(255,255,255,1))',
+                    border: '1px solid rgba(0,0,0,0.08)',
+                  }}
+                  styles={{ body: { padding: 14 } }}
+                >
                   <Table
                     rowKey="id"
                     size="small"
@@ -1427,10 +2135,7 @@ export default function ExamDetailPage() {
         okButtonProps={{ disabled: editLocked }}
         destroyOnClose
       >
-        <Form form={secForm} layout="vertical" initialValues={{ orderIndex: 0 }}>
-          <Form.Item name="orderIndex" label="Thứ tự" rules={[{ required: true }]}>
-            <InputNumber min={0} style={{ width: '100%' }} />
-          </Form.Item>
+        <Form form={secForm} layout="vertical">
           <Form.Item name="code" label="Mã phần" rules={[{ required: true }]}>
             <Input placeholder="VD: TN" />
           </Form.Item>
@@ -1441,7 +2146,7 @@ export default function ExamDetailPage() {
             name="instruction"
             label={
               <Space size={6}>
-                <FileTextOutlined />
+                <FileTextTwoTone twoToneColor={C.primary} />
                 Hướng dẫn
               </Space>
             }
@@ -1452,44 +2157,67 @@ export default function ExamDetailPage() {
       </Modal>
 
       <Modal
-        title="Tạo pool trong phần"
+        title="Tạo nhóm câu trong phần"
         open={groupOpen}
         onCancel={() => setGroupOpen(false)}
         onOk={addPoolGroup}
         okText="Tạo"
         okButtonProps={{ disabled: editLocked }}
         destroyOnClose
+        afterOpenChange={(open) => open && resetQuestionPickerFilters()}
       >
-        <Form form={groupForm} layout="vertical" initialValues={{ pickCount: 1 }}>
+        <Form form={groupForm} layout="vertical" initialValues={{ questionIds: [] }}>
           <Form.Item name="code" label="Mã pool" rules={[{ required: true }]}>
             <Input placeholder="VD: P01" />
           </Form.Item>
-          <Form.Item name="pickCount" label="Số câu lấy random mỗi lượt" rules={[{ required: true }]}>
-            <InputNumber min={1} style={{ width: '100%' }} />
+          <Form.Item label="Chọn câu cho nhóm" extra="Lọc theo chủ đề / loại / độ khó rồi chọn câu. Có thể thêm/gỡ câu sau khi tạo.">
+            {questionPickerFiltersRow}
+            {questionPickerHint}
+            <Form.Item name="questionIds" noStyle>
+              <Select
+                mode="multiple"
+                showSearch
+                allowClear
+                optionFilterProp="label"
+                placeholder="Chọn câu (tuỳ chọn)"
+                disabled={editLocked}
+                options={filteredQuestionsForPicker.map((q) => ({
+                  value: q.id,
+                  label: formatQuestionPickLabel(q, 80),
+                }))}
+              />
+            </Form.Item>
           </Form.Item>
         </Form>
       </Modal>
 
       <Modal
-        title="Thêm câu vào pool"
+        title="Thêm câu vào nhóm"
         open={memberOpen}
         onCancel={() => setMemberOpen(false)}
         onOk={addPoolMember}
         okText="Thêm"
         okButtonProps={{ disabled: editLocked }}
         destroyOnClose
+        afterOpenChange={(open) => open && resetQuestionPickerFilters()}
       >
         <Form form={memberForm} layout="vertical">
-          <Form.Item name="questionId" label="Câu hỏi" rules={[{ required: true }]}>
-            <Select
-              showSearch
-              optionFilterProp="label"
-              disabled={editLocked}
-              options={questions.map((q) => ({
-                value: q.id,
-                label: `${questionTypeLabel(q.type)} — ${q.content.slice(0, 60)}…`,
-              }))}
-            />
+          <Form.Item label="Câu hỏi" required>
+            {questionPickerFiltersRow}
+            {questionPickerHint}
+            <Form.Item name="questionIds" noStyle rules={[{ required: true, message: 'Chọn câu hỏi' }]}>
+              <Select
+                mode="multiple"
+                showSearch
+                optionFilterProp="label"
+                disabled={editLocked}
+                placeholder="Chọn câu"
+                options={filteredQuestionsForPicker.map((q) => ({
+                  value: q.id,
+                  label: formatQuestionPickLabel(q, 60),
+                }))}
+              />
+            </Form.Item>
           </Form.Item>
         </Form>
       </Modal>
@@ -1503,27 +2231,29 @@ export default function ExamDetailPage() {
         okButtonProps={{ disabled: editLocked }}
         destroyOnClose
       >
-        <Form form={poolSlotForm} layout="vertical" initialValues={{ orderIndex: 0, points: 1 }}>
+        <Form form={poolSlotForm} layout="vertical" initialValues={{ points: 1 }}>
           <Form.Item name="sectionId" label="Phần thi" rules={[{ required: true }]}>
             <Select
+              onChange={() => poolSlotForm.setFieldsValue({ groupId: undefined as unknown as string })}
               options={(exam?.sections || []).map((s) => ({
                 value: s.id,
                 label: `${s.code} — ${s.title}`,
               }))}
             />
           </Form.Item>
-          <Form.Item name="groupId" label="Pool" rules={[{ required: true }]}>
+          <Form.Item name="groupId" label="Nhóm" rules={[{ required: true }]}>
             <Select
-              options={(exam?.sections || [])
-                .flatMap((s) => (s.examQuestionGroups || []).map((g) => ({ ...g, sec: s.code })))
-                .map((g) => ({
-                  value: g.id,
-                  label: `${g.sec} / ${g.code} (lấy ${g.pickCount})`,
-                }))}
+              placeholder={poolSlotSectionId ? 'Chọn nhóm trong phần' : 'Chọn phần thi trước'}
+              disabled={!poolSlotSectionId}
+              options={
+                (exam?.sections || [])
+                  .find((s) => s.id === poolSlotSectionId)
+                  ?.examQuestionGroups?.map((g) => ({
+                    value: g.id,
+                    label: `${g.code} (lấy ${g.pickCount})`,
+                  })) || []
+              }
             />
-          </Form.Item>
-          <Form.Item name="orderIndex" label="Thứ tự trong phần" rules={[{ required: true }]}>
-            <InputNumber min={0} style={{ width: '100%' }} />
           </Form.Item>
           <Form.Item name="points" label="Điểm mỗi câu được chọn" rules={[{ required: true }]}>
             <InputNumber min={0} step={0.25} style={{ width: '100%' }} />
@@ -1539,8 +2269,9 @@ export default function ExamDetailPage() {
         okText="Thêm"
         okButtonProps={{ disabled: editLocked }}
         destroyOnClose
+        afterOpenChange={(open) => open && resetQuestionPickerFilters()}
       >
-        <Form form={slotForm} layout="vertical" initialValues={{ orderIndex: 0, points: 1 }}>
+        <Form form={slotForm} layout="vertical" initialValues={{ points: 1 }}>
           <Form.Item name="sectionId" label="Phần thi" rules={[{ required: true }]}>
             <Select
               options={(exam?.sections || []).map((s) => ({
@@ -1549,21 +2280,24 @@ export default function ExamDetailPage() {
               }))}
             />
           </Form.Item>
-          <Form.Item name="orderIndex" label="Thứ tự trong phần" rules={[{ required: true }]}>
-            <InputNumber min={0} style={{ width: '100%' }} />
-          </Form.Item>
           <Form.Item name="points" label="Điểm" rules={[{ required: true }]}>
             <InputNumber min={0} step={0.25} style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="questionId" label="Câu hỏi" rules={[{ required: true }]}>
-            <Select
-              showSearch
-              optionFilterProp="label"
-              options={questions.map((q) => ({
-                value: q.id,
-                label: `${questionTypeLabel(q.type)} — ${q.content.slice(0, 60)}…`,
-              }))}
-            />
+          <Form.Item label="Câu hỏi" required>
+            {questionPickerFiltersRow}
+            {questionPickerHint}
+            <Form.Item name="questionIds" noStyle rules={[{ required: true, message: 'Chọn câu hỏi' }]}>
+              <Select
+                mode="multiple"
+                showSearch
+                optionFilterProp="label"
+                placeholder="Chọn câu"
+                options={filteredQuestionsForPicker.map((q) => ({
+                  value: q.id,
+                  label: formatQuestionPickLabel(q, 60),
+                }))}
+              />
+            </Form.Item>
           </Form.Item>
         </Form>
       </Modal>

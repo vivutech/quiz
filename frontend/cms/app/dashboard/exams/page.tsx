@@ -1,7 +1,21 @@
 ﻿'use client';
 
-import { DeleteOutlined, EditOutlined, EyeOutlined, FileTextOutlined, PlusOutlined, ReloadOutlined, RocketOutlined } from '@ant-design/icons';
-import { Button, DatePicker, Empty, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, Tooltip, Typography, message } from 'antd';
+import {
+  AppstoreTwoTone,
+  CalendarTwoTone,
+  ClockCircleTwoTone,
+  DeleteOutlined,
+  EditOutlined,
+  EyeOutlined,
+  FileTextTwoTone,
+  FormOutlined,
+  NumberOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  RocketOutlined,
+  TeamOutlined,
+} from '@ant-design/icons';
+import { Button, Card, Col, DatePicker, Divider, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Table, Tag, Tooltip, Typography, message } from 'antd';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import Link from 'next/link';
@@ -152,7 +166,7 @@ export default function ExamsPage() {
   return (
     <>
       <DashboardListShell
-        icon={<FileTextOutlined />}
+        icon={<FileTextTwoTone twoToneColor={C.primary} />}
         title="Đề thi"
         description="Tạo đề, gắn câu hỏi hoặc pool, xuất bản. Học viên chỉ thấy đề PUBLISHED và theo đơn vị (để trống = mọi đơn vị)."
         headerExtra={
@@ -195,7 +209,7 @@ export default function ExamsPage() {
           loading={loading}
           dataSource={rows}
           size="middle"
-          scroll={{ x: 1120 }}
+          scroll={{ x: 980 }}
           pagination={bindAntTablePagination(tablePg, setTablePg, {
             showSizeChanger: true,
             pageSizeOptions: ['10', '20', '40'],
@@ -236,6 +250,117 @@ export default function ExamsPage() {
               ),
             },
             {
+              title: 'Thông tin',
+              width: 280,
+              render: (_, r) => {
+                const list = r.examDepartments ?? [];
+                const deptEl = (() => {
+                  if (!list.length) {
+                    return (
+                      <Tag
+                        style={{
+                          margin: 0,
+                          borderRadius: 8,
+                          color: C.primary,
+                          background: 'rgba(29,143,207,0.08)',
+                          border: 'none',
+                        }}
+                      >
+                        Tất cả đơn vị
+                      </Tag>
+                    );
+                  }
+                  const tags = list.map((x) => x.department.name);
+                  const shown = tags.slice(0, 2).join(', ');
+                  const rest = tags.length - 2;
+                  return (
+                    <Tooltip title={tags.join(', ')}>
+                      <Typography.Text type="secondary" ellipsis style={{ fontSize: 13 }}>
+                        {shown}
+                        {rest > 0 ? ` +${rest}` : ''}
+                      </Typography.Text>
+                    </Tooltip>
+                  );
+                })();
+                const attemptsUser = r.maxAttemptsPerUser != null ? String(r.maxAttemptsPerUser) : '—';
+                const mins = r.timeLimitMins != null ? String(r.timeLimitMins) : '—';
+                const creator = r.createdBy?.fullName ?? '—';
+                return (
+                  <Space direction="vertical" size={4} style={{ width: '100%', maxWidth: 320 }}>
+                    <div style={{ minWidth: 0 }}>{deptEl}</div>
+                    <Space direction="vertical" size={2}>
+                      <Space size={6} wrap>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          Số lần có thể thi:
+                        </Typography.Text>
+                        <Tag
+                          style={{
+                            margin: 0,
+                            borderRadius: 999,
+                            padding: '1px 10px',
+                            border: 'none',
+                            background: 'rgba(29,143,207,0.10)',
+                            color: C.primary,
+                            fontWeight: 700,
+                          }}
+                        >
+                          {attemptsUser}
+                        </Tag>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          lượt
+                        </Typography.Text>
+                      </Space>
+                      <Space size={6} wrap>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          Thời gian thi:
+                        </Typography.Text>
+                        <Tag
+                          style={{
+                            margin: 0,
+                            borderRadius: 999,
+                            padding: '1px 10px',
+                            border: 'none',
+                            background: 'rgba(250,140,22,0.12)',
+                            color: 'rgba(250,140,22,1)',
+                            fontWeight: 700,
+                          }}
+                        >
+                          {mins}
+                        </Tag>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          phút
+                        </Typography.Text>
+                      </Space>
+                    </Space>
+                    <Typography.Text type="secondary" ellipsis title={creator} style={{ fontSize: 12 }}>
+                      Người tạo: <span style={{ color: 'rgba(0,0,0,0.88)', fontWeight: 600 }}>{creator}</span>
+                    </Typography.Text>
+                  </Space>
+                );
+              },
+            },
+            {
+              title: 'Tổng số lượt đã thi',
+              dataIndex: ['_count', 'attempts'],
+              width: 96,
+              align: 'center',
+              render: (n: number) => (
+                <Tag
+                  style={{
+                    margin: 0,
+                    borderRadius: 999,
+                    padding: '2px 10px',
+                    fontWeight: 600,
+                    border: 'none',
+                    background: 'linear-gradient(135deg, rgba(29,143,207,0.12), rgba(46,171,226,0.08))',
+                    color: C.primary,
+                  }}
+                >
+                  {n}
+                </Tag>
+              ),
+            },
+            {
               title: 'Trạng thái',
               dataIndex: 'status',
               width: 148,
@@ -260,76 +385,6 @@ export default function ExamsPage() {
               },
             },
             {
-              title: 'Đơn vị',
-              width: 200,
-              ellipsis: true,
-              render: (_, r) => {
-                const list = r.examDepartments ?? [];
-                if (!list.length) {
-                  return (
-                    <Tag style={{ margin: 0, borderRadius: 8, color: C.primary, background: 'rgba(29,143,207,0.08)', border: 'none' }}>
-                      Tất cả
-                    </Tag>
-                  );
-                }
-                const tags = list.map((x) => x.department.name);
-                const shown = tags.slice(0, 2).join(', ');
-                const rest = tags.length - 2;
-                return (
-                  <Tooltip title={tags.join(', ')}>
-                    <Typography.Text type="secondary" ellipsis style={{ fontSize: 13 }}>
-                      {shown}
-                      {rest > 0 ? ` +${rest}` : ''}
-                    </Typography.Text>
-                  </Tooltip>
-                );
-              },
-            },
-            {
-              title: 'Lượt / user',
-              width: 100,
-              align: 'center',
-              render: (_, r) => (
-                <Typography.Text type="secondary">{r.maxAttemptsPerUser != null ? r.maxAttemptsPerUser : '—'}</Typography.Text>
-              ),
-            },
-            {
-              title: 'Phút',
-              dataIndex: 'timeLimitMins',
-              width: 72,
-              align: 'center',
-              render: (v: number | null) => (
-                <Typography.Text type="secondary">{v != null ? v : '—'}</Typography.Text>
-              ),
-            },
-            {
-              title: 'Lượt thi',
-              dataIndex: ['_count', 'attempts'],
-              width: 96,
-              align: 'center',
-              render: (n: number) => (
-                <Tag
-                  style={{
-                    margin: 0,
-                    borderRadius: 999,
-                    padding: '2px 10px',
-                    fontWeight: 600,
-                    border: 'none',
-                    background: 'linear-gradient(135deg, rgba(29,143,207,0.12), rgba(46,171,226,0.08))',
-                    color: C.primary,
-                  }}
-                >
-                  {n}
-                </Tag>
-              ),
-            },
-            {
-              title: 'Người tạo',
-              dataIndex: ['createdBy', 'fullName'],
-              ellipsis: true,
-              render: (name: string) => <Typography.Text type="secondary">{name}</Typography.Text>,
-            },
-            {
               title: 'Thao tác',
               key: 'actions',
               width: 168,
@@ -347,27 +402,27 @@ export default function ExamsPage() {
                     },
                     ...(canPublish && r.status !== 'PUBLISHED'
                       ? [
-                          {
-                            key: 'publish',
-                            tooltip: 'Xuất bản',
-                            icon: <RocketOutlined style={{ fontSize: 15 }} />,
-                            onClick: () => publishExam(r),
-                            tone: 'emerald' as const,
-                          },
-                        ]
+                        {
+                          key: 'publish',
+                          tooltip: 'Xuất bản',
+                          icon: <RocketOutlined style={{ fontSize: 15 }} />,
+                          onClick: () => publishExam(r),
+                          tone: 'emerald' as const,
+                        },
+                      ]
                       : []),
                     ...(canDelete
                       ? r.status !== 'PUBLISHED' && (r._count?.attempts ?? 0) === 0
                         ? [
-                            {
-                              key: 'delete',
-                              tooltip: 'Xóa đề thi',
-                              icon: <DeleteOutlined style={{ fontSize: 15 }} />,
-                              onClick: () => deleteExam(r),
-                              danger: true,
-                              tone: 'danger' as const,
-                            },
-                          ]
+                          {
+                            key: 'delete',
+                            tooltip: 'Xóa đề thi',
+                            icon: <DeleteOutlined style={{ fontSize: 15 }} />,
+                            onClick: () => deleteExam(r),
+                            danger: true,
+                            tone: 'danger' as const,
+                          },
+                        ]
                         : []
                       : []),
                   ]}
@@ -379,70 +434,205 @@ export default function ExamsPage() {
       </DashboardListShell>
 
       <Modal
-        title="Tạo đề mới"
+        title={
+          <Space direction="vertical" size={2} style={{ width: '100%' }}>
+            <Space size={10} align="center">
+              <span
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 12,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: 'linear-gradient(135deg, rgba(29,143,207,0.18), rgba(46,171,226,0.10))',
+                  border: '1px solid rgba(29,143,207,0.18)',
+                }}
+              >
+                <FormOutlined style={{ color: C.primary }} />
+              </span>
+              <Typography.Text style={{ fontSize: 16, fontWeight: 700, color: C.ink }}>
+                Tạo đề mới
+              </Typography.Text>
+            </Space>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              Thiết lập nhanh thông tin cơ bản, phạm vi đơn vị và giới hạn lượt thi.
+            </Typography.Text>
+          </Space>
+        }
         open={open}
         onCancel={() => setOpen(false)}
-        onOk={onCreate}
-        okText="Tạo"
         destroyOnClose
-        width={640}
-        okButtonProps={{
-          disabled: !canWrite,
-          style: {
-            borderRadius: 10,
-            fontWeight: 600,
-            minWidth: 120,
-            background: 'linear-gradient(135deg, #1d8fcf 0%, #2eabe2 100%)',
-            border: 'none',
-            boxShadow: '0 6px 18px rgba(29, 143, 207, 0.35)',
-          },
-        }}
+        width={980}
+        style={{ maxWidth: 'calc(100vw - 32px)' }}
+        footer={[
+          <Button key="cancel" onClick={() => setOpen(false)} style={{ borderRadius: 10 }}>
+            Hủy
+          </Button>,
+          <Button
+            key="create"
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={onCreate}
+            disabled={!canWrite}
+            style={{
+              borderRadius: 10,
+              fontWeight: 700,
+              minWidth: 140,
+              background: 'linear-gradient(135deg, #1d8fcf 0%, #2eabe2 100%)',
+              border: 'none',
+              boxShadow: '0 8px 22px rgba(29, 143, 207, 0.28)',
+            }}
+          >
+            Tạo đề
+          </Button>,
+        ]}
         styles={{
-          content: { borderRadius: 16, overflow: 'hidden' },
-          header: { background: 'linear-gradient(90deg, rgba(29,143,207,0.08), transparent)' },
+          content: { borderRadius: 18, overflow: 'hidden' },
+          header: { paddingBottom: 10, background: 'linear-gradient(90deg, rgba(29,143,207,0.10), transparent)' },
+          body: { paddingTop: 14 },
         }}
       >
-        <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ displayMode: 'ONE_BY_ONE' }}>
-          <Form.Item name="title" label="Tiêu đề" rules={[{ required: true, message: 'Nhập tiêu đề' }]}>
-            <Input placeholder="Tên đề thi" style={{ borderRadius: 10 }} />
-          </Form.Item>
-          <Form.Item name="instruction" label="Hướng dẫn">
-            <Input.TextArea rows={3} placeholder="Hướng dẫn cho thí sinh (tuỳ chọn)" style={{ borderRadius: 10 }} />
-          </Form.Item>
-          <Form.Item
-            name="departmentIds"
-            label="Đơn vị được phép thi"
-            extra="Không chọn = mọi đơn vị. Chọn một hoặc nhiều đơn vị để giới hạn."
-          >
-            <Select
-              mode="multiple"
-              allowClear
-              placeholder="Tất cả đơn vị"
-              optionFilterProp="label"
-              options={departments.map((d) => ({ value: d.id, label: d.name }))}
-              style={{ borderRadius: 10 }}
-            />
-          </Form.Item>
-          <Space style={{ display: 'flex' }} size={12} align="start" wrap>
-            <Form.Item name="maxAttemptsPerUser" label="Tối đa lượt / user" style={{ flex: 1, minWidth: 160 }}>
-              <InputNumber min={1} placeholder="Không giới hạn" style={{ width: '100%', borderRadius: 10 }} />
-            </Form.Item>
-            <Form.Item name="timeLimitMins" label="Giới hạn thời gian (phút)" style={{ flex: 1, minWidth: 160 }}>
-              <InputNumber min={1} style={{ width: '100%', borderRadius: 10 }} />
-            </Form.Item>
-          </Space>
-          <Form.Item name="availability" label="Cửa sổ mở đề (bắt đầu — kết thúc)">
-            <DatePicker.RangePicker showTime style={{ width: '100%', borderRadius: 10 }} format="DD/MM/YYYY HH:mm" />
-          </Form.Item>
-          <Form.Item name="displayMode" label="Hiển thị">
-            <Select
-              options={[
-                { value: 'ONE_BY_ONE', label: 'Từng câu' },
-                { value: 'ALL_IN_ONE', label: 'Tất cả trên một trang' },
-              ]}
-              style={{ borderRadius: 10 }}
-            />
-          </Form.Item>
+        <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ displayMode: 'ONE_BY_ONE' }} size="large">
+          <Row gutter={[16, 16]}>
+            <Col xs={24} md={14}>
+              <Card
+                size="small"
+                bordered={false}
+                style={{
+                  height: '100%',
+                  borderRadius: 16,
+                  background: 'linear-gradient(180deg, rgba(29,143,207,0.06), rgba(255,255,255,1))',
+                  border: '1px solid rgba(29,143,207,0.10)',
+                }}
+                styles={{ body: { padding: 14 } }}
+              >
+                <Typography.Text style={{ fontWeight: 800, color: C.ink }}>Thông tin cơ bản</Typography.Text>
+                <Divider style={{ margin: '10px 0 14px' }} />
+
+                <Form.Item
+                  name="title"
+                  label={
+                    <Space size={8}>
+                      <FormOutlined style={{ color: C.primary }} />
+                      Tiêu đề
+                    </Space>
+                  }
+                  rules={[{ required: true, message: 'Nhập tiêu đề' }]}
+                >
+                  <Input placeholder="Tên đề thi" style={{ borderRadius: 12 }} />
+                </Form.Item>
+
+                <Row gutter={[12, 0]}>
+                  <Col span={12}>
+                    <Form.Item
+                      name="displayMode"
+                      label={
+                        <Space size={8}>
+                          <AppstoreTwoTone twoToneColor={C.primary} />
+                          Hiển thị
+                        </Space>
+                      }
+                    >
+                      <Select
+                        options={[
+                          { value: 'ONE_BY_ONE', label: 'Từng câu' },
+                          { value: 'ALL_IN_ONE', label: 'Tất cả trên một trang' },
+                        ]}
+                        style={{ borderRadius: 12 }}
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col span={12}>
+                    <Form.Item
+                      name="timeLimitMins"
+                      label={
+                        <Space size={8}>
+                          <ClockCircleTwoTone twoToneColor="#fa8c16" />
+                          Thời gian (phút)
+                        </Space>
+                      }
+                    >
+                      <InputNumber min={1} style={{ width: '100%', borderRadius: 12 }} placeholder="VD: 30" />
+                    </Form.Item>
+                  </Col>
+                </Row>
+
+                <Form.Item
+                  name="instruction"
+                  label={
+                    <Space size={8}>
+                      <FileTextTwoTone twoToneColor={C.primary} />
+                      Hướng dẫn
+                    </Space>
+                  }
+                >
+                  <Input.TextArea rows={3} placeholder="Gợi ý: quy định, cách làm bài, lưu ý…" style={{ borderRadius: 12 }} />
+                </Form.Item>
+              </Card>
+            </Col>
+
+            <Col xs={24} md={10}>
+              <Card
+                size="small"
+                bordered={false}
+                style={{
+                  height: '100%',
+                  borderRadius: 16,
+                  background: 'linear-gradient(180deg, rgba(0,0,0,0.02), rgba(255,255,255,1))',
+                  border: '1px solid rgba(0,0,0,0.08)',
+                }}
+                styles={{ body: { padding: 14 } }}
+              >
+                <Typography.Text style={{ fontWeight: 800, color: C.ink }}>Phạm vi & giới hạn</Typography.Text>
+                <Divider style={{ margin: '10px 0 14px' }} />
+
+                <Form.Item
+                  name="departmentIds"
+                  label={
+                    <Space size={8}>
+                      <TeamOutlined style={{ color: C.primary }} />
+                      Đơn vị
+                    </Space>
+                  }
+                  extra="Không chọn = mọi đơn vị."
+                >
+                  <Select
+                    mode="multiple"
+                    allowClear
+                    placeholder="Tất cả đơn vị"
+                    optionFilterProp="label"
+                    options={departments.map((d) => ({ value: d.id, label: d.name }))}
+                    style={{ borderRadius: 12 }}
+                  />
+                </Form.Item>
+
+                <Form.Item
+                  name="maxAttemptsPerUser"
+                  label={
+                    <Space size={8}>
+                      <NumberOutlined style={{ color: C.primary }} />
+                      Lượt thi / user
+                    </Space>
+                  }
+                >
+                  <InputNumber min={1} placeholder="Không giới hạn" style={{ width: '100%', borderRadius: 12 }} />
+                </Form.Item>
+
+                <Form.Item
+                  name="availability"
+                  label={
+                    <Space size={8}>
+                      <CalendarTwoTone twoToneColor={C.primary} />
+                      Cửa sổ mở đề
+                    </Space>
+                  }
+                >
+                  <DatePicker.RangePicker showTime style={{ width: '100%', borderRadius: 12 }} format="DD/MM/YYYY HH:mm" />
+                </Form.Item>
+              </Card>
+            </Col>
+          </Row>
         </Form>
       </Modal>
     </>
