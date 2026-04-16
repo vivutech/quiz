@@ -12,6 +12,10 @@ import {
   ImportJobStatus,
 } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import {
+  buildAutoSourceQuestionIdPrefix,
+  nextAutoSourceQuestionIdFromExisting,
+} from '../src/questions/source-question-id.util';
 
 const prisma = new PrismaClient();
 
@@ -270,20 +274,32 @@ async function main() {
     catCert = await prisma.category.create({ data: { name: 'Chứng chỉ mẫu' } });
   }
 
-  const topicsData: { catId: string; name: string }[] = [
-    { catId: catEn.id, name: `${SEED_TAG} Ngữ pháp` },
-    { catId: catEn.id, name: `${SEED_TAG} Từ vựng` },
-    { catId: catEn.id, name: `${SEED_TAG} Đọc hiểu` },
-    { catId: catOffice.id, name: `${SEED_TAG} Microsoft Excel` },
-    { catId: catOffice.id, name: `${SEED_TAG} Microsoft Word` },
-    { catId: catCert.id, name: 'Kiến thức chung' },
+  const topicsData: { catId: string; name: string; code: string }[] = [
+    { catId: catEn.id, name: `${SEED_TAG} Ngữ pháp`, code: 'SEED-GRAMMAR' },
+    { catId: catEn.id, name: `${SEED_TAG} Từ vựng`, code: 'SEED-VOCAB' },
+    { catId: catEn.id, name: `${SEED_TAG} Đọc hiểu`, code: 'SEED-READING' },
+    { catId: catOffice.id, name: `${SEED_TAG} Microsoft Excel`, code: 'SEED-EXCEL' },
+    { catId: catOffice.id, name: `${SEED_TAG} Microsoft Word`, code: 'SEED-WORD' },
+    { catId: catCert.id, name: 'Kiến thức chung', code: 'SEED-GENERAL' },
   ];
 
-  const topics: { id: string; name: string }[] = [];
+  const topics: { id: string; name: string; code: string | null; category: { name: string } }[] = [];
   for (const t of topicsData) {
-    let tp = await prisma.topic.findFirst({ where: { categoryId: t.catId, name: t.name } });
+    let tp = await prisma.topic.findFirst({
+      where: { categoryId: t.catId, name: t.name },
+      include: { category: { select: { name: true } } },
+    });
     if (!tp) {
-      tp = await prisma.topic.create({ data: { categoryId: t.catId, name: t.name } });
+      tp = await prisma.topic.create({
+        data: { categoryId: t.catId, name: t.name, code: t.code },
+        include: { category: { select: { name: true } } },
+      });
+    } else if (tp.code !== t.code) {
+      tp = await prisma.topic.update({
+        where: { id: tp.id },
+        data: { code: t.code },
+        include: { category: { select: { name: true } } },
+      });
     }
     topics.push(tp);
   }
@@ -314,19 +330,33 @@ async function main() {
     catInsProgram = await prisma.category.create({ data: { name: `${SEED_TAG} BH — Chương trình đào tạo bán hàng` } });
   }
 
-  const insTopicsData: { catId: string; name: string }[] = [
-    { catId: catInsAgent.id, name: `${SEED_TAG} BH / Sản phẩm` },
-    { catId: catInsAgent.id, name: `${SEED_TAG} BH / Nghiệp vụ hợp đồng` },
-    { catId: catInsCompliance.id, name: `${SEED_TAG} BH / Quy định pháp lý` },
-    { catId: catInsCompliance.id, name: `${SEED_TAG} BH / Đạo đức & tuân thủ` },
-    { catId: catInsProgram.id, name: `${SEED_TAG} BH / Quy trình bán hàng` },
-    { catId: catInsProgram.id, name: `${SEED_TAG} BH / Tư vấn nhu cầu & chăm sóc` },
+  const insTopicsData: { catId: string; name: string; code: string }[] = [
+    { catId: catInsAgent.id, name: `${SEED_TAG} BH / Sản phẩm`, code: 'SEED-BH-PRODUCT' },
+    { catId: catInsAgent.id, name: `${SEED_TAG} BH / Nghiệp vụ hợp đồng`, code: 'SEED-BH-POLICY' },
+    { catId: catInsCompliance.id, name: `${SEED_TAG} BH / Quy định pháp lý`, code: 'SEED-BH-LAW' },
+    { catId: catInsCompliance.id, name: `${SEED_TAG} BH / Đạo đức & tuân thủ`, code: 'SEED-BH-COMPLIANCE' },
+    { catId: catInsProgram.id, name: `${SEED_TAG} BH / Quy trình bán hàng`, code: 'SEED-BH-SALES' },
+    { catId: catInsProgram.id, name: `${SEED_TAG} BH / Tư vấn nhu cầu & chăm sóc`, code: 'SEED-BH-CARE' },
   ];
 
-  const insTopics: { id: string; name: string }[] = [];
+  const insTopics: { id: string; name: string; code: string | null; category: { name: string } }[] = [];
   for (const t of insTopicsData) {
-    let tp = await prisma.topic.findFirst({ where: { categoryId: t.catId, name: t.name } });
-    if (!tp) tp = await prisma.topic.create({ data: { categoryId: t.catId, name: t.name } });
+    let tp = await prisma.topic.findFirst({
+      where: { categoryId: t.catId, name: t.name },
+      include: { category: { select: { name: true } } },
+    });
+    if (!tp) {
+      tp = await prisma.topic.create({
+        data: { categoryId: t.catId, name: t.name, code: t.code },
+        include: { category: { select: { name: true } } },
+      });
+    } else if (tp.code !== t.code) {
+      tp = await prisma.topic.update({
+        where: { id: tp.id },
+        data: { code: t.code },
+        include: { category: { select: { name: true } } },
+      });
+    }
     insTopics.push(tp);
   }
 
@@ -368,6 +398,28 @@ async function main() {
   }
 
   const tagBy = (n: string) => tags.find((t) => t.name === n)!;
+  const topicMetaById = new Map(
+    [...topics, ...insTopics].map((t) => [
+      t.id,
+      { code: t.code, topicName: t.name, categoryName: t.category.name },
+    ]),
+  );
+
+  async function allocateSeedSourceQuestionId(topicId: string, type: QuestionType) {
+    const meta = topicMetaById.get(topicId);
+    if (!meta?.code) {
+      throw new Error(`Seed topic ${topicId} chưa có code để sinh sourceQuestionId`);
+    }
+    const prefix = buildAutoSourceQuestionIdPrefix(meta.code, type);
+    const existing = await prisma.question.findMany({
+      where: { sourceQuestionId: { startsWith: prefix } },
+      select: { sourceQuestionId: true },
+    });
+    return nextAutoSourceQuestionIdFromExisting(
+      prefix,
+      existing.map((row) => row.sourceQuestionId),
+    );
+  }
 
   type QSeed = {
     key: string;
@@ -633,36 +685,60 @@ async function main() {
   const questions: { id: string; key: string }[] = [];
 
   for (const q of qDefs) {
+    const topicMeta = topicMetaById.get(q.topicId);
+    const poolPath = topicMeta ? `${topicMeta.categoryName} / ${topicMeta.topicName}` : null;
     const existing = await prisma.question.findFirst({
       where: { content: { startsWith: `${SEED_TAG}${q.key}` } },
     });
+    const sourceQuestionId = existing?.sourceQuestionId || (await allocateSeedSourceQuestionId(q.topicId, q.type));
+    let questionId: string;
     if (existing) {
-      questions.push({ id: existing.id, key: q.key });
-      continue;
+      await prisma.question.update({
+        where: { id: existing.id },
+        data: {
+          topicId: q.topicId,
+          type: q.type,
+          content: q.content,
+          sourceQuestionId,
+          poolPath: existing.poolPath ?? poolPath,
+          mediaUrls: [],
+          difficulty: q.difficulty,
+          options: q.options as Prisma.InputJsonValue | undefined,
+          correctAnswer: q.correctAnswer as Prisma.InputJsonValue | undefined,
+          sampleAnswer: q.sampleAnswer,
+          explanation: q.explanation,
+          usageCount: 0,
+        },
+      });
+      questionId = existing.id;
+    } else {
+      const row = await prisma.question.create({
+        data: {
+          topicId: q.topicId,
+          type: q.type,
+          content: q.content,
+          sourceQuestionId,
+          poolPath,
+          mediaUrls: [],
+          difficulty: q.difficulty,
+          options: q.options as Prisma.InputJsonValue | undefined,
+          correctAnswer: q.correctAnswer as Prisma.InputJsonValue | undefined,
+          sampleAnswer: q.sampleAnswer,
+          explanation: q.explanation,
+          usageCount: 0,
+        },
+      });
+      questionId = row.id;
     }
 
-    const row = await prisma.question.create({
-      data: {
-        topicId: q.topicId,
-        type: q.type,
-        content: q.content,
-        mediaUrls: [],
-        difficulty: q.difficulty,
-        options: q.options as Prisma.InputJsonValue | undefined,
-        correctAnswer: q.correctAnswer as Prisma.InputJsonValue | undefined,
-        sampleAnswer: q.sampleAnswer,
-        explanation: q.explanation,
-        usageCount: 0,
-      },
-    });
-    questions.push({ id: row.id, key: q.key });
+    questions.push({ id: questionId, key: q.key });
 
     for (const tn of q.tagNames) {
       const tid = tagBy(tn).id;
       await prisma.questionTag.upsert({
-        where: { questionId_tagId: { questionId: row.id, tagId: tid } },
+        where: { questionId_tagId: { questionId, tagId: tid } },
         update: {},
-        create: { questionId: row.id, tagId: tid },
+        create: { questionId, tagId: tid },
       });
     }
   }

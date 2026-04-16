@@ -15,6 +15,24 @@ export class CreateQuestionDto {
   @IsString()
   content: string;
 
+  @ApiPropertyOptional({
+    description:
+      "Mã câu (Question ID). Để trống: hệ thống tự sinh TOPIC_CODE-TYPE_CODE-00001 (chủ đề phải có code). Có giá trị: phải duy nhất.",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  sourceQuestionId?: string;
+
+  @ApiPropertyOptional({
+    description:
+      "Chuỗi phân cấp gộp từ các cột Question Pool Level 1..N (ví dụ: BỘ CÂU HỎI / Luật / ...).",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  poolPath?: string;
+
   @ApiProperty({ enum: QuestionDifficulty })
   @IsEnum(QuestionDifficulty)
   difficulty: QuestionDifficulty;

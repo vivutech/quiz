@@ -10,7 +10,7 @@
 ```bash
 npm install
 npx prisma generate
-npm run prisma:setup   # generate + db push + seed
+npm run prisma:setup   # generate + db push + apply legacy patch + seed
 npm run start:dev
 ```
 

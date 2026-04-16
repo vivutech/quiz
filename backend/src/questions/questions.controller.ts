@@ -21,6 +21,28 @@ export class QuestionsController {
     return this.questions.findAll(topicId);
   }
 
+  @Get('duplicates')
+  @Permissions('questions:read')
+  @ApiOperation({ summary: 'Phát hiện câu hỏi trùng (id/fingerprint/fuzzy)' })
+  findDuplicates(
+    @Query('topicId') topicId?: string,
+    @Query('mode') mode?: 'id' | 'fingerprint' | 'fuzzy' | 'all',
+    @Query('threshold') threshold?: string,
+    @Query('maxN') maxN?: string,
+    @Query('maxPairs') maxPairs?: string,
+  ) {
+    const th = threshold != null ? Number(threshold) : undefined;
+    const n = maxN != null ? Number(maxN) : undefined;
+    const p = maxPairs != null ? Number(maxPairs) : undefined;
+    return this.questions.findDuplicates({
+      topicId: topicId || undefined,
+      mode,
+      threshold: Number.isFinite(th) ? th : undefined,
+      maxN: Number.isFinite(n) ? n : undefined,
+      maxPairs: Number.isFinite(p) ? p : undefined,
+    });
+  }
+
   @Get(':id')
   @Permissions('questions:read')
   @ApiOperation({ summary: 'Chi tiết câu hỏi' })

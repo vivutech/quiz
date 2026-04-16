@@ -88,13 +88,66 @@ export class ExamAttemptsService {
 
   /** Giáo viên / admin: lượt thi theo đề */
   async listByExam(examId: string) {
-    return this.prisma.examAttempt.findMany({
+    const attempts = await this.prisma.examAttempt.findMany({
       where: { examId },
       orderBy: { startTime: 'desc' },
       include: {
         user: { select: { id: true, email: true, fullName: true, role: true } },
         departmentAtAttempt: { select: { id: true, name: true } },
       },
+    });
+
+    const attemptIds = attempts.map((a) => a.id);
+    if (!attemptIds.length) return attempts;
+
+    const grouped = await this.prisma.attemptDetail.groupBy({
+      by: ['attemptId', 'isCorrect'],
+      where: { attemptId: { in: attemptIds } },
+      _count: { _all: true },
+    });
+
+    const byAttempt = new Map<
+      string,
+      { totalCount: number; gradedCount: number; correctCount: number; correctRate: number | null }
+    >();
+
+    for (const g of grouped) {
+      const key = g.attemptId;
+      const cur =
+        byAttempt.get(key) ??
+        ({
+          totalCount: 0,
+          gradedCount: 0,
+          correctCount: 0,
+          correctRate: null,
+        } as {
+          totalCount: number;
+          gradedCount: number;
+          correctCount: number;
+          correctRate: number | null;
+        });
+
+      const count = Number(g._count?._all ?? 0);
+      cur.totalCount += count;
+
+      if (g.isCorrect !== null && g.isCorrect !== undefined) {
+        cur.gradedCount += count;
+        if (g.isCorrect === true) cur.correctCount += count;
+      }
+
+      cur.correctRate = cur.gradedCount > 0 ? cur.correctCount / cur.gradedCount : null;
+      byAttempt.set(key, cur);
+    }
+
+    return attempts.map((a) => {
+      const s = byAttempt.get(a.id);
+      return {
+        ...a,
+        usageCount: s?.totalCount ?? 0,
+        gradedCount: s?.gradedCount ?? 0,
+        correctCount: s?.correctCount ?? 0,
+        correctRate: s?.correctRate ?? null,
+      };
     });
   }
 

@@ -229,6 +229,8 @@ model Category {
 model Topic {
   id         String   @id @default(uuid()) @db.Uuid
   categoryId String   @map("category_id") @db.Uuid
+  /** Ma chu de (TOPIC_CODE): dung sinh sourceQuestionId dang TOPIC_CODE-TYPE_CODE-00001. Unique neu co gia tri. */
+  code       String?  @unique @map("code") @db.VarChar(32)
   name       String   @db.VarChar(255)
   category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   questions  Question[]
@@ -250,6 +252,10 @@ model Question {
   type           QuestionType
   topicId        String              @map("topic_id") @db.Uuid
   content        String
+  /** Mã câu theo nguồn import (ví dụ PAR001). Optional nhưng nếu có thì phải duy nhất trong hệ thống. */
+  sourceQuestionId String?           @unique @map("source_question_id") @db.VarChar(120)
+  /** Chuỗi phân cấp từ các cột Question Pool Level 1..N (ví dụ: L1 / L2 / ...). */
+  poolPath       String?             @map("pool_path") @db.VarChar(500)
   mediaUrls      Json                @default("[]") @map("media_urls") @db.JsonB
   difficulty     QuestionDifficulty
   options        Json?               @db.JsonB

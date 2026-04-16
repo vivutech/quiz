@@ -53,7 +53,11 @@ export default function TopicsPage() {
     const q = searchText.trim().toLowerCase();
     return rows.filter((r) => {
       if (filterCategoryId && r.categoryId !== filterCategoryId) return false;
-      if (q && !r.name.toLowerCase().includes(q)) return false;
+      if (q) {
+        const inName = r.name.toLowerCase().includes(q);
+        const inCode = (r.code || '').toLowerCase().includes(q);
+        if (!inName && !inCode) return false;
+      }
       return true;
     });
   }, [rows, searchText, filterCategoryId]);
@@ -68,18 +72,25 @@ export default function TopicsPage() {
 
   const openEdit = (r: TopicRow) => {
     setEditing(r);
-    form.setFieldsValue({ name: r.name, categoryId: r.categoryId });
+    form.setFieldsValue({ name: r.name, categoryId: r.categoryId, code: r.code ?? '' });
     setOpen(true);
   };
 
   const onSubmit = async () => {
     const v = await form.validateFields();
+    const codeRaw = typeof v.code === 'string' ? v.code.trim() : '';
+    const codeNorm = codeRaw ? codeRaw.toUpperCase().replace(/\s+/g, '') : '';
+    const payload = {
+      categoryId: v.categoryId,
+      name: typeof v.name === 'string' ? v.name.trim() : v.name,
+      code: editing ? (codeNorm || null) : codeNorm,
+    };
     try {
       if (editing) {
-        await apiFetch(`/topics/${editing.id}`, { method: 'PATCH', body: JSON.stringify(v) });
+        await apiFetch(`/topics/${editing.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
         message.success('Đã cập nhật');
       } else {
-        await apiFetch('/topics', { method: 'POST', body: JSON.stringify(v) });
+        await apiFetch('/topics', { method: 'POST', body: JSON.stringify(payload) });
         message.success('Đã tạo');
       }
       setOpen(false);
@@ -124,7 +135,7 @@ export default function TopicsPage() {
           <Space wrap style={{ width: '100%' }}>
             <Input.Search
               allowClear
-              placeholder="Tìm theo tên chủ đề…"
+              placeholder="Tìm theo tên hoặc mã (code)…"
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
               style={{ width: 280, maxWidth: '100%' }}
@@ -160,7 +171,7 @@ export default function TopicsPage() {
           loading={loading}
           dataSource={filteredRows}
           size="middle"
-          scroll={{ x: 720 }}
+          scroll={{ x: 820 }}
           pagination={bindAntTablePagination(tablePg, setTablePg, {
             showSizeChanger: true,
             pageSizeOptions: ['12', '24', '48'],
@@ -180,6 +191,14 @@ export default function TopicsPage() {
           }}
           columns={[
             createSttColumn<TopicRow>(tablePg),
+            {
+              title: 'Mã (code)',
+              dataIndex: 'code',
+              key: 'code',
+              width: 140,
+              ellipsis: true,
+              render: (c: string | null) => c || '—',
+            },
             { title: 'Tên', dataIndex: 'name', key: 'name', ellipsis: true },
             {
               title: 'Danh mục',
@@ -242,6 +261,32 @@ export default function TopicsPage() {
         <Form form={form} layout="vertical" requiredMark="optional">
           <Form.Item name="categoryId" label="Danh mục" rules={[{ required: true, message: 'Chọn danh mục' }]}>
             <Select options={categories.map((c) => ({ value: c.id, label: c.name }))} placeholder="Chọn danh mục" />
+          </Form.Item>
+          <Form.Item
+            name="code"
+            label="Mã chủ đề (TOPIC_CODE)"
+            rules={[
+              { required: true, message: 'Nhập mã chủ đề' },
+              {
+                validator(_: unknown, value: unknown) {
+                  const s = typeof value === 'string' ? value.trim() : '';
+                  if (!s) return Promise.reject(new Error('Nhập mã chủ đề'));
+
+                  const n = s.toUpperCase().replace(/\s+/g, '');
+                  if (n.length < 2 || n.length > 32) {
+                    return Promise.reject(new Error('Độ dài mã: 2–32 ký tự'));
+                  }
+                  if (!/^[A-Z0-9]+(-[A-Z0-9]+)*$/.test(n)) {
+                    return Promise.reject(
+                      new Error('Chỉ chữ A–Z, số và gạch nối giữa các cụm (ví dụ ATGT, PCCC-LUAT)'),
+                    );
+                  }
+                  return Promise.resolve();
+                },
+              },
+            ]}
+          >
+            <Input placeholder="VD: ATGT, PCCC-LUAT" style={{ textTransform: 'uppercase' }} allowClear />
           </Form.Item>
           <Form.Item name="name" label="Tên chủ đề" rules={[{ required: true, message: 'Nhập tên' }]}>
             <Input placeholder="Tên chủ đề" />

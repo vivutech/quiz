@@ -4,6 +4,9 @@ import {
   CloudUploadOutlined,
   DeleteOutlined,
   EditOutlined,
+  BarChartOutlined,
+  EyeOutlined,
+  FileExcelOutlined,
   FilterOutlined,
   MinusCircleOutlined,
   PlusOutlined,
@@ -20,12 +23,19 @@ import {
   Empty,
   Form,
   Input,
+  Collapse,
+  Descriptions,
   Modal,
+  Popover,
+  Progress,
   Radio,
   Row,
   Select,
   Space,
   Spin,
+  Statistic,
+  Tabs,
+  Slider,
   Table,
   Tag,
   Tooltip,
@@ -47,7 +57,24 @@ import {
 import { DIFFICULTIES, QUESTION_TYPES } from '@/lib/constants';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
+import { parseTsktExcel, TSKT_EXCEL_COLUMN_MAP, type TsktParseResult } from '@/lib/excel-tskt-import';
 import type { QuestionRow, TagRow, TopicOption } from '@/models';
+
+type QuestionDetail = QuestionRow & {
+  options?: unknown;
+  correctAnswer?: unknown;
+  mediaUrls?: unknown;
+  sampleAnswer?: string;
+  explanation?: string;
+};
+
+function parseDecimalToPercent(v: number | string | null | undefined): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = typeof v === 'string' ? Number(v) : v;
+  if (!Number.isFinite(n)) return null;
+  // Heuristic: nếu DB lưu dạng 0..1 thì nhân 100, nếu lưu sẵn dạng % thì giữ nguyên.
+  return n <= 1 ? n * 100 : n;
+}
 
 const QUESTION_TYPE_LABELS: Record<(typeof QUESTION_TYPES)[number], string> = {
   SINGLE_CHOICE: "Trắc nghiệm 1 đáp án",
@@ -142,6 +169,46 @@ function truncatePreview(s: string, max: number) {
   return `${t.slice(0, max)}…`;
 }
 
+function buildIdCounts(ids: string[]) {
+  const m = new Map<string, number>();
+  for (const raw of ids) {
+    const id = (raw || '').trim();
+    if (!id) continue;
+    m.set(id, (m.get(id) || 0) + 1);
+  }
+  return m;
+}
+
+function duplicatesFromCounts(m: Map<string, number>) {
+  return [...m.entries()]
+    .filter(([, c]) => c > 1)
+    .map(([id, count]) => ({ id, count }))
+    .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
+}
+
+function computeInitialPreviewOrder(
+  rows: { sheetRow: number; sourceQuestionId: string }[],
+  existingIds: Set<string>,
+) {
+  const counts = buildIdCounts(rows.map((r) => r.sourceQuestionId));
+  const score = (r: { sheetRow: number; sourceQuestionId: string }) => {
+    const id = (r.sourceQuestionId || '').trim();
+    const missing = !id;
+    const dupInFile = id ? (counts.get(id) || 0) > 1 : false;
+    const dupInDb = id ? existingIds.has(id) : false;
+    // Ưu tiên cảnh báo lên đầu khi vừa load file.
+    return (missing ? 4 : 0) + (dupInFile ? 2 : 0) + (dupInDb ? 1 : 0);
+  };
+  return [...rows]
+    .sort((a, b) => {
+      const sa = score(a);
+      const sb = score(b);
+      if (sa !== sb) return sb - sa;
+      return a.sheetRow - b.sheetRow;
+    })
+    .map((x) => x.sheetRow);
+}
+
 /** Đáp án lưu trong DB: một chữ cái A–Z hoặc nội dung trùng phương án (dữ liệu cũ). */
 function indexFromStoredAnswer(texts: string[], answer: string): number | null {
   if (/^[A-Z]$/.test(answer)) {
@@ -195,11 +262,41 @@ export default function QuestionsPage() {
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<QuestionRow | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailQuestion, setDetailQuestion] = useState<QuestionDetail | null>(null);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [statsLoading, setStatsLoading] = useState(false);
+  const [statsQuestion, setStatsQuestion] = useState<
+    Pick<QuestionDetail, 'id' | 'usageCount' | 'correctRate' | 'statsByExams' | 'statsByStudents'> | null
+  >(null);
   const [searchText, setSearchText] = useState('');
   const [filterTopicId, setFilterTopicId] = useState<string | undefined>();
   const [filterType, setFilterType] = useState<string | undefined>();
   const [filterDifficulty, setFilterDifficulty] = useState<string | undefined>();
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
+  const [importOpen, setImportOpen] = useState(false);
+  const [importTopicId, setImportTopicId] = useState<string | undefined>();
+  const [importOnlyActionA, setImportOnlyActionA] = useState(true);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importResult, setImportResult] = useState<TsktParseResult | null>(null);
+  const [importDraftOk, setImportDraftOk] = useState<TsktParseResult['ok']>([]);
+  const [importPreviewOrder, setImportPreviewOrder] = useState<number[]>([]);
+  const [importParsing, setImportParsing] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState({ done: 0, total: 0 });
+  const [dupOpen, setDupOpen] = useState(false);
+  const [dupLoading, setDupLoading] = useState(false);
+  const [dupThreshold, setDupThreshold] = useState(0.85);
+  const [dupMode, setDupMode] = useState<'all' | 'id' | 'fingerprint' | 'fuzzy'>('all');
+  const [dupResult, setDupResult] = useState<any | null>(null);
+  const [dupTopicId, setDupTopicId] = useState<string | undefined>(undefined);
+  const [dupResolveOpen, setDupResolveOpen] = useState(false);
+  const [dupResolving, setDupResolving] = useState(false);
+  const [dupResolveStrategy, setDupResolveStrategy] = useState<'null' | 'suffix'>('null');
+  const [dupResolveGroup, setDupResolveGroup] = useState<any | null>(null);
+  const [dupResolveCanonicalId, setDupResolveCanonicalId] = useState<string | null>(null);
+  const [dupResolveProgress, setDupResolveProgress] = useState({ done: 0, total: 0 });
   const { hasPerms } = useSessionPermissions();
   const canWrite = hasPerms(['questions:write']);
   const canDelete = hasPerms(['questions:delete']);
@@ -279,6 +376,252 @@ export default function QuestionsPage() {
     load();
   }, [load]);
 
+  const importExistingIds = useMemo(() => {
+    return new Set(
+      (rows || [])
+        .map((r) => (r.sourceQuestionId || '').trim())
+        .filter((x) => x.length > 0),
+    );
+  }, [rows]);
+
+  useEffect(() => {
+    if (!importOpen || !importFile) return;
+    let cancelled = false;
+    setImportParsing(true);
+    parseTsktExcel(importFile, { onlyActionA: importOnlyActionA })
+      .then((r) => {
+        if (!cancelled) {
+          setImportResult(r);
+          setImportDraftOk(r.ok || []);
+          setImportPreviewOrder(computeInitialPreviewOrder(r.ok || [], importExistingIds));
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          message.error(e instanceof Error ? e.message : 'Không đọc được file Excel');
+          setImportResult(null);
+          setImportDraftOk([]);
+          setImportPreviewOrder([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setImportParsing(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [importExistingIds, importFile, importOnlyActionA, importOpen]);
+
+  const openImportModal = () => {
+    setImportTopicId(undefined);
+    setImportOnlyActionA(true);
+    setImportFile(null);
+    setImportResult(null);
+    setImportDraftOk([]);
+    setImportPreviewOrder([]);
+    setImportProgress({ done: 0, total: 0 });
+    setImportOpen(true);
+  };
+
+  const runDuplicateScan = async (overrideTopicId?: string) => {
+    setDupLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      const effectiveTopicId = overrideTopicId ?? dupTopicId ?? filterTopicId;
+      if (effectiveTopicId) qs.set('topicId', effectiveTopicId);
+      qs.set('mode', dupMode);
+      qs.set('threshold', String(dupThreshold));
+      qs.set('maxN', '600');
+      qs.set('maxPairs', '250');
+      const res = await apiFetch(`/questions/duplicates?${qs.toString()}`);
+      setDupResult(res);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không quét được trùng lặp');
+      setDupResult(null);
+    } finally {
+      setDupLoading(false);
+    }
+  };
+
+  const openResolveDupId = (group: any) => {
+    setDupResolveGroup(group);
+    const firstId = (group?.items?.[0]?.id as string | undefined) || null;
+    setDupResolveCanonicalId(firstId);
+    setDupResolveStrategy('null');
+    setDupResolveProgress({ done: 0, total: 0 });
+    setDupResolveOpen(true);
+  };
+
+  const runResolveDupId = async () => {
+    if (!dupResolveGroup?.sourceQuestionId) {
+      message.error('Thiếu Question ID');
+      return;
+    }
+    const canonicalId = dupResolveCanonicalId;
+    if (!canonicalId) {
+      message.error('Chọn câu canonical');
+      return;
+    }
+    const items: { id: string }[] = dupResolveGroup.items || [];
+    const toFix = items.filter((x) => x.id && x.id !== canonicalId);
+    if (!toFix.length) {
+      message.info('Không có câu nào cần resolve');
+      setDupResolveOpen(false);
+      return;
+    }
+    // Existing ids để tránh suffix trùng.
+    const existing = new Set(
+      (rows || [])
+        .map((r) => (r.sourceQuestionId || '').trim())
+        .filter((x) => x.length > 0),
+    );
+    const base = String(dupResolveGroup.sourceQuestionId).trim();
+    setDupResolving(true);
+    setDupResolveProgress({ done: 0, total: toFix.length });
+    let done = 0;
+    try {
+      for (let i = 0; i < toFix.length; i++) {
+        const id = toFix[i].id;
+        if (dupResolveStrategy === 'null') {
+          await apiFetch(`/questions/${id}`, { method: 'PATCH', body: JSON.stringify({ sourceQuestionId: null }) });
+        } else {
+          let k = i + 2;
+          // Retry một vài lần nếu bị trùng.
+          for (let tries = 0; tries < 20; tries++) {
+            const next = `${base}~${k}`;
+            if (existing.has(next)) {
+              k += 1;
+              continue;
+            }
+            try {
+              await apiFetch(`/questions/${id}`, { method: 'PATCH', body: JSON.stringify({ sourceQuestionId: next }) });
+              existing.add(next);
+              break;
+            } catch (e) {
+              // Nếu backend báo trùng (unique), tăng suffix và thử lại.
+              const msg = e instanceof Error ? e.message : String(e);
+              if (msg.includes('không được trùng') || msg.includes('P2002') || msg.toLowerCase().includes('unique')) {
+                k += 1;
+                continue;
+              }
+              throw e;
+            }
+          }
+        }
+        done += 1;
+        setDupResolveProgress({ done, total: toFix.length });
+      }
+      message.success(`Đã resolve ${done}/${toFix.length} câu trùng ID`);
+      setDupResolveOpen(false);
+      // Refresh dữ liệu để state & scan cập nhật.
+      await load();
+      await runDuplicateScan();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Resolve thất bại');
+    } finally {
+      setDupResolving(false);
+    }
+  };
+
+  const importDraftCounts = useMemo(() => buildIdCounts(importDraftOk.map((r) => r.sourceQuestionId)), [importDraftOk]);
+
+  const importDuplicateIdsInFile = useMemo(() => {
+    return [...importDraftCounts.entries()]
+      .filter(([id, c]) => id && c > 1)
+      .map(([id, count]) => ({ id, count }))
+      .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
+  }, [importDraftCounts]);
+
+  const importDuplicateIdsInDb = useMemo(() => {
+    const ids = importDraftOk
+      .map((r) => (r.sourceQuestionId || '').trim())
+      .filter((id) => id && importExistingIds.has(id));
+    return [...new Set(ids)].sort((a, b) => a.localeCompare(b));
+  }, [importDraftOk, importExistingIds]);
+
+  const importSortedDraftOk = useMemo(() => {
+    // Khi người dùng đang sửa ID, KHÔNG tự động sắp lại để tránh “nhảy dòng”.
+    // Thứ tự preview chỉ được set lúc mới load file (cảnh báo lên đầu), và giữ nguyên.
+    if (!importPreviewOrder.length) return importDraftOk;
+    const byRow = new Map(importDraftOk.map((r) => [r.sheetRow, r] as const));
+    const ordered: (typeof importDraftOk) = [];
+    for (const sheetRow of importPreviewOrder) {
+      const r = byRow.get(sheetRow);
+      if (r) ordered.push(r);
+      byRow.delete(sheetRow);
+    }
+    const rest = [...byRow.values()].sort((a, b) => a.sheetRow - b.sheetRow);
+    return [...ordered, ...rest];
+  }, [importDraftOk, importPreviewOrder]);
+
+  const updateDraftSourceId = (sheetRow: number, next: string) => {
+    const v = next.toUpperCase().replace(/\s+/g, '').trim();
+    setImportDraftOk((prev) =>
+      prev.map((r) => (r.sheetRow === sheetRow ? { ...r, sourceQuestionId: v } : r)),
+    );
+  };
+
+  const removeImportRow = (sheetRow: number) => {
+    setImportDraftOk((prev) => prev.filter((r) => r.sheetRow !== sheetRow));
+    setImportPreviewOrder((prev) => prev.filter((x) => x !== sheetRow));
+  };
+
+  const runTsktImport = async () => {
+    if (!importTopicId || !importDraftOk.length) {
+      message.warning('Chọn chủ đề và file có ít nhất một dòng hợp lệ');
+      return;
+    }
+    const missingIds = importDraftOk.filter((r) => !(r.sourceQuestionId || '').trim());
+    if (missingIds.length) {
+      message.error(`Có ${missingIds.length} dòng chưa có Question ID — nhập trước khi import.`);
+      return;
+    }
+    if (importDuplicateIdsInFile.length) {
+      message.error('Question ID đang bị trùng trong file — hãy sửa trước khi import.');
+      return;
+    }
+    if (importDuplicateIdsInDb.length) {
+      message.error('Question ID đang bị trùng với hệ thống (DB) — hãy sửa trước khi import.');
+      return;
+    }
+    setImporting(true);
+    const items = [...importDraftOk].sort((a, b) => a.sheetRow - b.sheetRow);
+    const total = items.length;
+    setImportProgress({ done: 0, total });
+    let done = 0;
+    for (const row of items) {
+      try {
+        await apiFetch('/questions', {
+          method: 'POST',
+          body: JSON.stringify({
+            topicId: importTopicId,
+            type: row.type,
+            difficulty: row.difficulty,
+            content: row.content,
+            sourceQuestionId: row.sourceQuestionId?.trim() ? row.sourceQuestionId.trim() : undefined,
+            poolPath: row.poolPath?.trim() ? row.poolPath.trim() : undefined,
+            options: row.options,
+            correctAnswer: row.correctAnswer,
+          }),
+        });
+        done += 1;
+        setImportProgress({ done, total });
+      } catch (e) {
+        message.error(`Dòng Excel ${row.sheetRow}: ${e instanceof Error ? e.message : 'Lỗi'}`);
+        break;
+      }
+    }
+    if (done === total) {
+      message.success(`Đã import ${done} câu`);
+      setImportOpen(false);
+      load();
+    } else if (done > 0) {
+      message.warning(`Đã import ${done}/${total} câu trước khi dừng lỗi`);
+      load();
+    }
+    setImporting(false);
+  };
+
   const filteredRows = useMemo(() => {
     const q = searchText.trim().toLowerCase();
     return rows.filter((r) => {
@@ -292,6 +635,87 @@ export default function QuestionsPage() {
       return true;
     });
   }, [rows, searchText, filterTopicId, filterType, filterDifficulty]);
+
+  const rowById = useMemo(() => {
+    return new Map(rows.map((r) => [r.id, r] as const));
+  }, [rows]);
+
+  const getQuestionLockedMessage = (r?: Pick<QuestionRow, 'isLockedNow' | 'assignmentCount'> | null) => {
+    if (!r?.isLockedNow) return null;
+    return 'Câu hỏi đang được dùng trong đề và đề đang trong thời gian làm bài, không thể cập nhật hoặc xóa';
+  };
+
+  const renderDuplicateQuestionCell = (item: any) => {
+    const row = rowById.get(item.id);
+    const raw = row?.content ?? item.preview ?? item.id;
+    const plain = stripHtmlLite(raw);
+    const topicLabel = row?.topic?.category?.name ? `${row.topic.category.name} / ${row.topic.name}` : row?.topic?.name;
+    const difficultyLabel = row?.difficulty
+      ? (DIFFICULTY_LABELS as Record<string, string>)[row.difficulty] ?? row.difficulty
+      : null;
+    const typeLabel = row?.type ? (QUESTION_TYPE_LABELS as Record<string, string>)[row.type] ?? row.type : null;
+    return (
+      <Space direction="vertical" size={8} style={{ width: '100%' }}>
+        <Tooltip title={<div style={{ maxWidth: 560, whiteSpace: 'pre-wrap' }}>{raw}</div>}>
+          <Typography.Text style={{ fontSize: 12, lineHeight: 1.65 }}>
+            {truncatePreview(plain || raw, 160)}
+          </Typography.Text>
+        </Tooltip>
+        <Space wrap size={[6, 6]}>
+          <Tag style={{ margin: 0 }}>ID hệ thống: {item.id}</Tag>
+          {row?.sourceQuestionId ? <Tag color="geekblue" style={{ margin: 0 }}>Question ID: {row.sourceQuestionId}</Tag> : null}
+          {typeLabel ? <Tag color={TYPE_TAG_COLOR[row?.type || ''] || 'default'} style={{ margin: 0 }}>{typeLabel}</Tag> : null}
+          {difficultyLabel ? (
+            <Tag color={DIFFICULTY_TAG_COLOR[row?.difficulty || ''] || 'default'} style={{ margin: 0 }}>
+              {difficultyLabel}
+            </Tag>
+          ) : null}
+          {row?.isLockedNow ? (
+            <Tag color="red" style={{ margin: 0 }}>
+              Đã gán đề{row.assignmentCount ? ` (${row.assignmentCount})` : ''}
+            </Tag>
+          ) : (
+            <Tag color="success" style={{ margin: 0 }}>
+              Chưa gán đề
+            </Tag>
+          )}
+        </Space>
+        {topicLabel ? (
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            Chủ đề: {topicLabel}
+          </Typography.Text>
+        ) : null}
+      </Space>
+    );
+  };
+
+  const openEditById = (id: string) => {
+    const row = rowById.get(id);
+    if (!row) {
+      message.warning('Không tìm thấy câu trong danh sách hiện tại, hãy bấm Làm mới.');
+      return;
+    }
+    const lockedMessage = getQuestionLockedMessage(row);
+    if (lockedMessage) {
+      message.warning(lockedMessage);
+      return;
+    }
+    openEdit(row);
+  };
+
+  const removeById = (id: string) => {
+    const row = rowById.get(id);
+    if (!row) {
+      message.warning('Không tìm thấy câu trong danh sách hiện tại, hãy bấm Làm mới.');
+      return;
+    }
+    const lockedMessage = getQuestionLockedMessage(row);
+    if (lockedMessage) {
+      message.warning(lockedMessage);
+      return;
+    }
+    onDelete(row);
+  };
 
   const hasActiveFilters = !!(filterTopicId || filterType || filterDifficulty || searchText.trim());
 
@@ -318,6 +742,11 @@ export default function QuestionsPage() {
   };
 
   const openEdit = (r: QuestionRow) => {
+    const lockedMessage = getQuestionLockedMessage(r);
+    if (lockedMessage) {
+      message.warning(lockedMessage);
+      return;
+    }
     setEditing(r);
     const full = rows.find((x) => x.id === r.id);
     apiFetch<
@@ -349,6 +778,50 @@ export default function QuestionsPage() {
         setOpen(true);
       })
       .catch((e) => message.error(e instanceof Error ? e.message : 'Không tải được câu hỏi'));
+  };
+
+  const openDetail = async (r: QuestionRow) => {
+    const local = rows.find((x) => x.id === r.id);
+    setDetailOpen(true);
+    setDetailLoading(true);
+    setDetailQuestion(null);
+    try {
+      const q = await apiFetch<QuestionDetail>(`/questions/${r.id}`);
+    setDetailQuestion({
+      ...q,
+      isLockedNow: q.isLockedNow ?? r.isLockedNow,
+      assignmentCount: q.assignmentCount ?? r.assignmentCount,
+      questionTags: local?.questionTags ?? q.questionTags,
+      topic: local?.topic ?? q.topic,
+    });
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không tải được chi tiết câu hỏi');
+      setDetailOpen(false);
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const openStats = async (r: QuestionRow) => {
+    setStatsOpen(true);
+    setStatsLoading(true);
+    setStatsQuestion(null);
+    try {
+      // Lấy lại từ backend để thống kê luôn là dữ liệu mới nhất.
+      const q = await apiFetch<QuestionDetail>(`/questions/${r.id}`);
+      setStatsQuestion({
+        id: r.id,
+        usageCount: q.usageCount ?? r.usageCount,
+        correctRate: q.correctRate ?? r.correctRate,
+        statsByExams: q.statsByExams,
+        statsByStudents: q.statsByStudents,
+      });
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không tải được thống kê câu hỏi');
+      setStatsOpen(false);
+    } finally {
+      setStatsLoading(false);
+    }
   };
 
   const handleListeningUpload: UploadProps['customRequest'] = async ({ file, onError, onSuccess }) => {
@@ -391,6 +864,11 @@ export default function QuestionsPage() {
   };
 
   const onSubmit = async () => {
+    const lockedMessage = editing ? getQuestionLockedMessage(editing) : null;
+    if (lockedMessage) {
+      message.warning(lockedMessage);
+      return;
+    }
     const v = await form.validateFields();
     try {
       let options: unknown;
@@ -457,18 +935,26 @@ export default function QuestionsPage() {
       if (editing) {
         await apiFetch(`/questions/${editing.id}`, { method: 'PATCH', body: JSON.stringify(body) });
         message.success('Đã cập nhật');
+        await load();
+        await runDuplicateScan();
       } else {
         await apiFetch('/questions', { method: 'POST', body: JSON.stringify(body) });
         message.success('Đã tạo');
+        await load();
+        if (dupOpen) await runDuplicateScan();
       }
       setOpen(false);
-      load();
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Lỗi');
     }
   };
 
   const onDelete = (r: QuestionRow) => {
+    const lockedMessage = getQuestionLockedMessage(r);
+    if (lockedMessage) {
+      message.warning(lockedMessage);
+      return;
+    }
     Modal.confirm({
       title: 'Xóa câu hỏi?',
       content: (
@@ -481,7 +967,8 @@ export default function QuestionsPage() {
       onOk: async () => {
         await apiFetch(`/questions/${r.id}`, { method: 'DELETE' });
         message.success('Đã xóa');
-        load();
+        await load();
+        await runDuplicateScan();
       },
     });
   };
@@ -490,7 +977,10 @@ export default function QuestionsPage() {
     () =>
       topics.map((t) => ({
         value: t.id,
-        label: t.category ? `${t.category.name} / ${t.name}` : t.name,
+        label: (() => {
+          const codePart = t.code ? ` (${t.code})` : '';
+          return t.category ? `${t.category.name} / ${t.name}${codePart}` : `${t.name}${codePart}`;
+        })(),
       })),
     [topics],
   );
@@ -533,20 +1023,54 @@ export default function QuestionsPage() {
                   Ngân hàng câu hỏi
                 </Typography.Title>
                 <Typography.Paragraph type="secondary" style={{ margin: '6px 0 0', maxWidth: 560, marginBottom: 0 }}>
-                  Soạn câu theo chủ đề, gắn tag; các loại trắc nghiệm (kể cả nghe/đọc/Office…) dùng form phương án, loại khác nhập JSON. Dùng bộ lọc bên dưới để tìm nhanh.
+                  Soạn câu theo chủ đề, gắn tag; các loại trắc nghiệm (kể cả nghe/đọc/Office…). Dùng bộ lọc bên dưới để tìm nhanh.
                 </Typography.Paragraph>
               </div>
             </Space>
           </Col>
           <Col>
-            <Space wrap>
-              <Button icon={<ReloadOutlined />} onClick={() => load()}>
-                Làm mới
-              </Button>
+            <Space wrap align="end" style={{ justifyContent: 'flex-end', width: '100%' }}>
               {canWrite ? (
-                <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-                  Thêm câu hỏi
-                </Button>
+                <>
+                  <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={openCreate}
+                    style={{ boxShadow: '0 10px 26px rgba(24, 144, 255, 0.22)' }}
+                  >
+                    Thêm câu hỏi
+                  </Button>
+                  <Button
+                    type="dashed"
+                    onClick={() => {
+                      setDupTopicId(filterTopicId);
+                      setDupOpen(true);
+                      void runDuplicateScan(filterTopicId);
+                    }}
+                    style={{
+                      borderColor: 'rgba(250, 173, 20, 0.8)',
+                      background: 'rgba(250, 173, 20, 0.08)',
+                      boxShadow: '0 6px 18px rgba(250, 173, 20, 0.12)',
+                    }}
+                  >
+                    Quét trùng
+                  </Button>
+                  <Button
+                    icon={<FileExcelOutlined />}
+                    onClick={openImportModal}
+                    style={{ boxShadow: '0 6px 18px rgba(29, 143, 207, 0.10)' }}
+                  >
+                    Import
+                  </Button>
+                  <Button
+                    icon={<FileExcelOutlined />}
+                    href="/samples/data-trac-nghiem-mau.xlsx"
+                    target="_blank"
+                    style={{ boxShadow: '0 6px 18px rgba(29, 143, 207, 0.08)' }}
+                  >
+                    Tải file mẫu
+                  </Button>
+                </>
               ) : null}
             </Space>
           </Col>
@@ -564,12 +1088,15 @@ export default function QuestionsPage() {
       >
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
           <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
-            <Space align="center">
+            <Space align="center" wrap>
               <FilterOutlined style={{ color: '#1d8fcf' }} />
               <Typography.Text strong>Bộ lọc</Typography.Text>
               <Typography.Text type="secondary" style={{ fontSize: 13 }}>
                 {filteredRows.length} / {rows.length} câu
               </Typography.Text>
+              <Button icon={<ReloadOutlined />} onClick={() => load()}>
+                Làm mới
+              </Button>
             </Space>
             {hasActiveFilters ? (
               <Button type="link" size="small" onClick={resetFilters} style={{ padding: 0 }}>
@@ -738,42 +1265,56 @@ export default function QuestionsPage() {
             },
             ...(canWrite || canDelete
               ? [
-                  {
-                    title: 'Thao tác',
-                    key: 'actions',
-                    width: 120,
-                    fixed: 'right' as const,
-                    render: (_: unknown, r: QuestionRow) => (
-                      <DashboardActionBar
-                        items={[
-                          ...(canWrite
-                            ? [
-                                {
-                                  key: 'edit',
-                                  tooltip: 'Sửa',
-                                  icon: <EditOutlined style={{ fontSize: 15 }} />,
-                                  onClick: () => openEdit(r),
-                                  tone: 'violet' as const,
-                                },
-                              ]
-                            : []),
-                          ...(canDelete
-                            ? [
-                                {
-                                  key: 'delete',
-                                  tooltip: 'Xóa',
-                                  icon: <DeleteOutlined style={{ fontSize: 15 }} />,
-                                  onClick: () => onDelete(r),
-                                  danger: true,
-                                  tone: 'danger' as const,
-                                },
-                              ]
-                            : []),
-                        ]}
-                      />
-                    ),
-                  },
-                ]
+                {
+                  title: 'Thao tác',
+                  key: 'actions',
+                  width: 120,
+                  fixed: 'right' as const,
+                  render: (_: unknown, r: QuestionRow) => (
+                    <DashboardActionBar
+                      items={[
+                        {
+                          key: 'view',
+                          tooltip: 'Xem chi tiết',
+                          icon: <EyeOutlined style={{ fontSize: 15 }} />,
+                          onClick: () => openDetail(r),
+                        },
+                        {
+                          key: 'stats',
+                          tooltip: 'Thống kê',
+                          icon: <BarChartOutlined style={{ fontSize: 15 }} />,
+                          onClick: () => openStats(r),
+                        },
+                        ...(canWrite
+                          ? [
+                            {
+                              key: 'edit',
+                              tooltip: getQuestionLockedMessage(r) ?? 'Sửa',
+                              icon: <EditOutlined style={{ fontSize: 15 }} />,
+                              onClick: () => openEdit(r),
+                              disabled: !!r.isLockedNow,
+                              tone: 'violet' as const,
+                            },
+                          ]
+                          : []),
+                        ...(canDelete
+                          ? [
+                            {
+                              key: 'delete',
+                              tooltip: getQuestionLockedMessage(r) ?? 'Xóa',
+                              icon: <DeleteOutlined style={{ fontSize: 15 }} />,
+                              onClick: () => onDelete(r),
+                              disabled: !!r.isLockedNow,
+                              danger: true,
+                              tone: 'danger' as const,
+                            },
+                          ]
+                          : []),
+                      ]}
+                    />
+                  ),
+                },
+              ]
               : []),
           ]}
         />
@@ -810,7 +1351,7 @@ export default function QuestionsPage() {
           description={
             <span>
               Chọn <strong>loại câu</strong> trước — form chỉ hiện phần liên quan. <strong>Nghe — trắc nghiệm</strong> có thêm file audio và thư viện media. Trắc nghiệm khác soạn phương án trên form; đáp án lưu dạng chữ cái{' '}
-              <code style={{ fontSize: 12 }}>A</code>, <code style={{ fontSize: 12 }}>B</code>… <strong>Tự luận</strong> không cần phương án JSON.
+              <code style={{ fontSize: 12 }}>A</code>, <code style={{ fontSize: 12 }}>B</code>…
             </span>
           }
           style={{ marginBottom: 20 }}
@@ -995,206 +1536,206 @@ export default function QuestionsPage() {
 
           {showStep3 && (
             <>
-          <Divider style={{ margin: '20px 0 16px' }} />
+              <Divider style={{ margin: '20px 0 16px' }} />
 
-          <Space direction="vertical" size={8} style={{ width: '100%', marginBottom: 10 }}>
-            <Typography.Text type="secondary" strong style={{ fontSize: 13, letterSpacing: '0.02em' }}>
-              {isMcBuilder ? 'Bước 3 — Phương án & đáp án' : 'Bước 3 — Phương án & đáp án (JSON)'}
-            </Typography.Text>
-            {isMcBuilder ? (
-              <Alert
-                type="success"
-                showIcon
-                message="Trắc nghiệm"
-                description="Nhập nội dung từng phương án (A, B, C… là nhãn hiển thị khi làm bài). Chọn đáp án đúng bằng radio (một đáp án) hoặc checkbox (nhiều đáp án); khi lưu, đáp án được ghi dạng chữ cái."
-              />
-            ) : (
-              <Alert
-                type="warning"
-                showIcon
-                message="Gợi ý định dạng JSON"
-                description={
-                  <ul style={{ margin: '4px 0 0', paddingLeft: 18, marginBottom: 0 }}>
-                    <li>
-                      <strong>Phương án:</strong> mảng chuỗi, ví dụ{' '}
-                      <code style={{ fontSize: 12 }}>{'["A","B","C","D"]'}</code>
-                    </li>
-                    <li>
-                      <strong>Đáp án đúng:</strong> chuỗi <code style={{ fontSize: 12 }}>&quot;B&quot;</code> hoặc mảng{' '}
-                      <code style={{ fontSize: 12 }}>[&quot;A&quot;,&quot;C&quot;]</code> khi nhiều đáp án
-                    </li>
-                  </ul>
-                }
-              />
-            )}
-          </Space>
-
-          {isMcBuilder ? (
-            <Card
-              size="small"
-              variant="borderless"
-              style={{
-                background: 'linear-gradient(180deg, rgba(29, 143, 207, 0.04) 0%, #f8fafc 100%)',
-                border: '1px solid rgba(29, 143, 207, 0.12)',
-                borderRadius: 10,
-              }}
-              styles={{ body: { padding: '12px 14px 8px' } }}
-            >
-              <Form.List name="mcOptions">
-                {(fields, { add, remove }) => (
-                  <>
-                    {fields.map((field, index) => {
-                      const { key, name, ...restField } = field;
-                      return (
-                      <Space key={key} align="baseline" style={{ display: 'flex', width: '100%', marginBottom: 8 }}>
-                        <Typography.Text type="secondary" style={{ minWidth: 28, flexShrink: 0 }}>
-                          {optionLetter(index)}.
-                        </Typography.Text>
-                        <Form.Item
-                          {...restField}
-                          name={[name, 'text']}
-                          rules={[{ required: true, message: 'Nhập phương án' }]}
-                          style={{ flex: 1, marginBottom: 0 }}
-                        >
-                          <Input placeholder={`Nội dung phương án ${optionLetter(index)}`} />
-                        </Form.Item>
-                        {fields.length > 2 && (
-                          <Button
-                            type="text"
-                            danger
-                            size="small"
-                            icon={<MinusCircleOutlined />}
-                            onClick={() => {
-                              remove(name);
-                              form.setFieldsValue({
-                                correctSingleIndex: 0,
-                                correctMultiIndices: [0],
-                              });
-                            }}
-                            aria-label="Xóa phương án"
-                          />
-                        )}
-                      </Space>
-                      );
-                    })}
-                    <Form.Item style={{ marginBottom: 12 }}>
-                      <Button type="dashed" onClick={() => add({ text: '' })} block icon={<PlusOutlined />}>
-                        Thêm phương án
-                      </Button>
-                    </Form.Item>
-                  </>
+              <Space direction="vertical" size={8} style={{ width: '100%', marginBottom: 10 }}>
+                <Typography.Text type="secondary" strong style={{ fontSize: 13, letterSpacing: '0.02em' }}>
+                  {isMcBuilder ? 'Bước 3 — Phương án & đáp án' : 'Bước 3 — Phương án & đáp án (JSON)'}
+                </Typography.Text>
+                {isMcBuilder ? (
+                  <Alert
+                    type="success"
+                    showIcon
+                    message="Trắc nghiệm"
+                    description="Nhập nội dung từng phương án (A, B, C… là nhãn hiển thị khi làm bài). Chọn đáp án đúng bằng radio (một đáp án) hoặc checkbox (nhiều đáp án); khi lưu, đáp án được ghi dạng chữ cái."
+                  />
+                ) : (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    message="Gợi ý định dạng JSON"
+                    description={
+                      <ul style={{ margin: '4px 0 0', paddingLeft: 18, marginBottom: 0 }}>
+                        <li>
+                          <strong>Phương án:</strong> mảng chuỗi, ví dụ{' '}
+                          <code style={{ fontSize: 12 }}>{'["A","B","C","D"]'}</code>
+                        </li>
+                        <li>
+                          <strong>Đáp án đúng:</strong> chuỗi <code style={{ fontSize: 12 }}>&quot;B&quot;</code> hoặc mảng{' '}
+                          <code style={{ fontSize: 12 }}>[&quot;A&quot;,&quot;C&quot;]</code> khi nhiều đáp án
+                        </li>
+                      </ul>
+                    }
+                  />
                 )}
-              </Form.List>
-              {isMcSingle ? (
-                <Form.Item
-                  name="correctSingleIndex"
-                  label={<span style={{ fontWeight: 500 }}>Đáp án đúng</span>}
-                  rules={[
-                    {
-                      validator: async (_, val) => {
-                        if (val === undefined || val === null || val === '') {
-                          throw new Error('Chọn một đáp án');
-                        }
-                        const n = Number(val);
-                        if (!Number.isInteger(n) || n < 0) {
-                          throw new Error('Chọn một đáp án');
-                        }
-                      },
-                    },
-                  ]}
+              </Space>
+
+              {isMcBuilder ? (
+                <Card
+                  size="small"
+                  variant="borderless"
+                  style={{
+                    background: 'linear-gradient(180deg, rgba(29, 143, 207, 0.04) 0%, #f8fafc 100%)',
+                    border: '1px solid rgba(29, 143, 207, 0.12)',
+                    borderRadius: 10,
+                  }}
+                  styles={{ body: { padding: '12px 14px 8px' } }}
                 >
-                  <Radio.Group>
-                    <Space direction="vertical" size={6}>
-                      {(mcOptionsWatch ?? []).map((row, i) => {
-                        const letter = optionLetter(i);
-                        const preview = truncatePreview(stripHtmlLite(row?.text ?? ''), 56);
-                        return (
-                          <Radio key={i} value={i}>
-                            <strong>{letter}.</strong>{' '}
-                            <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                              {preview}
-                            </Typography.Text>
-                          </Radio>
-                        );
-                      })}
-                    </Space>
-                  </Radio.Group>
-                </Form.Item>
+                  <Form.List name="mcOptions">
+                    {(fields, { add, remove }) => (
+                      <>
+                        {fields.map((field, index) => {
+                          const { key, name, ...restField } = field;
+                          return (
+                            <Space key={key} align="baseline" style={{ display: 'flex', width: '100%', marginBottom: 8 }}>
+                              <Typography.Text type="secondary" style={{ minWidth: 28, flexShrink: 0 }}>
+                                {optionLetter(index)}.
+                              </Typography.Text>
+                              <Form.Item
+                                {...restField}
+                                name={[name, 'text']}
+                                rules={[{ required: true, message: 'Nhập phương án' }]}
+                                style={{ flex: 1, marginBottom: 0 }}
+                              >
+                                <Input placeholder={`Nội dung phương án ${optionLetter(index)}`} />
+                              </Form.Item>
+                              {fields.length > 2 && (
+                                <Button
+                                  type="text"
+                                  danger
+                                  size="small"
+                                  icon={<MinusCircleOutlined />}
+                                  onClick={() => {
+                                    remove(name);
+                                    form.setFieldsValue({
+                                      correctSingleIndex: 0,
+                                      correctMultiIndices: [0],
+                                    });
+                                  }}
+                                  aria-label="Xóa phương án"
+                                />
+                              )}
+                            </Space>
+                          );
+                        })}
+                        <Form.Item style={{ marginBottom: 12 }}>
+                          <Button type="dashed" onClick={() => add({ text: '' })} block icon={<PlusOutlined />}>
+                            Thêm phương án
+                          </Button>
+                        </Form.Item>
+                      </>
+                    )}
+                  </Form.List>
+                  {isMcSingle ? (
+                    <Form.Item
+                      name="correctSingleIndex"
+                      label={<span style={{ fontWeight: 500 }}>Đáp án đúng</span>}
+                      rules={[
+                        {
+                          validator: async (_, val) => {
+                            if (val === undefined || val === null || val === '') {
+                              throw new Error('Chọn một đáp án');
+                            }
+                            const n = Number(val);
+                            if (!Number.isInteger(n) || n < 0) {
+                              throw new Error('Chọn một đáp án');
+                            }
+                          },
+                        },
+                      ]}
+                    >
+                      <Radio.Group>
+                        <Space direction="vertical" size={6}>
+                          {(mcOptionsWatch ?? []).map((row, i) => {
+                            const letter = optionLetter(i);
+                            const preview = truncatePreview(stripHtmlLite(row?.text ?? ''), 56);
+                            return (
+                              <Radio key={i} value={i}>
+                                <strong>{letter}.</strong>{' '}
+                                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                                  {preview}
+                                </Typography.Text>
+                              </Radio>
+                            );
+                          })}
+                        </Space>
+                      </Radio.Group>
+                    </Form.Item>
+                  ) : (
+                    <Form.Item
+                      name="correctMultiIndices"
+                      label={<span style={{ fontWeight: 500 }}>Đáp án đúng (có thể chọn nhiều)</span>}
+                      rules={[
+                        {
+                          required: true,
+                          type: 'array',
+                          min: 1,
+                          message: 'Chọn ít nhất một đáp án',
+                        },
+                      ]}
+                    >
+                      <Checkbox.Group>
+                        <Space direction="vertical" size={6}>
+                          {(mcOptionsWatch ?? []).map((row, i) => {
+                            const letter = optionLetter(i);
+                            const preview = truncatePreview(stripHtmlLite(row?.text ?? ''), 56);
+                            return (
+                              <Checkbox key={i} value={i}>
+                                <strong>{letter}.</strong>{' '}
+                                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                                  {preview}
+                                </Typography.Text>
+                              </Checkbox>
+                            );
+                          })}
+                        </Space>
+                      </Checkbox.Group>
+                    </Form.Item>
+                  )}
+                </Card>
               ) : (
-                <Form.Item
-                  name="correctMultiIndices"
-                  label={<span style={{ fontWeight: 500 }}>Đáp án đúng (có thể chọn nhiều)</span>}
-                  rules={[
-                    {
-                      required: true,
-                      type: 'array',
-                      min: 1,
-                      message: 'Chọn ít nhất một đáp án',
-                    },
-                  ]}
+                <Card
+                  size="small"
+                  variant="borderless"
+                  style={{
+                    background: 'linear-gradient(180deg, rgba(29, 143, 207, 0.04) 0%, #f8fafc 100%)',
+                    border: '1px solid rgba(29, 143, 207, 0.12)',
+                    borderRadius: 10,
+                  }}
+                  styles={{ body: { padding: '12px 14px 4px' } }}
                 >
-                  <Checkbox.Group>
-                    <Space direction="vertical" size={6}>
-                      {(mcOptionsWatch ?? []).map((row, i) => {
-                        const letter = optionLetter(i);
-                        const preview = truncatePreview(stripHtmlLite(row?.text ?? ''), 56);
-                        return (
-                          <Checkbox key={i} value={i}>
-                            <strong>{letter}.</strong>{' '}
-                            <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                              {preview}
-                            </Typography.Text>
-                          </Checkbox>
-                        );
-                      })}
-                    </Space>
-                  </Checkbox.Group>
-                </Form.Item>
+                  <Form.Item
+                    name="optionsRaw"
+                    label={
+                      <span>
+                        Danh sách phương án <Typography.Text type="secondary">({'["A","B","C","D"]'})</Typography.Text>
+                      </span>
+                    }
+                    rules={[{ required: true, message: 'Nhập JSON phương án' }]}
+                  >
+                    <Input.TextArea
+                      rows={4}
+                      placeholder='["A","B","C","D"]'
+                      style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 13, lineHeight: 1.5 }}
+                    />
+                  </Form.Item>
+                  <Form.Item
+                    name="correctAnswerRaw"
+                    label={
+                      <span>
+                        Đáp án đúng <Typography.Text type="secondary">(&quot;B&quot; hoặc mảng [&quot;A&quot;,&quot;C&quot;])</Typography.Text>
+                      </span>
+                    }
+                    rules={[{ required: true, message: 'Nhập JSON đáp án đúng' }]}
+                  >
+                    <Input.TextArea
+                      rows={2}
+                      placeholder='"B"  hoặc  ["A","C"]'
+                      style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 13, lineHeight: 1.5 }}
+                    />
+                  </Form.Item>
+                </Card>
               )}
-            </Card>
-          ) : (
-            <Card
-              size="small"
-              variant="borderless"
-              style={{
-                background: 'linear-gradient(180deg, rgba(29, 143, 207, 0.04) 0%, #f8fafc 100%)',
-                border: '1px solid rgba(29, 143, 207, 0.12)',
-                borderRadius: 10,
-              }}
-              styles={{ body: { padding: '12px 14px 4px' } }}
-            >
-              <Form.Item
-                name="optionsRaw"
-                label={
-                  <span>
-                    Danh sách phương án <Typography.Text type="secondary">({'["A","B","C","D"]'})</Typography.Text>
-                  </span>
-                }
-                rules={[{ required: true, message: 'Nhập JSON phương án' }]}
-              >
-                <Input.TextArea
-                  rows={4}
-                  placeholder='["A","B","C","D"]'
-                  style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 13, lineHeight: 1.5 }}
-                />
-              </Form.Item>
-              <Form.Item
-                name="correctAnswerRaw"
-                label={
-                  <span>
-                    Đáp án đúng <Typography.Text type="secondary">(&quot;B&quot; hoặc mảng [&quot;A&quot;,&quot;C&quot;])</Typography.Text>
-                  </span>
-                }
-                rules={[{ required: true, message: 'Nhập JSON đáp án đúng' }]}
-              >
-                <Input.TextArea
-                  rows={2}
-                  placeholder='"B"  hoặc  ["A","C"]'
-                  style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 13, lineHeight: 1.5 }}
-                />
-              </Form.Item>
-            </Card>
-          )}
             </>
           )}
 
@@ -1230,6 +1771,1092 @@ export default function QuestionsPage() {
             />
           </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        title="Chi tiết câu hỏi"
+        open={detailOpen}
+        onCancel={() => {
+          setDetailOpen(false);
+          setDetailQuestion(null);
+        }}
+        footer={
+          <Space>
+            <Button
+              onClick={() => {
+                setDetailOpen(false);
+                setDetailQuestion(null);
+              }}
+            >
+              Đóng
+            </Button>
+          </Space>
+        }
+        width={1040}
+        destroyOnClose
+        styles={{
+          body: {
+            maxHeight: 'min(78vh, 720px)',
+            overflowY: 'auto',
+            overflowX: 'hidden',
+            paddingTop: 8,
+          },
+        }}
+      >
+        {detailLoading || !detailQuestion ? (
+          <Spin spinning={detailLoading} tip="Đang tải..." />
+        ) : (
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            {detailQuestion.isLockedNow ? (
+              <Tag color="red" style={{ alignSelf: 'flex-start' }}>
+                Đã gán đề{detailQuestion.assignmentCount ? ` (${detailQuestion.assignmentCount})` : ''}
+              </Tag>
+            ) : (
+              <Tag color="success" style={{ alignSelf: 'flex-start' }}>
+                Chưa gán đề
+              </Tag>
+            )}
+
+            <Descriptions size="small" column={1} bordered>
+              <Descriptions.Item label="Question ID">
+                {(detailQuestion.sourceQuestionId || '').trim() || '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Pool">
+                {(detailQuestion.poolPath || '').trim() || '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Loại">
+                <Tag color={TYPE_TAG_COLOR[detailQuestion.type] || 'default'} style={{ margin: 0 }}>
+                  {(QUESTION_TYPE_LABELS as Record<string, string>)[detailQuestion.type] ?? detailQuestion.type}
+                </Tag>
+              </Descriptions.Item>
+              <Descriptions.Item label="Độ khó">
+                <Tag color={DIFFICULTY_TAG_COLOR[detailQuestion.difficulty] || 'default'} style={{ margin: 0 }}>
+                  {(DIFFICULTY_LABELS as Record<string, string>)[detailQuestion.difficulty] ?? detailQuestion.difficulty}
+                </Tag>
+              </Descriptions.Item>
+              <Descriptions.Item label="Tags">
+                <Space wrap>
+                  {detailQuestion.questionTags?.length ? (
+                    detailQuestion.questionTags.map((qt) => (
+                      <Tag key={qt.tag.id} style={{ margin: 0 }}>
+                        {qt.tag.name}
+                      </Tag>
+                    ))
+                  ) : (
+                    <Typography.Text type="secondary">—</Typography.Text>
+                  )}
+                </Space>
+              </Descriptions.Item>
+              <Descriptions.Item label="Nội dung">
+                <div style={{ whiteSpace: 'pre-wrap' }}>{stripHtmlLite(detailQuestion.content) || '—'}</div>
+              </Descriptions.Item>
+              <Descriptions.Item label="Phương án & đáp án">
+                {(() => {
+                  const opts = isStringArray(detailQuestion.options) ? detailQuestion.options : [];
+                  const correctRaw = detailQuestion.correctAnswer;
+                  const correctText =
+                    Array.isArray(correctRaw) ? correctRaw.join(', ') : typeof correctRaw === 'string' ? correctRaw : '—';
+
+                  return (
+                    <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                      <div>
+                        <Typography.Text type="secondary">Phương án:</Typography.Text>
+                        <div
+                          style={{
+                            marginTop: 6,
+                            padding: '8px 10px',
+                            borderRadius: 8,
+                            background: 'rgba(22, 119, 255, 0.06)',
+                            border: '1px solid rgba(22, 119, 255, 0.18)',
+                            whiteSpace: 'pre-wrap',
+                          }}
+                        >
+                          {opts.length ? opts.map((x, i) => `${optionLetter(i)}. ${x}`).join('\n') : '—'}
+                        </div>
+                      </div>
+
+                      <div>
+                        <Typography.Text type="secondary">Đáp án đúng:</Typography.Text>
+                        <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>
+                          <Typography.Text strong style={{ color: '#1677ff' }}>
+                            {correctText}
+                          </Typography.Text>
+                        </div>
+                      </div>
+
+                      {detailQuestion.sampleAnswer ? (
+                        <div>
+                          <Typography.Text type="secondary">Đáp án mẫu / Rubric:</Typography.Text>
+                          <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>{detailQuestion.sampleAnswer}</div>
+                        </div>
+                      ) : null}
+                    </Space>
+                  );
+                })()}
+              </Descriptions.Item>
+
+              {detailQuestion.explanation ? (
+                <Descriptions.Item label="Lời giải chi tiết">
+                  <div style={{ whiteSpace: 'pre-wrap' }}>{detailQuestion.explanation}</div>
+                </Descriptions.Item>
+              ) : (
+                <Descriptions.Item label="Lời giải chi tiết">
+                  <Typography.Text type="secondary">—</Typography.Text>
+                </Descriptions.Item>
+              )}
+
+              {(() => {
+                const urls = Array.isArray(detailQuestion.mediaUrls)
+                  ? (detailQuestion.mediaUrls.filter((x): x is string => typeof x === 'string') as string[])
+                  : [];
+                return urls.length ? (
+                  <Descriptions.Item label="Media (audio)">
+                    <Space direction="vertical" size={6}>
+                      {urls.map((u) => (
+                        <a key={u} href={u} target="_blank" rel="noreferrer">
+                          {u}
+                        </a>
+                      ))}
+                    </Space>
+                  </Descriptions.Item>
+                ) : null;
+              })()}
+            </Descriptions>
+          </Space>
+        )}
+      </Modal>
+
+      <Modal
+        title="Thống kê câu hỏi"
+        open={statsOpen}
+        onCancel={() => {
+          setStatsOpen(false);
+          setStatsQuestion(null);
+        }}
+        footer={
+          <Space>
+            <Button
+              onClick={() => {
+                setStatsOpen(false);
+                setStatsQuestion(null);
+              }}
+            >
+              Đóng
+            </Button>
+          </Space>
+        }
+        width={720}
+        destroyOnClose
+        styles={{
+          body: {
+            maxHeight: 'min(78vh, 720px)',
+            overflowY: 'auto',
+            overflowX: 'hidden',
+            paddingTop: 8,
+          },
+        }}
+      >
+        {statsLoading || !statsQuestion ? (
+          <Spin spinning={statsLoading} tip="Đang tải thống kê..." />
+        ) : (
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            {(() => {
+              const totalPct = parseDecimalToPercent(statsQuestion.correctRate ?? null);
+              const totalPctText = totalPct !== null ? `${totalPct.toFixed(2)}%` : '—';
+              const safePercent = totalPct !== null ? Math.max(0, Math.min(100, totalPct)) : null;
+
+              return (
+                <>
+                  <Row gutter={[12, 12]}>
+                    <Col xs={24} md={12}>
+                      <Card
+                        size="small"
+                        styles={{
+                          body: {
+                            padding: '14px 16px',
+                            borderRadius: 12,
+                            border: '1px solid rgba(29, 143, 207, 0.16)',
+                            background: 'linear-gradient(180deg, rgba(29, 143, 207, 0.05) 0%, #fff 100%)',
+                          },
+                        }}
+                      >
+                        <Statistic
+                          title="Số lần sử dụng"
+                          value={statsQuestion.usageCount ?? 0}
+                          valueStyle={{ fontWeight: 800, fontSize: 20 }}
+                        />
+                      </Card>
+                    </Col>
+                    <Col xs={24} md={12}>
+                      <Card
+                        size="small"
+                        styles={{
+                          body: {
+                            padding: '14px 16px',
+                            borderRadius: 12,
+                            border: '1px solid rgba(124, 58, 237, 0.16)',
+                            background: 'linear-gradient(180deg, rgba(124, 58, 237, 0.05) 0%, #fff 100%)',
+                          },
+                        }}
+                      >
+                        <Statistic
+                          title="Tỷ lệ trả lời đúng"
+                          value={totalPctText}
+                          valueStyle={{ fontWeight: 800, fontSize: 20 }}
+                        />
+                      </Card>
+                    </Col>
+                  </Row>
+
+                  <Tabs
+                    items={[
+                      {
+                        key: 'exams',
+                        label: 'Theo đề thi',
+                        children: (
+                          <div>
+                            <Table
+                              size="small"
+                              pagination={false}
+                              rowKey={(r) => r.examId}
+                              dataSource={statsQuestion.statsByExams || []}
+                              locale={{ emptyText: 'Chưa có lượt sử dụng trong các lần thi' }}
+                              columns={[
+                                {
+                                  title: 'Đề thi',
+                                  dataIndex: 'examTitle',
+                                  key: 'examTitle',
+                                  width: 280,
+                                  ellipsis: true,
+                                },
+                                { title: 'Số lần', dataIndex: 'usageCount', key: 'usageCount', width: 100 },
+                                {
+                                  title: 'Tỷ lệ đúng',
+                                  dataIndex: 'correctRate',
+                                  key: 'correctRate',
+                                  width: 130,
+                                  render: (v: number | string | null) => {
+                                    const pct = parseDecimalToPercent(v ?? null);
+                                    return pct !== null ? `${pct.toFixed(2)}%` : '—';
+                                  },
+                                },
+                              ]}
+                            />
+                          </div>
+                        ),
+                      },
+                      {
+                        key: 'students',
+                        label: 'Theo học sinh',
+                        children: (
+                          <div>
+                            <Table
+                              size="small"
+                              pagination={false}
+                              rowKey={(r) => r.userId}
+                              dataSource={statsQuestion.statsByStudents || []}
+                              locale={{ emptyText: 'Chưa có dữ liệu làm bài cho câu này' }}
+                              columns={[
+                                {
+                                  title: 'Học sinh',
+                                  dataIndex: 'fullName',
+                                  key: 'fullName',
+                                  width: 280,
+                                  ellipsis: true,
+                                },
+                                { title: 'Số lần', dataIndex: 'usageCount', key: 'usageCount', width: 100 },
+                                {
+                                  title: 'Tỷ lệ đúng',
+                                  dataIndex: 'correctRate',
+                                  key: 'correctRate',
+                                  width: 130,
+                                  render: (v: number | string | null) => {
+                                    const pct = parseDecimalToPercent(v ?? null);
+                                    return pct !== null ? `${pct.toFixed(2)}%` : '—';
+                                  },
+                                },
+                              ]}
+                            />
+                          </div>
+                        ),
+                      },
+                    ]}
+                  />
+                </>
+              );
+            })()}
+          </Space>
+        )}
+      </Modal>
+
+      <Modal
+        title={
+          <Space align="center" size={10}>
+            <FileExcelOutlined style={{ color: '#1d8fcf', fontSize: 20 }} />
+            <span style={{ fontWeight: 600 }}>Import câu hỏi từ Excel (định dạng TSKT)</span>
+          </Space>
+        }
+        open={importOpen}
+        onCancel={() => !importing && setImportOpen(false)}
+        width={1240}
+        destroyOnClose
+        footer={
+          <Space>
+            <Button onClick={() => setImportOpen(false)} disabled={importing}>
+              Đóng
+            </Button>
+            <Button
+              type="primary"
+              loading={importing}
+              disabled={
+                !canWrite ||
+                !importTopicId ||
+                !importDraftOk.length ||
+                importParsing ||
+                !!importDuplicateIdsInFile.length ||
+                !!importDuplicateIdsInDb.length ||
+                importDraftOk.some((r) => !(r.sourceQuestionId || '').trim())
+              }
+              onClick={() => void runTsktImport()}
+            >
+              Import {importDraftOk.length ? `${importDraftOk.length} câu` : ''}
+            </Button>
+          </Space>
+        }
+        styles={{
+          body: { maxHeight: 'min(82vh, 760px)', overflowY: 'auto', overflowX: 'hidden', paddingTop: 8 },
+        }}
+      >
+        <style>{`
+          .row-warn td {
+            background: rgba(255, 77, 79, 0.06) !important;
+          }
+        `}</style>
+
+        <Space direction="vertical" size={14} style={{ width: '100%' }}>
+          <div>
+            <Space size={10} wrap>
+              <Typography.Text strong>Chủ đề (bắt buộc)</Typography.Text>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                Chọn chủ đề trước khi import. Hệ thống sẽ gán toàn bộ câu trong file vào chủ đề này.
+              </Typography.Text>
+            </Space>
+            <Select
+              style={{ width: '100%', marginTop: 8 }}
+              placeholder="Tất cả câu import sẽ gán vào chủ đề này"
+              options={topicOptions}
+              showSearch
+              optionFilterProp="label"
+              value={importTopicId}
+              onChange={(v) => setImportTopicId(v)}
+              size="large"
+              status={!importTopicId ? 'error' : undefined}
+            />
+            {!importTopicId ? (
+              <Typography.Text type="danger" style={{ fontSize: 12, display: 'block', marginTop: 6 }}>
+                Bắt buộc chọn chủ đề trước khi import.
+              </Typography.Text>
+            ) : null}
+          </div>
+
+          <Checkbox checked={importOnlyActionA} onChange={(e) => setImportOnlyActionA(e.target.checked)}>
+            Chỉ import dòng có cột <strong>Action</strong> = A (hoặc để trống)
+          </Checkbox>
+
+          <Upload
+            accept=".xlsx,.xls"
+            showUploadList={false}
+            beforeUpload={(file) => {
+              setImportFile(file);
+              return false;
+            }}
+          >
+            <Button icon={<FileExcelOutlined />} loading={importParsing}>
+              Chọn file .xlsx
+            </Button>
+          </Upload>
+          {importFile ? (
+            <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+              Đang dùng: <strong>{importFile.name}</strong>
+            </Typography.Text>
+          ) : null}
+
+          {importParsing ? (
+            <Spin tip="Đang đọc file…" />
+          ) : importResult ? (
+            <>
+              <Row gutter={16}>
+                <Col xs={12} sm={6}>
+                  <Statistic title="Sheet" value={importResult.sheetName || '—'} />
+                </Col>
+                <Col xs={12} sm={6}>
+                  <Statistic title="Dòng hợp lệ" value={importResult.ok.length} valueStyle={{ color: '#389e0d' }} />
+                </Col>
+                <Col xs={12} sm={6}>
+                  <Statistic title="Bỏ qua (trống / lọc)" value={importResult.skipped} />
+                </Col>
+                <Col xs={12} sm={6}>
+                  <Statistic title="Lỗi parse" value={importResult.errors.length} valueStyle={{ color: '#cf1322' }} />
+                </Col>
+              </Row>
+
+              {importDuplicateIdsInFile.length ? (
+                <Alert
+                  type="warning"
+                  showIcon
+                  message="Trùng Question ID trong file"
+                  description={importDuplicateIdsInFile.map((d) => `${d.id} (${d.count} lần)`).join(', ')}
+                />
+              ) : null}
+
+              {importDuplicateIdsInDb.length ? (
+                <Alert
+                  type="error"
+                  showIcon
+                  message="Trùng Question ID với hệ thống (DB)"
+                  description={importDuplicateIdsInDb.slice(0, 30).join(', ') + (importDuplicateIdsInDb.length > 30 ? '…' : '')}
+                />
+              ) : null}
+
+              <Collapse
+                defaultActiveKey={['cols']}
+                items={[
+                  {
+                    key: 'cols',
+                    label: 'Xem nhanh các dòng sẽ tạo (preview)',
+                    children: (
+                      <Table
+                        size="small"
+                        // Không dùng scroll ngang để tránh thanh cuộn ngang trong modal.
+                        pagination={{ pageSize: 12, showSizeChanger: false }}
+                        rowKey={(r) => String(r.sheetRow)}
+                        dataSource={importSortedDraftOk}
+                        rowClassName={(r) => {
+                          const id = (r.sourceQuestionId || '').trim();
+                          const missing = !id;
+                          const dupInFile = id ? (importDraftCounts.get(id) || 0) > 1 : false;
+                          const dupInDb = id ? importExistingIds.has(id) : false;
+                          return missing || dupInFile || dupInDb ? 'row-warn' : '';
+                        }}
+                        columns={[
+                          { title: 'Dòng sheet', dataIndex: 'sheetRow', width: 96 },
+                          {
+                            title: 'Question ID',
+                            dataIndex: 'sourceQuestionId',
+                            width: 160,
+                            render: (_: unknown, r) => {
+                              const id = (r.sourceQuestionId || '').trim();
+                              const missing = !id;
+                              const dupInFile = id ? (importDraftCounts.get(id) || 0) > 1 : false;
+                              const dupInDb = id ? importExistingIds.has(id) : false;
+                              const statusText = missing ? 'Thiếu' : dupInFile ? 'Trùng file' : dupInDb ? 'Trùng hệ thống' : '';
+                              return (
+                                <Space direction="vertical" size={2} style={{ width: '100%' }}>
+                                  <Input
+                                    value={r.sourceQuestionId || ''}
+                                    onChange={(e) => updateDraftSourceId(r.sheetRow, e.target.value)}
+                                    status={missing || dupInFile || dupInDb ? 'error' : undefined}
+                                    placeholder="VD: PAR006"
+                                    size="small"
+                                  />
+                                  {statusText ? (
+                                    <Typography.Text type="danger" style={{ fontSize: 11 }}>
+                                      {statusText}
+                                    </Typography.Text>
+                                  ) : null}
+                                </Space>
+                              );
+                            },
+                          },
+                          {
+                            title: '',
+                            key: 'remove',
+                            width: 44,
+                            fixed: 'right',
+                            render: (_: unknown, r) => (
+                              <Button
+                                size="small"
+                                danger
+                                icon={<DeleteOutlined />}
+                                onClick={() => {
+                                  Modal.confirm({
+                                    title: 'Xóa dòng khỏi danh sách import?',
+                                    content: `Dòng sheet ${r.sheetRow}${(r.sourceQuestionId || '').trim() ? ` • ID: ${(r.sourceQuestionId || '').trim()}` : ''}`,
+                                    okText: 'Xóa',
+                                    cancelText: 'Hủy',
+                                    okType: 'danger',
+                                    onOk: () => removeImportRow(r.sheetRow),
+                                  });
+                                }}
+                              />
+                            ),
+                          },
+                          { title: 'Pool', dataIndex: 'poolPath', width: 180, ellipsis: true },
+                          {
+                            title: 'Nội dung (rút gọn)',
+                            dataIndex: 'content',
+                            ellipsis: true,
+                            render: (t: string) => truncatePreview(t, 72),
+                          },
+                          {
+                            title: 'Thông tin',
+                            key: 'info',
+                            width: 340,
+                            render: (_: unknown, r) => {
+                              const diff = (DIFFICULTY_LABELS as Record<string, string>)[r.difficulty] ?? r.difficulty ?? '—';
+                              const ans =
+                                Array.isArray(r.correctAnswer) ? r.correctAnswer.join(',') : (r.correctAnswer as string);
+                              const nOpt = (r.options || []).length;
+                              return (
+                                <Space direction="vertical" size={2} style={{ width: '100%' }}>
+                                  <Space size={6} wrap>
+                                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                      Độ khó:
+                                    </Typography.Text>
+                                    <Tag color={DIFFICULTY_TAG_COLOR[r.difficulty] || 'default'} style={{ margin: 0 }}>
+                                      {diff}
+                                    </Tag>
+                                  </Space>
+                                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                    Đáp án:{' '}
+                                    <Typography.Text strong style={{ color: '#1677ff' }}>
+                                      {ans || '—'}
+                                    </Typography.Text>
+                                    <Typography.Text type="secondary"> • Số phương án: </Typography.Text>
+                                    <Typography.Text strong>{nOpt}</Typography.Text>
+                                  </Typography.Text>
+                                </Space>
+                              );
+                            },
+                          },
+                          {
+                            title: 'Loại câu',
+                            dataIndex: 'type',
+                            width: 160,
+                            render: (t: string) => (
+                              <Tag color={TYPE_TAG_COLOR[t] || 'default'} style={{ margin: 0 }}>
+                                {(QUESTION_TYPE_LABELS as Record<string, string>)[t] ?? t ?? '—'}
+                              </Tag>
+                            ),
+                          },
+                          {
+                            title: 'Chi tiết',
+                            key: 'detail',
+                            width: 86,
+                            fixed: 'right',
+                            render: (_: unknown, r) => {
+                              const body = (
+                                <div style={{ maxWidth: 520 }}>
+                                  <Typography.Text strong>Dòng sheet {r.sheetRow}</Typography.Text>
+                                  <div style={{ marginTop: 8 }}>
+                                    <Descriptions size="small" column={1} bordered>
+                                      <Descriptions.Item label="Question ID">
+                                        {(r.sourceQuestionId || '').trim() || '—'}
+                                      </Descriptions.Item>
+                                      <Descriptions.Item label="Pool">
+                                        {(r.poolPath || '').trim() || '—'}
+                                      </Descriptions.Item>
+                                      <Descriptions.Item label="Thông tin">
+                                        <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                                          <Space wrap size={10}>
+                                            <Typography.Text type="secondary">Độ khó:</Typography.Text>
+                                            <Typography.Text strong>
+                                              {(DIFFICULTY_LABELS as Record<string, string>)[r.difficulty] ??
+                                                r.difficulty ??
+                                                '—'}
+                                            </Typography.Text>
+                                            <Typography.Text type="secondary">Loại:</Typography.Text>
+                                            <Typography.Text strong>
+                                              {(QUESTION_TYPE_LABELS as Record<string, string>)[r.type] ?? r.type ?? '—'}
+                                            </Typography.Text>
+                                            <Typography.Text type="secondary">Đáp án:</Typography.Text>
+                                            <Typography.Text strong style={{ color: '#1677ff' }}>
+                                              {Array.isArray(r.correctAnswer) ? r.correctAnswer.join(',') : r.correctAnswer}
+                                            </Typography.Text>
+                                          </Space>
+                                          <div>
+                                            <Typography.Text type="secondary">Phương án:</Typography.Text>
+                                            <div
+                                              style={{
+                                                marginTop: 6,
+                                                padding: '8px 10px',
+                                                borderRadius: 8,
+                                                background: 'rgba(22, 119, 255, 0.06)',
+                                                border: '1px solid rgba(22, 119, 255, 0.18)',
+                                                whiteSpace: 'pre-wrap',
+                                              }}
+                                            >
+                                              {(r.options || []).map((x, i) => `${optionLetter(i)}. ${x}`).join('\n')}
+                                            </div>
+                                          </div>
+                                        </Space>
+                                      </Descriptions.Item>
+                                      <Descriptions.Item label="Nội dung">
+                                        <div style={{ whiteSpace: 'pre-wrap' }}>{r.content}</div>
+                                      </Descriptions.Item>
+                                    </Descriptions>
+                                  </div>
+                                </div>
+                              );
+                              return (
+                                <Popover content={body} trigger={['hover', 'click']} placement="leftTop">
+                                  <Button size="small" icon={<EyeOutlined />} />
+                                </Popover>
+                              );
+                            },
+                          },
+                        ]}
+                      />
+                    ),
+                  },
+                ]}
+              />
+
+              {importResult.errors.length ? (
+                <Descriptions title="Chi tiết lỗi từng dòng" size="small" column={1} bordered>
+                  {importResult.errors.slice(0, 40).map((e) => (
+                    <Descriptions.Item key={`${e.sheetRow}-${e.message}`} label={`Dòng ${e.sheetRow}`}>
+                      {e.message}
+                    </Descriptions.Item>
+                  ))}
+                </Descriptions>
+              ) : null}
+
+              {importing ? (
+                <Progress
+                  percent={importProgress.total ? Math.round((importProgress.done / importProgress.total) * 100) : 0}
+                  status="active"
+                  format={() => `${importProgress.done}/${importProgress.total}`}
+                />
+              ) : null}
+            </>
+          ) : (
+            <Typography.Text type="secondary">Chọn file để xem thống kê và preview.</Typography.Text>
+          )}
+        </Space>
+      </Modal>
+
+      <Modal
+        title="Phát hiện câu hỏi trùng lặp"
+        open={dupOpen}
+        onCancel={() => !dupLoading && setDupOpen(false)}
+        width={1240}
+        footer={
+          <Space>
+            <Button
+              icon={<MinusCircleOutlined />}
+              onClick={() => setDupOpen(false)}
+              disabled={dupLoading}
+              style={{
+                borderColor: 'rgba(0,0,0,0.08)',
+                background: '#fafafa',
+              }}
+            >
+              Đóng
+            </Button>
+            <Button
+              type="primary"
+              icon={<ReloadOutlined />}
+              onClick={() => void runDuplicateScan()}
+              loading={dupLoading}
+              style={{
+                boxShadow: '0 10px 24px rgba(24, 144, 255, 0.22)',
+              }}
+            >
+              Quét lại
+            </Button>
+          </Space>
+        }
+        styles={{ body: { maxHeight: 'min(82vh, 760px)', overflowY: 'auto', overflowX: 'hidden' } }}
+        destroyOnClose
+      >
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <Card
+            variant="borderless"
+            style={{
+              borderRadius: 16,
+              border: '1px solid rgba(24, 144, 255, 0.12)',
+              background:
+                'linear-gradient(135deg, rgba(24,144,255,0.08) 0%, rgba(255,255,255,0.98) 34%, rgba(250,250,250,1) 100%)',
+              boxShadow: '0 10px 30px rgba(15, 23, 42, 0.06)',
+            }}
+            styles={{ body: { padding: 16 } }}
+          >
+            <Space direction="vertical" size={14} style={{ width: '100%' }}>
+              <Row gutter={[12, 12]}>
+                <Col xs={24} md={8}>
+                  <Card size="small" style={{ borderRadius: 12, height: '100%' }}>
+                    <Statistic
+                      title="Nhóm trùng chắc chắn"
+                      value={dupResult?.duplicateByFingerprint?.length || 0}
+                      valueStyle={{ color: '#1677ff' }}
+                    />
+                  </Card>
+                </Col>
+                <Col xs={24} md={8}>
+                  <Card size="small" style={{ borderRadius: 12, height: '100%' }}>
+                    <Statistic
+                      title="Cặp gần đúng"
+                      value={dupResult?.fuzzyPairs?.length || 0}
+                      valueStyle={{ color: '#722ed1' }}
+                    />
+                  </Card>
+                </Col>
+                <Col xs={24} md={8}>
+                  <Card size="small" style={{ borderRadius: 12, height: '100%' }}>
+                    <Statistic
+                      title="Đã quét"
+                      value={dupResult?.meta?.scanned || 0}
+                      suffix="câu"
+                      valueStyle={{ color: '#389e0d' }}
+                    />
+                  </Card>
+                </Col>
+              </Row>
+
+              <Card
+                size="small"
+                style={{
+                  borderRadius: 14,
+                  border: '1px solid rgba(0,0,0,0.06)',
+                  background: 'rgba(255,255,255,0.88)',
+                }}
+                styles={{ body: { padding: 14 } }}
+              >
+                <Row gutter={[12, 8]}>
+                  <Col xs={24} md={10}>
+                    <Form.Item label={<span style={{ fontWeight: 600 }}>Phạm vi</span>} style={{ marginBottom: 6 }}>
+                      <Select
+                        style={{ width: '100%' }}
+                        value={dupTopicId ?? '__ALL__'}
+                        onChange={(v) => setDupTopicId(v === '__ALL__' ? undefined : v)}
+                        options={[
+                          { value: '__ALL__', label: 'Tất cả chủ đề' },
+                          ...topicOptions,
+                        ]}
+                      />
+                    </Form.Item>
+                    <Typography.Text type="secondary" style={{ display: 'block', marginTop: -2, fontSize: 12 }}>
+                      {dupTopicId ? 'Đang quét theo chủ đề bạn chọn.' : 'Đang quét toàn bộ ngân hàng câu hỏi.'}
+                    </Typography.Text>
+                  </Col>
+                  <Col xs={24} md={8}>
+                    <Form.Item label={<span style={{ fontWeight: 600 }}>Chế độ</span>} style={{ marginBottom: 6 }}>
+                      <Select
+                        style={{ width: '100%' }}
+                        value={dupMode}
+                        onChange={(v) => setDupMode(v)}
+                        options={[
+                          { value: 'all', label: 'Tất cả' },
+                          { value: 'fingerprint', label: 'Trùng nội dung chắc chắn' },
+                          { value: 'fuzzy', label: 'Gợi ý trùng gần đúng' },
+                        ]}
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} md={6}>
+                    <Form.Item
+                      label={<span style={{ fontWeight: 600 }}>Ngưỡng gần đúng</span>}
+                      style={{ marginBottom: 6 }}
+                    >
+                      <Slider
+                        min={0.5}
+                        max={0.98}
+                        step={0.01}
+                        value={dupThreshold}
+                        onChange={(v) => setDupThreshold(v as number)}
+                        tooltip={{ formatter: (v) => `${v}` }}
+                      />
+                    </Form.Item>
+                  </Col>
+                </Row>
+              </Card>
+
+              <Space wrap size={8}>
+                <Tag color="geekblue">Cách tìm trùng</Tag>
+                <Typography.Text type="secondary" style={{ fontSize: 12, maxWidth: 760, whiteSpace: 'normal' }}>
+                  {dupMode === 'fingerprint'
+                    ? 'Trùng chắc chắn: tìm các câu gần như giống hệt nhau.'
+                    : dupMode === 'fuzzy'
+                      ? 'Gợi ý gần đúng: tìm các câu có nội dung tương tự nhau.'
+                      : 'Tất cả: quét cả câu trùng chắc chắn và câu gần giống nhau.'}
+                </Typography.Text>
+                <Tag color="orange">Lưu ý</Tag>
+                <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: 'normal' }}>
+                  Nên lọc theo chủ đề trước khi quét để kết quả chính xác và dễ kiểm tra hơn.
+                </Typography.Text>
+              </Space>
+            </Space>
+          </Card>
+
+          {dupResult?.meta?.truncated ? (
+            <Alert
+              type="warning"
+              showIcon
+              message="Dữ liệu quét đã bị giới hạn"
+              description={`Chỉ quét ${dupResult.meta.scanned}/${dupResult.meta.maxN} câu gần nhất. Hãy lọc theo chủ đề để quét chính xác hơn.`}
+            />
+          ) : null}
+
+          <Tabs
+            items={[
+              {
+                key: 'fp',
+                label: `Trùng chắc chắn (${dupResult?.duplicateByFingerprint?.length || 0})`,
+                children: (
+                  <Table
+                    size="small"
+                    rowKey={(r: any) => r.fingerprint}
+                    dataSource={dupResult?.duplicateByFingerprint || []}
+                    pagination={{ pageSize: 8, showSizeChanger: false }}
+                    columns={[
+                      {
+                        title: 'STT',
+                        key: 'stt',
+                        width: 70,
+                        render: (_: unknown, __: any, index: number) => index + 1,
+                      },
+                      {
+                        title: 'Danh sách câu hỏi trùng',
+                        key: 'questions',
+                        render: (_: unknown, r: any) => (
+                          <Table
+                            size="small"
+                            pagination={false}
+                            rowKey={(it: any) => it.id}
+                            dataSource={r.items || []}
+                            columns={[
+                              {
+                                title: 'STT',
+                                key: 'stt',
+                                width: 70,
+                                render: (_: unknown, __: any, index: number) => index + 1,
+                              },
+                              {
+                                title: 'Nội dung',
+                                key: 'content',
+                                render: (_: unknown, it: any) => renderDuplicateQuestionCell(it),
+                              },
+                              ...(canWrite || canDelete
+                                ? [
+                                  {
+                                    title: 'Xử lý',
+                                    key: 'actions',
+                                    width: 120,
+                                    render: (_: unknown, it: any) => {
+                                      const locked = !!rowById.get(it.id)?.isLockedNow;
+                                      const tip = locked
+                                        ? 'Câu hỏi đang được dùng trong đề và đề đang trong thời gian làm bài, không thể cập nhật hoặc xóa'
+                                        : '';
+                                      return (
+                                        <Space size={4}>
+                                          {canWrite ? (
+                                            <Tooltip title={tip || 'Sửa'}>
+                                              <Button
+                                                size="small"
+                                                icon={<EditOutlined />}
+                                                onClick={() => openEditById(it.id)}
+                                                disabled={locked}
+                                              />
+                                            </Tooltip>
+                                          ) : null}
+                                          {canDelete ? (
+                                            <Tooltip title={tip || 'Xóa'}>
+                                              <Button
+                                                size="small"
+                                                danger
+                                                icon={<DeleteOutlined />}
+                                                onClick={() => removeById(it.id)}
+                                                disabled={locked}
+                                              />
+                                            </Tooltip>
+                                          ) : null}
+                                        </Space>
+                                      );
+                                    },
+                                  },
+                                ]
+                                : []),
+                            ]}
+                          />
+                        ),
+                      },
+                    ]}
+                  />
+                ),
+              },
+              {
+                key: 'fuzzy',
+                label: `Gợi ý trùng gần đúng (${dupResult?.fuzzyPairs?.length || 0})`,
+                children: (
+                  <Table
+                    size="small"
+                    rowKey={(_, i) => String(i)}
+                    dataSource={dupResult?.fuzzyPairs || []}
+                    pagination={{ pageSize: 12, showSizeChanger: false }}
+                    columns={[
+                      {
+                        title: 'Tương đồng',
+                        dataIndex: 'similarity',
+                        width: 110,
+                        render: (v: number) => `${Math.round((v || 0) * 100)}%`,
+                      },
+                      {
+                        title: 'Danh sách câu hỏi gần đúng',
+                        key: 'questions',
+                        render: (_: unknown, r: any) => {
+                          const items = [r.a, r.b].filter(Boolean);
+                          return (
+                            <Table
+                              size="small"
+                              pagination={false}
+                              rowKey={(it: any) => it.id}
+                              dataSource={items}
+                              columns={[
+                                {
+                                  title: 'STT',
+                                  key: 'stt',
+                                  width: 70,
+                                  render: (_: unknown, __: any, index: number) => index + 1,
+                                },
+                                {
+                                  title: 'Nội dung',
+                                  key: 'content',
+                                  render: (_2: unknown, it: any) => renderDuplicateQuestionCell(it),
+                                },
+                                ...(canWrite || canDelete
+                                  ? [
+                                    {
+                                      title: 'Xử lý',
+                                      key: 'actions',
+                                      width: 120,
+                                      render: (_2: unknown, it: any) => {
+                                        const locked = !!rowById.get(it.id)?.isLockedNow;
+                                        const tip = locked
+                                          ? 'Câu hỏi đang được dùng trong đề và đề đang trong thời gian làm bài, không thể cập nhật hoặc xóa'
+                                          : '';
+                                        return (
+                                          <Space size={4}>
+                                            {canWrite ? (
+                                              <Tooltip title={tip || 'Sửa'}>
+                                                <Button
+                                                  size="small"
+                                                  icon={<EditOutlined />}
+                                                  onClick={() => openEditById(it.id)}
+                                                  disabled={locked}
+                                                />
+                                              </Tooltip>
+                                            ) : null}
+                                            {canDelete ? (
+                                              <Tooltip title={tip || 'Xóa'}>
+                                                <Button
+                                                  size="small"
+                                                  danger
+                                                  icon={<DeleteOutlined />}
+                                                  onClick={() => removeById(it.id)}
+                                                  disabled={locked}
+                                                />
+                                              </Tooltip>
+                                            ) : null}
+                                          </Space>
+                                        );
+                                      },
+                                    },
+                                  ]
+                                  : []),
+                              ]}
+                            />
+                          );
+                        },
+                      },
+                    ]}
+                  />
+                ),
+              },
+            ]}
+          />
+        </Space>
+      </Modal>
+
+      <Modal
+        title="Resolve trùng Question ID"
+        open={dupResolveOpen}
+        onCancel={() => !dupResolving && setDupResolveOpen(false)}
+        width={720}
+        destroyOnClose
+        footer={
+          <Space>
+            <Button onClick={() => setDupResolveOpen(false)} disabled={dupResolving}>
+              Đóng
+            </Button>
+            <Button type="primary" onClick={() => void runResolveDupId()} loading={dupResolving}>
+              Thực hiện
+            </Button>
+          </Space>
+        }
+      >
+        {dupResolveGroup ? (
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            <Alert
+              type="warning"
+              showIcon
+              message={`Question ID: ${dupResolveGroup.sourceQuestionId}`}
+              description="Chọn 1 câu canonical giữ lại ID, các câu còn lại sẽ được resolve theo chiến lược bên dưới."
+            />
+
+            <div>
+              <Typography.Text strong>Chiến lược</Typography.Text>
+              <Radio.Group
+                style={{ width: '100%', marginTop: 8 }}
+                value={dupResolveStrategy}
+                onChange={(e) => setDupResolveStrategy(e.target.value)}
+                disabled={dupResolving}
+              >
+                <Space direction="vertical">
+                  <Radio value="null">Đặt `sourceQuestionId = null` cho các câu còn lại (an toàn nhất)</Radio>
+                  <Radio value="suffix">Thêm hậu tố `~2/~3...` cho các câu còn lại</Radio>
+                </Space>
+              </Radio.Group>
+            </div>
+
+            <div>
+              <Typography.Text strong>Chọn canonical</Typography.Text>
+              <Radio.Group
+                style={{ width: '100%', marginTop: 8 }}
+                value={dupResolveCanonicalId}
+                onChange={(e) => setDupResolveCanonicalId(e.target.value)}
+                disabled={dupResolving}
+              >
+                <Space direction="vertical" style={{ width: '100%' }}>
+                  {(dupResolveGroup.items || []).map((it: any) => (
+                    <Radio key={it.id} value={it.id}>
+                      <Space direction="vertical" size={0}>
+                        <Typography.Text style={{ fontSize: 12 }}>{it.preview || it.id}</Typography.Text>
+                        <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                          {it.id}
+                        </Typography.Text>
+                      </Space>
+                    </Radio>
+                  ))}
+                </Space>
+              </Radio.Group>
+            </div>
+
+            {dupResolving || dupResolveProgress.total ? (
+              <Progress
+                percent={
+                  dupResolveProgress.total
+                    ? Math.round((dupResolveProgress.done / dupResolveProgress.total) * 100)
+                    : 0
+                }
+                status={dupResolving ? 'active' : 'normal'}
+                format={() => `${dupResolveProgress.done}/${dupResolveProgress.total}`}
+              />
+            ) : null}
+          </Space>
+        ) : (
+          <Typography.Text type="secondary">Chọn một nhóm trùng ID để resolve.</Typography.Text>
+        )}
       </Modal>
     </div>
   );

@@ -147,7 +147,15 @@ type AttemptRow = {
   status: string;
   user: { fullName: string };
   startTime: string;
+  endTime?: string | null;
+  // Prisma Decimal có thể serialize thành string/number tuỳ runtime, nên để rộng kiểu.
+  totalScore?: unknown;
   departmentAtAttempt?: Dept | null;
+  // Thống kê nhanh (computed ở backend)
+  usageCount?: number;
+  gradedCount?: number;
+  correctCount?: number;
+  correctRate?: number | null;
 };
 
 type QuestionDifficulty = 'EASY' | 'MEDIUM' | 'HARD';
@@ -156,6 +164,14 @@ const MATRIX_DIFFICULTIES = new Set<QuestionDifficulty>(['EASY', 'MEDIUM', 'HARD
 type QOpt = { id: string; content: string; type: string; topicId: string; difficulty?: string };
 type TopicOpt = { id: string; name: string; category?: { name: string } };
 type MatrixRow = { topicId: string; count: number; points: number; difficulty?: QuestionDifficulty };
+
+const ATTEMPT_STATUS_COLOR: Record<string, string> = {
+  IN_PROGRESS: 'processing',
+  SUBMITTED: 'geekblue',
+  PENDING_GRADING: 'warning',
+  COMPLETED: 'success',
+  EXPIRED: 'error',
+};
 
 function matrixSegmentKey(topicId: string, difficulty?: QuestionDifficulty): string {
   return `${topicId}|${difficulty ?? 'ALL'}`;
@@ -240,7 +256,8 @@ export default function ExamDetailPage() {
   const [slotOpen, setSlotOpen] = useState(false);
   const [secForm] = Form.useForm<{ code: string; title: string; instruction?: string }>();
   const [slotForm] = Form.useForm<{ sectionId: string; points: number; questionIds: string[] }>();
-  const [groupForm] = Form.useForm<{ code: string; questionIds?: string[] }>();
+  const [groupForm] = Form.useForm<{ code: string; pickCount: number; questionIds?: string[] }>();
+  const [editGroupForm] = Form.useForm<{ pickCount: number }>();
   const [memberForm] = Form.useForm<{ questionIds: string[] }>();
   const [poolSlotForm] = Form.useForm<{ sectionId: string; points: number; groupId: string }>();
   const [basicForm] = Form.useForm<{ title: string; instruction?: string | null; displayMode: string }>();
@@ -256,18 +273,52 @@ export default function ExamDetailPage() {
   const [poolSectionId, setPoolSectionId] = useState<string | null>(null);
   const [memberOpen, setMemberOpen] = useState(false);
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
+  const [editGroupOpen, setEditGroupOpen] = useState(false);
+  const [editingGroup, setEditingGroup] = useState<PoolGroup | null>(null);
   const [poolSlotOpen, setPoolSlotOpen] = useState(false);
   const [qPickerTopic, setQPickerTopic] = useState<string | undefined>();
   const [qPickerType, setQPickerType] = useState<string | undefined>();
   const [qPickerDifficulty, setQPickerDifficulty] = useState<string | undefined>();
   const [slotTablePg, setSlotTablePg] = useState({ current: 1, pageSize: 15 });
   const [attemptsTablePg, setAttemptsTablePg] = useState({ current: 1, pageSize: 8 });
+
+  const [attemptDetailOpen, setAttemptDetailOpen] = useState(false);
+  const [attemptDetailLoading, setAttemptDetailLoading] = useState(false);
+  const [attemptDetail, setAttemptDetail] = useState<any | null>(null);
+  const openAttemptDetail = async (attemptId: string) => {
+    setAttemptDetailOpen(true);
+    setAttemptDetailLoading(true);
+    setAttemptDetail(null);
+    try {
+      const data = await apiFetch<any>(`/attempts/${attemptId}`);
+      setAttemptDetail(data);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không tải được chi tiết bài thi');
+      setAttemptDetailOpen(false);
+    } finally {
+      setAttemptDetailLoading(false);
+    }
+  };
   const { hasPerms } = useSessionPermissions();
   const canWrite = hasPerms(['exams:write']);
   const canPublish = hasPerms(['exams:publish']);
   const canDelete = hasPerms(['exams:delete']);
+  const canGrade = hasPerms(['grading:write']);
 
   const editLocked = Boolean(exam?.status === 'PUBLISHED');
+
+  const attemptSummary = useMemo(() => {
+    const total = attempts.length;
+    const inProgressCount = attempts.filter((a) => a.status === 'IN_PROGRESS').length;
+    const finishedCount = Math.max(0, total - inProgressCount);
+    const finishedRate = total ? (finishedCount / total) * 100 : 0;
+    const gradedTotal = attempts.reduce((sum, a) => sum + (a.gradedCount ?? 0), 0);
+    const correctTotal = attempts.reduce((sum, a) => sum + (a.correctCount ?? 0), 0);
+    const wrongTotal = Math.max(0, gradedTotal - correctTotal);
+    const correctRate = gradedTotal > 0 ? correctTotal / gradedTotal : null;
+
+    return { total, inProgressCount, finishedCount, finishedRate, gradedTotal, correctTotal, wrongTotal, correctRate };
+  }, [attempts]);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const [slotOrderBySection, setSlotOrderBySection] = useState<Record<string, string[]>>({});
@@ -682,7 +733,10 @@ export default function ExamDetailPage() {
       if (questionIds.some((qid) => usedQuestionIdsInExam.has(qid))) {
         return message.error('Một hoặc nhiều câu đã có trong đề. Bỏ chọn câu trùng.');
       }
-      const pickCount = questionIds.length || 1;
+      const pickCount = Math.max(1, Math.floor(Number(v.pickCount) || 1));
+      if (questionIds.length > 0 && pickCount > questionIds.length) {
+        return message.error(`pickCount (${pickCount}) không được lớn hơn số câu trong pool (${questionIds.length}).`);
+      }
       const created = await apiFetch<{ id: string }>(`/exams/sections/${poolSectionId}/groups`, {
         method: 'POST',
         body: JSON.stringify({ code: v.code, pickCount }),
@@ -723,16 +777,6 @@ export default function ExamDetailPage() {
         });
       }
 
-      // Giữ pickCount đồng bộ với số câu trong pool (tối ưu thao tác).
-      const curGroup = (exam?.sections || []).flatMap((s) => s.examQuestionGroups || []).find((g) => g.id === activeGroupId);
-      if (curGroup) {
-        const nextPickCount = (curGroup.members?.length ?? 0) + picked.length;
-        await apiFetch(`/exams/groups/${activeGroupId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ pickCount: nextPickCount }),
-        });
-      }
-
       message.success(`Đã thêm ${picked.length} câu vào pool`);
       setMemberOpen(false);
       setActiveGroupId(null);
@@ -747,17 +791,17 @@ export default function ExamDetailPage() {
   const removePoolMember = async (groupId: string, questionId: string) => {
     if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
     try {
-      await apiFetch(`/exams/groups/${groupId}/members/${questionId}`, { method: 'DELETE' });
-
-      // Giữ pickCount đồng bộ với số câu còn lại trong pool.
       const curGroup = (exam?.sections || []).flatMap((s) => s.examQuestionGroups || []).find((g) => g.id === groupId);
-      if (curGroup) {
-        const nextPickCount = Math.max(1, (curGroup.members?.length ?? 0) - 1);
-        await apiFetch(`/exams/groups/${groupId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ pickCount: nextPickCount }),
-        });
+      const curMembers = curGroup?.members?.length ?? 0;
+      const curPickCount = curGroup?.pickCount ?? 1;
+      const remaining = curMembers - 1;
+      if (remaining > 0 && curPickCount > remaining) {
+        return message.error(`Không thể gỡ: pickCount (${curPickCount}) đang lớn hơn số câu còn lại (${remaining}). Hãy giảm pickCount trước.`);
       }
+      if (remaining <= 0) {
+        return message.error('Không thể gỡ câu cuối cùng khỏi pool. Hãy xóa pool nếu không dùng nữa.');
+      }
+      await apiFetch(`/exams/groups/${groupId}/members/${questionId}`, { method: 'DELETE' });
 
       message.success('Đã gỡ câu khỏi pool');
       load();
@@ -939,6 +983,31 @@ export default function ExamDetailPage() {
         }
       },
     });
+  };
+
+  const updatePoolGroup = async () => {
+    if (!editingGroup) return;
+    if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
+    try {
+      const v = await editGroupForm.validateFields();
+      const membersCount = (editingGroup.members || []).length;
+      const pickCount = Math.max(1, Math.floor(Number(v.pickCount) || 1));
+      if (membersCount > 0 && pickCount > membersCount) {
+        return message.error(`pickCount (${pickCount}) không được lớn hơn số câu trong pool (${membersCount}).`);
+      }
+      await apiFetch(`/exams/groups/${editingGroup.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ pickCount }),
+      });
+      message.success('Đã cập nhật pool');
+      setEditGroupOpen(false);
+      setEditingGroup(null);
+      editGroupForm.resetFields();
+      load();
+    } catch (e) {
+      if (e && typeof e === 'object' && 'errorFields' in (e as object)) return;
+      message.error(e instanceof Error ? e.message : 'Lỗi');
+    }
   };
 
   const labelDisplayMode = (m: string) =>
@@ -1629,6 +1698,12 @@ export default function ExamDetailPage() {
                   columns={[
                     { title: 'Mã', dataIndex: 'code', width: 120 },
                     {
+                      title: 'Số câu lấy',
+                      dataIndex: 'pickCount',
+                      width: 110,
+                      render: (v: number) => <Tag style={{ margin: 0, borderRadius: 999 }}>{v}</Tag>,
+                    },
+                    {
                       title: 'Câu',
                       render: (_: unknown, g: PoolGroup) => {
                         const count = (g.members || []).length;
@@ -1698,6 +1773,18 @@ export default function ExamDetailPage() {
                             style={{ borderRadius: 10 }}
                             icon={<PlusOutlined />}
                             aria-label="Thêm câu"
+                          />
+                          <Button
+                            size="small"
+                            disabled={!canWrite || editLocked}
+                            onClick={() => {
+                              setEditingGroup(g);
+                              editGroupForm.setFieldsValue({ pickCount: g.pickCount });
+                              setEditGroupOpen(true);
+                            }}
+                            style={{ borderRadius: 10 }}
+                            icon={<EditOutlined />}
+                            aria-label="Cập nhật"
                           />
                           <Button
                             size="small"
@@ -2093,6 +2180,73 @@ export default function ExamDetailPage() {
                   }}
                   styles={{ body: { padding: 14 } }}
                 >
+                  <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
+                    <Col xs={24} md={12}>
+                      <Card
+                        size="small"
+                        bordered={false}
+                        styles={{
+                          body: {
+                            padding: '12px 14px',
+                            borderRadius: 12,
+                            background: 'linear-gradient(180deg, rgba(29, 143, 207, 0.05) 0%, #ffffff 100%)',
+                            border: '1px solid rgba(29, 143, 207, 0.16)',
+                          },
+                        }}
+                      >
+                        <Typography.Text type="secondary">Tổng lượt thi</Typography.Text>
+                        <Typography.Text strong style={{ display: 'block', fontSize: 26, marginTop: 6, lineHeight: 1 }}>
+                          {attemptSummary.total}
+                        </Typography.Text>
+                      </Card>
+                    </Col>
+
+                    <Col xs={24} md={6}>
+                      <Card
+                        size="small"
+                        bordered={false}
+                        styles={{
+                          body: {
+                            padding: '12px 14px',
+                            borderRadius: 12,
+                            background: 'linear-gradient(180deg, rgba(5, 150, 105, 0.06) 0%, #ffffff 100%)',
+                            border: '1px solid rgba(5, 150, 105, 0.18)',
+                          },
+                        }}
+                      >
+                        <Typography.Text type="secondary">Tỷ lệ đúng</Typography.Text>
+                        <Typography.Text strong style={{ display: 'block', fontSize: 26, marginTop: 6, lineHeight: 1 }}>
+                          {attemptSummary.correctRate != null ? `${(attemptSummary.correctRate * 100).toFixed(1)}%` : '—'}
+                        </Typography.Text>
+                        <Tag color="success" style={{ marginTop: 10, fontWeight: 700 }}>
+                          Đúng: {attemptSummary.correctTotal}
+                        </Tag>
+                      </Card>
+                    </Col>
+
+                    <Col xs={24} md={6}>
+                      <Card
+                        size="small"
+                        bordered={false}
+                        styles={{
+                          body: {
+                            padding: '12px 14px',
+                            borderRadius: 12,
+                            background: 'linear-gradient(180deg, rgba(255, 77, 79, 0.06) 0%, #ffffff 100%)',
+                            border: '1px solid rgba(255, 77, 79, 0.18)',
+                          },
+                        }}
+                      >
+                        <Typography.Text type="secondary">Tỷ lệ sai</Typography.Text>
+                        <Typography.Text strong style={{ display: 'block', fontSize: 26, marginTop: 6, lineHeight: 1 }}>
+                          {attemptSummary.correctRate != null ? `${((1 - attemptSummary.correctRate) * 100).toFixed(1)}%` : '—'}
+                        </Typography.Text>
+                        <Tag color="error" style={{ marginTop: 10, fontWeight: 700 }}>
+                          Sai: {attemptSummary.wrongTotal}
+                        </Tag>
+                      </Card>
+                    </Col>
+                  </Row>
                   <Table
                     rowKey="id"
                     size="small"
@@ -2114,9 +2268,101 @@ export default function ExamDetailPage() {
                       {
                         title: 'Trạng thái',
                         dataIndex: 'status',
-                        render: (s: string) => <Tag>{attemptStatusLabel(s)}</Tag>,
+                        render: (s: string) => (
+                          <Tag color={(ATTEMPT_STATUS_COLOR[s] ?? 'default') as any} style={{ fontWeight: 700 }}>
+                            {attemptStatusLabel(s)}
+                          </Tag>
+                        ),
                       },
-                      { title: 'Bắt đầu', dataIndex: 'startTime' },
+                      {
+                        title: (
+                          <Space size={6}>
+                            <InfoCircleOutlined />
+                            <span style={{ fontWeight: 800 }}>Thông tin</span>
+                          </Space>
+                        ),
+                        width: 360,
+                        render: (_: unknown, r: AttemptRow) => {
+                          const usage = r.usageCount ?? null;
+                          const graded = r.gradedCount ?? 0;
+                          const correct = r.correctCount ?? 0;
+                          const hasGraded = graded > 0;
+                          const ratePct = r.correctRate != null ? (r.correctRate * 100).toFixed(2) : null;
+                          const scoreText = r.totalScore != null ? String(r.totalScore) : null;
+                          const startText = r.startTime ? dayjs(r.startTime).format('DD/MM/YYYY HH:mm') : '—';
+                          const endText = r.endTime ? dayjs(r.endTime).format('DD/MM/YYYY HH:mm') : '—';
+
+                          const rateNum = ratePct != null ? Number(ratePct) : null;
+                          const rateColor =
+                            rateNum == null
+                              ? 'default'
+                              : rateNum >= 70
+                                ? 'success'
+                                : rateNum >= 40
+                                  ? 'warning'
+                                  : 'error';
+
+                          return (
+                            <Space direction="vertical" size={4} style={{ width: '100%' }}>
+                              <Space size={6} wrap>
+                                <Typography.Text strong style={{ fontSize: 13 }}>
+                                  {usage != null ? `${usage} câu` : '—'}
+                                </Typography.Text>
+                                {hasGraded ? (
+                                  <Tag style={{ margin: 0 }}>{`${correct}/${graded}`}</Tag>
+                                ) : (
+                                  <Tag color="default" style={{ margin: 0 }}>
+                                    Chưa chấm
+                                  </Tag>
+                                )}
+                                {ratePct != null && hasGraded ? (
+                                  <Tag color={rateColor as any} style={{ margin: 0 }}>
+                                    {ratePct}%
+                                  </Tag>
+                                ) : null}
+                                {scoreText ? (
+                                  <Tag color="blue" style={{ margin: 0 }}>
+                                    Điểm: {scoreText}
+                                  </Tag>
+                                ) : null}
+                              </Space>
+
+                              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                {`Bắt đầu: ${startText} • Kết thúc: ${endText}`}
+                              </Typography.Text>
+                            </Space>
+                          );
+                        },
+                      },
+                      {
+                        title: 'Thao tác',
+                        key: 'actions',
+                        width: 120,
+                        render: (_: unknown, r: AttemptRow) => (
+                          <Space size={6}>
+                            <Tooltip title="Chi tiết">
+                              <Button
+                                size="small"
+                                icon={<InfoCircleOutlined />}
+                                aria-label="Chi tiết"
+                                onClick={() => void openAttemptDetail(r.id)}
+                              />
+                            </Tooltip>
+
+                            {canGrade && r.status === 'PENDING_GRADING' ? (
+                              <Tooltip title="Chấm">
+                                <Button
+                                  size="small"
+                                  type="primary"
+                                  icon={<SaveOutlined />}
+                                  aria-label="Chấm"
+                                  onClick={() => router.push(`/dashboard/grading/${r.id}`)}
+                                />
+                              </Tooltip>
+                            ) : null}
+                          </Space>
+                        ),
+                      },
                     ]}
                   />
                 </Card>
@@ -2127,12 +2373,177 @@ export default function ExamDetailPage() {
       )}
 
       <Modal
+        title="Chi tiết lượt thi"
+        open={attemptDetailOpen}
+        onCancel={() => {
+          setAttemptDetailOpen(false);
+          setAttemptDetail(null);
+        }}
+        footer={
+          <Space>
+            <Button
+              onClick={() => {
+                setAttemptDetailOpen(false);
+                setAttemptDetail(null);
+              }}
+            >
+              Đóng
+            </Button>
+          </Space>
+        }
+        width={1200}
+        destroyOnClose
+      >
+        {attemptDetailLoading || !attemptDetail ? (
+          <Typography.Text type="secondary">Đang tải...</Typography.Text>
+        ) : (
+          (() => {
+            const details: any[] = Array.isArray(attemptDetail.attemptDetails) ? attemptDetail.attemptDetails : [];
+            const graded = details.filter((x) => x?.isCorrect !== null && x?.isCorrect !== undefined);
+            const correct = graded.filter((x) => x?.isCorrect === true);
+            const rate = graded.length ? correct.length / graded.length : null;
+
+            const correctByQuestionId = new Map<string, unknown>();
+            for (const q of Array.isArray(attemptDetail.examAttemptQuestions) ? attemptDetail.examAttemptQuestions : []) {
+              if (!q?.questionId) continue;
+              const ca = q?.snapshot?.correctAnswer;
+              if (ca !== undefined) correctByQuestionId.set(q.questionId, ca);
+            }
+
+            const previewJson = (v: unknown, max = 160) => {
+              try {
+                const raw = typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v);
+                const s = (raw || '').replace(/\s+/g, ' ').trim();
+                if (!s) return '—';
+                return s.length > max ? `${s.slice(0, max)}…` : s;
+              } catch {
+                return '—';
+              }
+            };
+
+            const formatScore = (v: unknown) => (v == null ? '—' : String(v));
+
+            return (
+              <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                <Space wrap size={8}>
+                  <Tag>{attemptStatusLabel(String(attemptDetail.status))}</Tag>
+                  <Tag color={rate == null ? 'default' : rate >= 0.7 ? 'success' : rate >= 0.4 ? 'warning' : 'error'}>
+                    {rate == null ? 'Chưa có dữ liệu chấm' : `Tỷ lệ đúng: ${(rate * 100).toFixed(2)}%`}
+                  </Tag>
+                  <Tag>
+                    {graded.length ? `Đúng/Đã chấm: ${correct.length}/${graded.length}` : 'Chưa có dữ liệu chấm'}
+                  </Tag>
+                  <Tag>Giá trị: {formatScore(attemptDetail.totalScore)}</Tag>
+                  <Tag>
+                    {attemptDetail.user?.fullName ? `Học viên: ${attemptDetail.user.fullName}` : 'Học viên: —'}
+                  </Tag>
+                  {attemptDetail.startTime ? (
+                    <Tag>{`Bắt đầu: ${dayjs(attemptDetail.startTime).format('DD/MM/YYYY HH:mm')}`}</Tag>
+                  ) : null}
+                  {attemptDetail.endTime ? (
+                    <Tag>{`Kết thúc: ${dayjs(attemptDetail.endTime).format('DD/MM/YYYY HH:mm')}`}</Tag>
+                  ) : null}
+                </Space>
+
+                <Table
+                  size="small"
+                  pagination={false}
+                  rowKey="id"
+                  dataSource={details}
+                  columns={[
+                    { title: 'Question ID', dataIndex: 'questionId', key: 'questionId', width: 220 },
+                    {
+                      title: 'Kết quả',
+                      key: 'result',
+                      width: 130,
+                      render: (_: unknown, r: any) => {
+                        if (r?.isCorrect === null || r?.isCorrect === undefined) {
+                          return <Tag color="default">Chưa chấm</Tag>;
+                        }
+                        return r.isCorrect === true ? <Tag color="success">Đúng</Tag> : <Tag color="error">Sai</Tag>;
+                      },
+                    },
+                    {
+                      title: 'Điểm',
+                      key: 'scoreEarned',
+                      width: 110,
+                      render: (_: unknown, r: any) => <span>{formatScore(r?.scoreEarned)}</span>,
+                    },
+                    {
+                      title: 'Đáp án SV',
+                      key: 'studentAnswer',
+                      width: 260,
+                      render: (_: unknown, r: any) => {
+                        const raw = (() => {
+                          try {
+                            return typeof r?.studentAnswer === 'string' ? r.studentAnswer : JSON.stringify(r?.studentAnswer);
+                          } catch {
+                            return String(r?.studentAnswer ?? '');
+                          }
+                        })();
+                        const preview = previewJson(r?.studentAnswer);
+                        return (
+                          <Tooltip title={<div style={{ maxWidth: 420, whiteSpace: 'pre-wrap' }}>{raw || '—'}</div>}>
+                            <Typography.Text>{preview}</Typography.Text>
+                          </Tooltip>
+                        );
+                      },
+                    },
+                    {
+                      title: 'Đáp án đúng (snapshot)',
+                      key: 'correctAnswer',
+                      width: 260,
+                      render: (_: unknown, r: any) => {
+                        const ca = correctByQuestionId.get(r?.questionId);
+                        if (ca === undefined) return '—';
+                        const preview = previewJson(ca);
+                        const caRaw =
+                          typeof ca === 'string'
+                            ? ca
+                            : (() => {
+                                try {
+                                  return JSON.stringify(ca);
+                                } catch {
+                                  return String(ca ?? '');
+                                }
+                              })();
+                        return (
+                          <Tooltip title={<div style={{ maxWidth: 420, whiteSpace: 'pre-wrap' }}>{caRaw || '—'}</div>}>
+                            <Typography.Text>{preview}</Typography.Text>
+                          </Tooltip>
+                        );
+                      },
+                    },
+                  ]}
+                />
+
+                {Array.isArray(attemptDetail.submissionFiles) && attemptDetail.submissionFiles.length ? (
+                  <Space direction="vertical" size={6}>
+                    <Typography.Text strong>File nộp</Typography.Text>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {attemptDetail.submissionFiles.map((f: any) => (
+                        <a key={String(f.id ?? f.fileName)} href={f.storageUrl || f.url} target="_blank" rel="noreferrer">
+                          {f.fileName || f.storageUrl || '—'}
+                        </a>
+                      ))}
+                    </div>
+                  </Space>
+                ) : null}
+              </Space>
+            );
+          })()
+        )}
+      </Modal>
+
+      <Modal
         title="Thêm phần thi"
         open={secOpen}
         onCancel={() => setSecOpen(false)}
         onOk={addSection}
         okText="Thêm"
         okButtonProps={{ disabled: editLocked }}
+        width={900}
+        bodyStyle={{ maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' }}
         destroyOnClose
       >
         <Form form={secForm} layout="vertical">
@@ -2163,14 +2574,29 @@ export default function ExamDetailPage() {
         onOk={addPoolGroup}
         okText="Tạo"
         okButtonProps={{ disabled: editLocked }}
+        width={900}
+        bodyStyle={{ maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' }}
         destroyOnClose
         afterOpenChange={(open) => open && resetQuestionPickerFilters()}
       >
-        <Form form={groupForm} layout="vertical" initialValues={{ questionIds: [] }}>
-          <Form.Item name="code" label="Mã pool" rules={[{ required: true }]}>
-            <Input placeholder="VD: P01" />
-          </Form.Item>
-          <Form.Item label="Chọn câu cho nhóm" extra="Lọc theo chủ đề / loại / độ khó rồi chọn câu. Có thể thêm/gỡ câu sau khi tạo.">
+        <Form form={groupForm} layout="vertical" initialValues={{ questionIds: [], pickCount: 1 }}>
+          <Row gutter={[12, 0]}>
+            <Col xs={24} lg={14}>
+              <Form.Item name="code" label="Mã pool" rules={[{ required: true, message: 'Nhập mã pool' }]}>
+                <Input placeholder="VD: P01" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} lg={10}>
+              <Form.Item
+                name="pickCount"
+                label="Số câu lấy ngẫu nhiên"
+                rules={[{ required: true, message: 'Nhập pickCount' }]}
+              >
+                <InputNumber min={1} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item label="Chọn câu cho nhóm">
             {questionPickerFiltersRow}
             {questionPickerHint}
             <Form.Item name="questionIds" noStyle>
@@ -2198,6 +2624,8 @@ export default function ExamDetailPage() {
         onOk={addPoolMember}
         okText="Thêm"
         okButtonProps={{ disabled: editLocked }}
+        width={900}
+        bodyStyle={{ maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' }}
         destroyOnClose
         afterOpenChange={(open) => open && resetQuestionPickerFilters()}
       >
@@ -2223,12 +2651,45 @@ export default function ExamDetailPage() {
       </Modal>
 
       <Modal
+        title="Cập nhật pool"
+        open={editGroupOpen}
+        onCancel={() => {
+          setEditGroupOpen(false);
+          setEditingGroup(null);
+          editGroupForm.resetFields();
+        }}
+        onOk={updatePoolGroup}
+        okText="Lưu"
+        okButtonProps={{ disabled: editLocked || !canWrite }}
+        width={900}
+        bodyStyle={{ maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' }}
+        destroyOnClose
+      >
+        <Form form={editGroupForm} layout="vertical" initialValues={{ pickCount: 1 }}>
+          <Form.Item
+            name="pickCount"
+            label="Số câu rút (pickCount)"
+            rules={[{ required: true, message: 'Nhập pickCount' }]}
+            extra={
+              editingGroup
+                ? `Số câu đang có trong pool: ${(editingGroup.members || []).length} • Mã pool: ${editingGroup.code}`
+                : 'Mỗi lượt thi sẽ rút ngẫu nhiên đúng số câu này từ pool.'
+            }
+          >
+            <InputNumber min={1} style={{ width: '100%' }} disabled={editLocked} />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
         title="Slot pool (random từ nhóm)"
         open={poolSlotOpen}
         onCancel={() => setPoolSlotOpen(false)}
         onOk={addPoolSlot}
         okText="Thêm"
         okButtonProps={{ disabled: editLocked }}
+        width={900}
+        bodyStyle={{ maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' }}
         destroyOnClose
       >
         <Form form={poolSlotForm} layout="vertical" initialValues={{ points: 1 }}>
@@ -2268,6 +2729,8 @@ export default function ExamDetailPage() {
         onOk={addSlot}
         okText="Thêm"
         okButtonProps={{ disabled: editLocked }}
+        width={900}
+        bodyStyle={{ maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' }}
         destroyOnClose
         afterOpenChange={(open) => open && resetQuestionPickerFilters()}
       >
