@@ -1,7 +1,7 @@
 'use client';
 
 import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, SafetyOutlined } from '@ant-design/icons';
-import { Button, Card, Empty, Form, Input, Modal, Select, Space, Table, Tabs, Tag, Tooltip, Typography, message } from 'antd';
+import { App, Button, Card, Empty, Form, Input, Modal, Select, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
 import { DashboardActionBar } from '@/components/DashboardActionBar';
@@ -24,6 +24,7 @@ function genRoleCode(name: string): string {
 }
 
 export default function RolesPage() {
+  const { message } = App.useApp();
   const { hasPerms } = useSessionPermissions();
   const canWrite = hasPerms(['rbac:write']);
 
@@ -53,11 +54,51 @@ export default function RolesPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  /** Đồng bộ form sau khi Modal mở — tránh resetFields/setFieldsValue khi <Form> chưa mount. */
+  useEffect(() => {
+    if (!permOpen) return;
+    if (permEditing) {
+      permForm.resetFields();
+      permForm.setFieldsValue({ key: permEditing.key, name: permEditing.name, description: permEditing.description });
+    } else {
+      permForm.resetFields();
+    }
+  }, [permOpen, permEditing, permForm]);
+
+  useEffect(() => {
+    if (!roleOpen) return;
+    if (!roleEditing) {
+      roleForm.resetFields();
+      roleForm.setFieldsValue({ permissionIds: [] });
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const detail = await apiFetch<{ rolePermissions: { permission: { id: string } }[] }>(`/roles/${roleEditing.id}`);
+        if (cancelled) return;
+        roleForm.resetFields();
+        roleForm.setFieldsValue({
+          code: roleEditing.code,
+          name: roleEditing.name,
+          description: roleEditing.description,
+          permissionIds: (detail.rolePermissions || []).map((x) => x.permission.id),
+        });
+      } catch (e) {
+        message.error(e instanceof Error ? e.message : 'Không tải được role');
+        setRoleOpen(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [roleOpen, roleEditing, roleForm, message]);
 
   const permOptions = useMemo(
     () => permissionRows.map((p) => ({ value: p.id, label: `${p.key} — ${p.name}` })),
@@ -66,12 +107,10 @@ export default function RolesPage() {
 
   const openCreatePerm = () => {
     setPermEditing(null);
-    permForm.resetFields();
     setPermOpen(true);
   };
   const openEditPerm = (r: PermRow) => {
     setPermEditing(r);
-    permForm.setFieldsValue({ key: r.key, name: r.name, description: r.description });
     setPermOpen(true);
   };
   const savePerm = async () => {
@@ -101,19 +140,10 @@ export default function RolesPage() {
 
   const openCreateRole = () => {
     setRoleEditing(null);
-    roleForm.resetFields();
-    roleForm.setFieldsValue({ permissionIds: [] });
     setRoleOpen(true);
   };
-  const openEditRole = async (r: RoleRow) => {
+  const openEditRole = (r: RoleRow) => {
     setRoleEditing(r);
-    const detail = await apiFetch<{ rolePermissions: { permission: { id: string } }[] }>(`/roles/${r.id}`);
-    roleForm.setFieldsValue({
-      code: r.code,
-      name: r.name,
-      description: r.description,
-      permissionIds: (detail.rolePermissions || []).map((x) => x.permission.id),
-    });
     setRoleOpen(true);
   };
   const saveRole = async () => {
@@ -276,7 +306,8 @@ export default function RolesPage() {
         onOk={savePerm}
         okText="Lưu"
         cancelText="Đóng"
-        destroyOnClose
+        destroyOnHidden
+        forceRender
         width={640}
         okButtonProps={{ disabled: !canWrite }}
       >
@@ -300,7 +331,8 @@ export default function RolesPage() {
         onOk={saveRole}
         okText="Lưu"
         cancelText="Đóng"
-        destroyOnClose
+        destroyOnHidden
+        forceRender
         width={720}
         okButtonProps={{ disabled: !canWrite }}
       >

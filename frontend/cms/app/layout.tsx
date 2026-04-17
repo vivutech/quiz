@@ -1,8 +1,7 @@
 import { AntdRegistry } from '@ant-design/nextjs-registry';
-import { ConfigProvider } from 'antd';
-import viVN from 'antd/locale/vi_VN';
 import type { Metadata } from 'next';
 import React from 'react';
+import { Providers } from './providers';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -15,29 +14,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="vi">
       <body>
         <AntdRegistry>
-          <ConfigProvider
-            locale={viVN}
-            theme={{
-              token: {
-                colorPrimary: '#1d8fcf',
-                colorInfo: '#2eabe2',
-                colorLink: '#1d8fcf',
-                borderRadiusLG: 12,
-              },
-              components: {
-                Layout: {
-                  headerBg: '#ffffff',
-                  bodyBg: '#eef6fb',
-                },
-                Menu: {
-                  darkItemBg: 'transparent',
-                  darkSubMenuItemBg: 'rgba(0,0,0,0.12)',
-                },
-              },
-            }}
-          >
-            {children}
-          </ConfigProvider>
+          <Providers>{children}</Providers>
         </AntdRegistry>
       </body>
     </html>

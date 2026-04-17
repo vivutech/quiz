@@ -15,7 +15,7 @@ import {
   RocketOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
-import { Button, Card, Col, DatePicker, Divider, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Table, Tag, Tooltip, Typography, message } from 'antd';
+import { App, Button, Card, Col, DatePicker, Divider, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import Link from 'next/link';
@@ -56,6 +56,7 @@ function statusTagStyle(status: string): { color?: string; bg: string; border: s
 
 export default function ExamsPage() {
   const router = useRouter();
+  const { message } = App.useApp();
   const [rows, setRows] = useState<ExamRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
@@ -85,7 +86,7 @@ export default function ExamsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => {
     load();
@@ -462,7 +463,8 @@ export default function ExamsPage() {
         }
         open={open}
         onCancel={() => setOpen(false)}
-        destroyOnClose
+        destroyOnHidden
+        forceRender
         width={980}
         style={{ maxWidth: 'calc(100vw - 32px)' }}
         footer={[
@@ -498,7 +500,7 @@ export default function ExamsPage() {
             <Col xs={24} md={14}>
               <Card
                 size="small"
-                bordered={false}
+                variant="borderless"
                 style={{
                   height: '100%',
                   borderRadius: 16,
@@ -575,7 +577,7 @@ export default function ExamsPage() {
             <Col xs={24} md={10}>
               <Card
                 size="small"
-                bordered={false}
+                variant="borderless"
                 style={{
                   height: '100%',
                   borderRadius: 16,

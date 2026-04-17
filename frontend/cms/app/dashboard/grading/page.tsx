@@ -1,7 +1,7 @@
 'use client';
 
 import { AuditOutlined, EyeOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Button, Empty, Table, Tag, message } from 'antd';
+import { App, Button, Empty, Table, Tag } from 'antd';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
@@ -13,6 +13,7 @@ import { attemptStatusLabel } from '@/lib/dashboard-labels';
 import type { PendingGradingListRow } from '@/models';
 
 export default function GradingListPage() {
+  const { message } = App.useApp();
   const [rows, setRows] = useState<PendingGradingListRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
@@ -30,7 +31,7 @@ export default function GradingListPage() {
     } finally {
       setLoading(false);
     }
-  }, [canRead]);
+  }, [canRead, message]);
 
   useEffect(() => {
     load();

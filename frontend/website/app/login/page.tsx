@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowLeftOutlined, LockOutlined, UserOutlined } from '@ant-design/icons';
-import { Button, Divider, Form, Input, Space, Tag, Typography, message } from 'antd';
+import { App, Button, Divider, Form, Input, Space, Tag, Typography } from 'antd';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -11,6 +11,7 @@ import Image from 'next/image';
 export default function LoginPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const { message } = App.useApp();
 
   useEffect(() => {
     if (getToken()) {

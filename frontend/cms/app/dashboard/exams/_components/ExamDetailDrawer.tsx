@@ -40,7 +40,7 @@ export function ExamDetailDrawer({ open, loading, exam, canPublish, canDelete, o
       footer={null}
       width={760}
       centered
-      destroyOnClose
+      destroyOnHidden
       styles={{
         header: { paddingBottom: 12, borderBottom: '1px solid rgba(0,0,0,0.06)' },
         body: { maxHeight: 'min(78vh, 720px)', overflow: 'auto', paddingTop: 16 },

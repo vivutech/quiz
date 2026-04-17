@@ -1,7 +1,7 @@
 'use client';
 
 import { ImportOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Button, Empty, Form, Input, Modal, Table, Tag, Tooltip, message } from 'antd';
+import { App, Button, Empty, Form, Input, Modal, Table, Tag, Tooltip } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
 import { DashboardActionBar } from '@/components/DashboardActionBar';
@@ -11,6 +11,7 @@ import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import type { ImportJobRow } from '@/models';
 
 export default function ImportJobsPage() {
+  const { message } = App.useApp();
   const [rows, setRows] = useState<ImportJobRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
@@ -29,7 +30,7 @@ export default function ImportJobsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => {
     load();
@@ -139,7 +140,8 @@ export default function ImportJobsPage() {
         onCancel={() => setOpen(false)}
         onOk={onCreate}
         okText="Tạo"
-        destroyOnClose
+        destroyOnHidden
+        forceRender
         okButtonProps={{ disabled: !canWrite }}
       >
         <Form form={form} layout="vertical" requiredMark="optional">

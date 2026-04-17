@@ -1,7 +1,7 @@
 'use client';
 
 import { BookOutlined, DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Button, Empty, Form, Input, Modal, Select, Space, Table, Tooltip, message } from 'antd';
+import { App, Button, Empty, Form, Input, Modal, Select, Space, Table, Tooltip } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
 import { DashboardActionBar } from '@/components/DashboardActionBar';
@@ -11,6 +11,7 @@ import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import type { CategoryRow, TopicRow } from '@/models';
 
 export default function TopicsPage() {
+  const { message } = App.useApp();
   const [rows, setRows] = useState<TopicRow[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -39,7 +40,7 @@ export default function TopicsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => {
     loadCats().catch(() => undefined);
@@ -64,15 +65,24 @@ export default function TopicsPage() {
 
   const hasFilters = !!(filterCategoryId || searchText.trim());
 
+  /** Đồng bộ form sau khi Modal mở — tránh resetFields/setFieldsValue khi <Form> chưa mount. */
+  useEffect(() => {
+    if (!open) return;
+    if (editing) {
+      form.resetFields();
+      form.setFieldsValue({ name: editing.name, categoryId: editing.categoryId, code: editing.code ?? '' });
+    } else {
+      form.resetFields();
+    }
+  }, [open, editing, form]);
+
   const openCreate = () => {
     setEditing(null);
-    form.resetFields();
     setOpen(true);
   };
 
   const openEdit = (r: TopicRow) => {
     setEditing(r);
-    form.setFieldsValue({ name: r.name, categoryId: r.categoryId, code: r.code ?? '' });
     setOpen(true);
   };
 
@@ -254,7 +264,8 @@ export default function TopicsPage() {
         open={open}
         onCancel={() => setOpen(false)}
         onOk={onSubmit}
-        destroyOnClose
+        destroyOnHidden
+        forceRender
         okText={editing ? 'Cập nhật' : 'Tạo mới'}
         okButtonProps={{ disabled: !canWrite }}
       >

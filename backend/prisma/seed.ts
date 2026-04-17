@@ -27,7 +27,51 @@ async function hash(pw: string) {
   return bcrypt.hash(pw, 10);
 }
 
+async function resetSeedBankAndExams() {
+  // Reset dữ liệu seed theo "ngân hàng câu hỏi + đề thi" để test (an toàn cho data thật).
+  // Chỉ xoá những record mang prefix `SEED:` (title/content/name/code).
+  const seedExams = await prisma.exam.findMany({
+    where: { title: { startsWith: SEED_TAG } },
+    select: { id: true },
+  });
+  const seedExamIds = seedExams.map((x) => x.id);
+
+  await prisma.$transaction(async (tx) => {
+    // Attempts liên quan seed exam (cascade xuống attempt_details, exam_attempt_questions, submission_files)
+    if (seedExamIds.length) {
+      await tx.examAttempt.deleteMany({ where: { examId: { in: seedExamIds } } });
+    }
+
+    // Xoá đề thi seed (cascade xuống sections, exam_questions, groups, group_members, exam_departments)
+    await tx.exam.deleteMany({ where: { title: { startsWith: SEED_TAG } } });
+
+    // Xoá liên kết tag của câu seed (question_tags cascade theo question, nhưng xoá trước cho gọn)
+    const seedQuestions = await tx.question.findMany({
+      where: { content: { startsWith: SEED_TAG } },
+      select: { id: true },
+    });
+    const seedQuestionIds = seedQuestions.map((x) => x.id);
+    if (seedQuestionIds.length) {
+      await tx.questionTag.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
+    }
+
+    // Xoá câu hỏi seed
+    await tx.question.deleteMany({ where: { content: { startsWith: SEED_TAG } } });
+
+    // Xoá topic/category seed (phải xoá topic trước)
+    await tx.topic.deleteMany({
+      where: {
+        OR: [{ name: { startsWith: SEED_TAG } }, { code: { startsWith: 'SEED-' } }],
+      },
+    });
+    await tx.category.deleteMany({ where: { name: { startsWith: SEED_TAG } } });
+  });
+}
+
 async function main() {
+  // Làm sạch seed cũ để mỗi lần seed ra bộ dữ liệu đầy đủ, đồng nhất cho test.
+  await resetSeedBankAndExams();
+
   const passAdmin = await hash('Admin@123');
   const passTeacher = await hash('Teacher@123');
   const passStudent = await hash('Student@123');
@@ -274,6 +318,11 @@ async function main() {
     catCert = await prisma.category.create({ data: { name: 'Chứng chỉ mẫu' } });
   }
 
+  let catIt = await prisma.category.findFirst({ where: { name: `${SEED_TAG} Công nghệ thông tin` } });
+  if (!catIt) {
+    catIt = await prisma.category.create({ data: { name: `${SEED_TAG} Công nghệ thông tin` } });
+  }
+
   const topicsData: { catId: string; name: string; code: string }[] = [
     { catId: catEn.id, name: `${SEED_TAG} Ngữ pháp`, code: 'SEED-GRAMMAR' },
     { catId: catEn.id, name: `${SEED_TAG} Từ vựng`, code: 'SEED-VOCAB' },
@@ -281,6 +330,9 @@ async function main() {
     { catId: catOffice.id, name: `${SEED_TAG} Microsoft Excel`, code: 'SEED-EXCEL' },
     { catId: catOffice.id, name: `${SEED_TAG} Microsoft Word`, code: 'SEED-WORD' },
     { catId: catCert.id, name: 'Kiến thức chung', code: 'SEED-GENERAL' },
+    { catId: catIt.id, name: `${SEED_TAG} Mạng máy tính`, code: 'SEED-NETWORK' },
+    { catId: catIt.id, name: `${SEED_TAG} An toàn thông tin`, code: 'SEED-SECURITY' },
+    { catId: catIt.id, name: `${SEED_TAG} Cơ sở dữ liệu`, code: 'SEED-DATABASE' },
   ];
 
   const topics: { id: string; name: string; code: string | null; category: { name: string } }[] = [];
@@ -308,7 +360,11 @@ async function main() {
   const topicVocab = topics.find((x) => x.name.includes('Từ vựng'))!;
   const topicRead = topics.find((x) => x.name.includes('Đọc hiểu'))!;
   const topicExcel = topics.find((x) => x.name.includes('Excel'))!;
+  const topicWord = topics.find((x) => x.name.includes('Word'))!;
   const topicGeneral = topics.find((x) => x.name === 'Kiến thức chung')!;
+  const topicNetwork = topics.find((x) => x.name.includes('Mạng máy tính'))!;
+  const topicSecurity = topics.find((x) => x.name.includes('An toàn thông tin'))!;
+  const topicDatabase = topics.find((x) => x.name.includes('Cơ sở dữ liệu'))!;
 
   /**
    * =========================
@@ -367,7 +423,20 @@ async function main() {
   const insTopicSales = insTopics.find((x) => x.name.includes('Quy trình bán hàng'))!;
   const insTopicCare = insTopics.find((x) => x.name.includes('chăm sóc'))!;
 
-  const tagNames = ['grammar', 'vocab', 'reading', 'excel', 'word', 'basic', 'office', 'demo'];
+  const tagNames = [
+    'grammar',
+    'vocab',
+    'reading',
+    'excel',
+    'word',
+    'basic',
+    'office',
+    'demo',
+    'it',
+    'network',
+    'security',
+    'database',
+  ];
   const tags: { id: string; name: string }[] = [];
   for (const name of tagNames) {
     const tg = await prisma.tag.upsert({
@@ -488,6 +557,98 @@ async function main() {
       correctAnswer: 'A',
       explanation: 'SUM là hàm tổng.',
       tagNames: ['excel', 'office'],
+    },
+    {
+      key: 'OFF2',
+      topicId: topicExcel.id,
+      type: QuestionType.OFFICE_TASK,
+      content: `${SEED_TAG}OFF2 Trong Excel, phím tắt để sửa trực tiếp ô đang chọn là gì?`,
+      difficulty: QuestionDifficulty.EASY,
+      options: ['F2', 'Ctrl+S', 'Alt+F4', 'Shift+F2'],
+      correctAnswer: 'A',
+      explanation: 'F2 dùng để edit nội dung ô.',
+      tagNames: ['excel', 'office', 'basic'],
+    },
+    {
+      key: 'WORD1',
+      topicId: topicWord.id,
+      type: QuestionType.OFFICE_TASK,
+      content: `${SEED_TAG}WORD1 Trong Word, để căn đều hai lề (Justify) thường dùng phím tắt nào?`,
+      difficulty: QuestionDifficulty.MEDIUM,
+      options: ['Ctrl+J', 'Ctrl+E', 'Ctrl+L', 'Ctrl+R'],
+      correctAnswer: 'A',
+      explanation: 'Ctrl+J = Justify.',
+      tagNames: ['word', 'office'],
+    },
+    {
+      key: 'NET1',
+      topicId: topicNetwork.id,
+      type: QuestionType.SINGLE_CHOICE,
+      content: `${SEED_TAG}NET1 (Mạng) Giao thức nào hoạt động ở tầng Transport?`,
+      difficulty: QuestionDifficulty.EASY,
+      options: ['TCP', 'IP', 'ARP', 'HTTP'],
+      correctAnswer: 'A',
+      explanation: 'TCP/UDP thuộc Transport; IP thuộc Network.',
+      tagNames: ['it', 'network', 'basic'],
+    },
+    {
+      key: 'NET2',
+      topicId: topicNetwork.id,
+      type: QuestionType.MULTI_CHOICE,
+      content: `${SEED_TAG}NET2 (Mạng) Chọn các địa chỉ IP private theo RFC1918:`,
+      difficulty: QuestionDifficulty.MEDIUM,
+      options: ['10.0.0.1', '172.16.5.10', '192.168.1.1', '8.8.8.8'],
+      correctAnswer: ['A', 'B', 'C'],
+      explanation: 'Private: 10/8, 172.16/12, 192.168/16.',
+      tagNames: ['it', 'network'],
+    },
+    {
+      key: 'SEC1',
+      topicId: topicSecurity.id,
+      type: QuestionType.ERROR_IDENTIFICATION,
+      content: `${SEED_TAG}SEC1 (ATTT) Tìm điểm sai: "Mật khẩu càng ngắn càng an toàn vì dễ nhớ."`,
+      difficulty: QuestionDifficulty.MEDIUM,
+      options: [
+        'Mật khẩu ngắn thường dễ bị brute-force',
+        'Nên dùng passphrase dài',
+        'Nên bật MFA',
+        'Mật khẩu càng ngắn càng an toàn',
+      ],
+      correctAnswer: 'D',
+      explanation: 'Ngắn không đồng nghĩa an toàn; độ dài + độ khó + MFA quan trọng.',
+      tagNames: ['it', 'security'],
+    },
+    {
+      key: 'SEC2',
+      topicId: topicSecurity.id,
+      type: QuestionType.ESSAY,
+      content: `${SEED_TAG}SEC2 (ATTT) Nêu 3 biện pháp bảo vệ tài khoản cá nhân khi dùng hệ thống online.`,
+      difficulty: QuestionDifficulty.EASY,
+      sampleAnswer: 'Bật MFA, dùng mật khẩu dài/duy nhất, cảnh giác phishing và không chia sẻ OTP.',
+      explanation: 'Chấm theo: đủ 3 ý, đúng, thực tế.',
+      tagNames: ['it', 'security', 'basic'],
+    },
+    {
+      key: 'DB1',
+      topicId: topicDatabase.id,
+      type: QuestionType.SINGLE_CHOICE,
+      content: `${SEED_TAG}DB1 (CSDL) Mệnh đề nào dùng để lọc dữ liệu trong SQL?`,
+      difficulty: QuestionDifficulty.EASY,
+      options: ['WHERE', 'SELECT', 'FROM', 'ORDER'],
+      correctAnswer: 'A',
+      explanation: 'WHERE dùng để filter rows.',
+      tagNames: ['it', 'database', 'basic'],
+    },
+    {
+      key: 'DB2',
+      topicId: topicDatabase.id,
+      type: QuestionType.MULTI_CHOICE,
+      content: `${SEED_TAG}DB2 (CSDL) Chọn các thuộc tính của khóa chính (primary key):`,
+      difficulty: QuestionDifficulty.MEDIUM,
+      options: ['Duy nhất', 'Không null', 'Có thể trùng', 'Ổn định theo thời gian (tốt nhất)'],
+      correctAnswer: ['A', 'B', 'D'],
+      explanation: 'Primary key unique + not null; nên chọn giá trị ổn định.',
+      tagNames: ['it', 'database'],
     },
     {
       key: 'ERR1',
@@ -1464,6 +1625,72 @@ async function main() {
           orderIndex: 0,
           points: d(1),
         },
+      });
+    }
+  }
+
+  // Demo cửa sổ thời gian: CHƯA MỞ (availableFrom ở tương lai)
+  const futureWindowTitle = `${SEED_TAG} [DEMO] Đề chưa mở (cửa sổ tương lai)`;
+  let futureExam = await prisma.exam.findFirst({ where: { title: futureWindowTitle } });
+  if (!futureExam) {
+    const from = new Date();
+    from.setDate(from.getDate() + 3);
+    const until = new Date();
+    until.setDate(until.getDate() + 10);
+    futureExam = await prisma.exam.create({
+      data: {
+        title: futureWindowTitle,
+        instruction: 'Đề để test hiển thị: chưa tới thời gian mở đề (availableFrom trong tương lai).',
+        timeLimitMins: 6,
+        maxAttemptsPerUser: 1,
+        availableFrom: from,
+        availableUntil: until,
+        isDynamic: false,
+        displayMode: ExamDisplayMode.ALL_IN_ONE,
+        status: ExamStatus.PUBLISHED,
+        createdById: teacher.id,
+      },
+    });
+    const s = await prisma.examSection.create({
+      data: { examId: futureExam.id, orderIndex: 0, code: 'FUT', title: 'Phần test cửa sổ', maxScore: d(2) },
+    });
+    const qid = pickQ('NET1') || pickQ('SC1');
+    if (qid) {
+      await prisma.examQuestion.create({
+        data: { examId: futureExam.id, sectionId: s.id, questionId: qid, orderIndex: 0, points: d(1) },
+      });
+    }
+  }
+
+  // Demo cửa sổ thời gian: ĐÃ ĐÓNG (availableUntil trong quá khứ)
+  const pastWindowTitle = `${SEED_TAG} [DEMO] Đề đã đóng (cửa sổ quá khứ)`;
+  let pastExam = await prisma.exam.findFirst({ where: { title: pastWindowTitle } });
+  if (!pastExam) {
+    const from = new Date();
+    from.setDate(from.getDate() - 10);
+    const until = new Date();
+    until.setDate(until.getDate() - 3);
+    pastExam = await prisma.exam.create({
+      data: {
+        title: pastWindowTitle,
+        instruction: 'Đề để test hiển thị: đã hết hạn (availableUntil trong quá khứ).',
+        timeLimitMins: 6,
+        maxAttemptsPerUser: 2,
+        availableFrom: from,
+        availableUntil: until,
+        isDynamic: false,
+        displayMode: ExamDisplayMode.ONE_BY_ONE,
+        status: ExamStatus.PUBLISHED,
+        createdById: teacher.id,
+      },
+    });
+    const s = await prisma.examSection.create({
+      data: { examId: pastExam.id, orderIndex: 0, code: 'PAST', title: 'Phần test hết hạn', maxScore: d(2) },
+    });
+    const qid = pickQ('DB1') || pickQ('SC2');
+    if (qid) {
+      await prisma.examQuestion.create({
+        data: { examId: pastExam.id, sectionId: s.id, questionId: qid, orderIndex: 0, points: d(1) },
       });
     }
   }

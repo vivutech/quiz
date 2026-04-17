@@ -1,7 +1,7 @@
 'use client';
 
 import { DeleteOutlined, EditOutlined, EyeOutlined, PlusOutlined, ReloadOutlined, TeamOutlined, UserAddOutlined } from '@ant-design/icons';
-import { Button, Card, Checkbox, Col, Drawer, Empty, Form, Input, Modal, Row, Space, Table, Tag, Tooltip, Typography, message } from 'antd';
+import { App, Button, Card, Checkbox, Col, Drawer, Empty, Form, Input, Modal, Row, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { CSSProperties } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
@@ -48,6 +48,7 @@ const LIST_SCROLL_BOX: CSSProperties = {
 };
 
 export default function DepartmentsPage() {
+  const { message } = App.useApp();
   const [rows, setRows] = useState<DepartmentRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
@@ -82,7 +83,7 @@ export default function DepartmentsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => {
     load();
@@ -102,15 +103,24 @@ export default function DepartmentsPage() {
     loadUsers();
   }, [loadUsers]);
 
+  /** Đồng bộ form sau khi Modal mở — tránh resetFields/setFieldsValue khi <Form> chưa mount. */
+  useEffect(() => {
+    if (!open) return;
+    if (editing) {
+      form.resetFields();
+      form.setFieldsValue({ name: editing.name });
+    } else {
+      form.resetFields();
+    }
+  }, [open, editing, form]);
+
   const openCreate = () => {
     setEditing(null);
-    form.resetFields();
     setOpen(true);
   };
 
   const openEdit = (r: DepartmentRow) => {
     setEditing(r);
-    form.setFieldsValue({ name: r.name });
     setOpen(true);
   };
 
@@ -431,7 +441,8 @@ export default function DepartmentsPage() {
         onCancel={() => setOpen(false)}
         onOk={onSave}
         okText={editing ? 'Lưu thay đổi' : 'Tạo'}
-        destroyOnClose
+        destroyOnHidden
+        forceRender
         confirmLoading={saving}
         okButtonProps={{
           disabled: !canWrite,
@@ -473,7 +484,7 @@ export default function DepartmentsPage() {
         open={detailOpen}
         onClose={() => setDetailOpen(false)}
         width={560}
-        destroyOnClose
+        destroyOnHidden
         styles={{ body: { paddingTop: 16 } }}
       >
         {!detail ? (
@@ -582,7 +593,7 @@ export default function DepartmentsPage() {
         }}
         footer={null}
         width={960}
-        destroyOnClose
+        destroyOnHidden
         styles={{
           content: { borderRadius: 16, overflow: 'hidden' },
           header: {

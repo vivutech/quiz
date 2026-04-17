@@ -1,7 +1,7 @@
 'use client';
 
 import { DeleteOutlined, EditOutlined, EyeOutlined, PlusOutlined, ReloadOutlined, UserOutlined } from '@ant-design/icons';
-import { Button, Descriptions, Divider, Drawer, Empty, Form, Input, Modal, Select, Space, Table, Tag, Tooltip, message } from 'antd';
+import { App, Button, Descriptions, Divider, Drawer, Empty, Form, Input, Modal, Select, Space, Table, Tag, Tooltip } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
 import { DashboardActionBar } from '@/components/DashboardActionBar';
@@ -12,6 +12,7 @@ import { roleLabel, userStatusLabel, userStatusSelectOptions } from '@/lib/dashb
 import type { RoleRow, UserDept, UserRow } from '@/models';
 
 export default function UsersPage() {
+  const { message } = App.useApp();
   const [rows, setRows] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
@@ -48,7 +49,7 @@ export default function UsersPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   const loadDeps = useCallback(async () => {
     try {
@@ -80,12 +81,30 @@ export default function UsersPage() {
     loadRoles();
   }, [loadRoles]);
 
-  /** Khi tạo mới: gán role đầu tiên khi danh sách roles vừa tải xong. */
+  /**
+   * Đồng bộ form sau khi Modal mở — tránh gọi resetFields/setFieldsValue khi <Form> chưa mount
+   * (gây cảnh báo rc-field-form "useForm not connected").
+   */
   useEffect(() => {
-    if (!open || editing) return;
-    const ids = form.getFieldValue('roleIds') as string[] | undefined;
-    if ((!ids || ids.length === 0) && roles.length > 0) {
-      form.setFieldsValue({ roleIds: [roles[0].id] });
+    if (!open) return;
+    if (editing) {
+      form.resetFields();
+      form.setFieldsValue({
+        fullName: editing.fullName,
+        email: editing.email,
+        role: editing.role,
+        roleIds: (editing.userRoles ?? []).map((x) => x.role.id),
+        status: editing.status,
+        departmentId: editing.departmentId ?? null,
+      });
+    } else {
+      form.resetFields();
+      form.setFieldsValue({
+        role: 'STUDENT',
+        roleIds: roles[0]?.id ? [roles[0].id] : [],
+        status: 'ACTIVE',
+        departmentId: null,
+      });
     }
   }, [open, editing, roles, form]);
 
@@ -101,27 +120,11 @@ export default function UsersPage() {
 
   const openCreate = () => {
     setEditing(null);
-    form.resetFields();
-    form.setFieldsValue({
-      role: 'STUDENT',
-      roleIds: roles[0]?.id ? [roles[0].id] : [],
-      status: 'ACTIVE',
-      departmentId: null,
-    });
     setOpen(true);
   };
 
   const openEdit = (r: UserRow) => {
     setEditing(r);
-    form.resetFields();
-    form.setFieldsValue({
-      fullName: r.fullName,
-      email: r.email,
-      role: r.role,
-      roleIds: (r.userRoles ?? []).map((x) => x.role.id),
-      status: r.status,
-      departmentId: r.departmentId ?? null,
-    });
     setOpen(true);
   };
 
@@ -330,7 +333,8 @@ export default function UsersPage() {
         okText={editing ? 'Lưu thay đổi' : 'Tạo người dùng'}
         cancelText="Đóng"
         confirmLoading={saving}
-        destroyOnClose
+        destroyOnHidden
+        forceRender
         width={640}
         okButtonProps={{ disabled: !canWrite }}
       >
@@ -442,7 +446,7 @@ export default function UsersPage() {
         open={detailOpen}
         onClose={() => setDetailOpen(false)}
         width={520}
-        destroyOnClose
+        destroyOnHidden
       >
         {detail ? (
           <Descriptions column={1} size="small" bordered>

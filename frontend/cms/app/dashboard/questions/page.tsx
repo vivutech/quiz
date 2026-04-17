@@ -14,6 +14,7 @@ import {
   ReloadOutlined,
 } from '@ant-design/icons';
 import {
+  App,
   Alert,
   Button,
   Card,
@@ -41,10 +42,9 @@ import {
   Tooltip,
   Typography,
   Upload,
-  message,
 } from 'antd';
 import type { UploadProps } from 'antd';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DashboardActionBar } from '@/components/DashboardActionBar';
 import {
   apiFetch,
@@ -256,12 +256,16 @@ function mcFieldsFromApi(type: string, options: unknown, correctAnswer: unknown)
 }
 
 export default function QuestionsPage() {
+  const { message } = App.useApp();
   const [rows, setRows] = useState<QuestionRow[]>([]);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
   const [topics, setTopics] = useState<TopicOption[]>([]);
   const [tags, setTags] = useState<TagRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<QuestionRow | null>(null);
+  const editingId = editing?.id ?? null;
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailQuestion, setDetailQuestion] = useState<QuestionDetail | null>(null);
@@ -347,6 +351,63 @@ export default function QuestionsPage() {
     void loadAudioLibrary();
   }, [open, isListening, loadAudioLibrary]);
 
+  /** Mở modal tạo mới: setFieldsValue sau khi <Form> đã mount. */
+  useEffect(() => {
+    if (!open || editing !== null) return;
+    form.resetFields();
+    form.setFieldsValue({
+      optionsRaw: '["A","B","C","D"]',
+      correctAnswerRaw: '"B"',
+      mcOptions: DEFAULT_MC_ROWS(),
+      correctSingleIndex: 1,
+      correctMultiIndices: [1],
+      listeningMediaUrl: '',
+      tagIds: [],
+    });
+  }, [open, editing, form]);
+
+  /** Mở modal sửa: tải chi tiết rồi setFieldsValue khi Form đã gắn instance. */
+  useEffect(() => {
+    if (!open || !editingId) return;
+    let cancelled = false;
+    form.resetFields();
+    void apiFetch<
+      QuestionRow & {
+        options?: unknown;
+        correctAnswer?: unknown;
+        mediaUrls?: unknown;
+        sampleAnswer?: string;
+        explanation?: string;
+      }
+    >(`/questions/${editingId}`)
+      .then((q) => {
+        if (cancelled) return;
+        const full = rowsRef.current.find((x) => x.id === editingId);
+        const mcExtra = mcFieldsFromApi(q.type, q.options, q.correctAnswer);
+        const rawUrls = q.mediaUrls;
+        const urls = Array.isArray(rawUrls) ? rawUrls.filter((x): x is string => typeof x === 'string') : [];
+        form.setFieldsValue({
+          topicId: q.topicId,
+          type: q.type,
+          difficulty: q.difficulty,
+          content: q.content,
+          optionsRaw: q.options !== undefined ? safeJsonStringify(q.options) : '',
+          correctAnswerRaw: q.correctAnswer !== undefined ? safeJsonStringify(q.correctAnswer) : '',
+          sampleAnswer: q.sampleAnswer,
+          explanation: q.explanation,
+          listeningMediaUrl: urls[0] ?? '',
+          tagIds: full?.questionTags?.map((qt) => qt.tag.id) || [],
+          ...mcExtra,
+        });
+      })
+      .catch((e) => {
+        if (!cancelled) message.error(e instanceof Error ? e.message : 'Không tải được câu hỏi');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, editingId, form, message]);
+
   const loadMeta = useCallback(async () => {
     const [t, g] = await Promise.all([
       apiFetch<TopicOption[]>('/topics'),
@@ -354,7 +415,7 @@ export default function QuestionsPage() {
     ]);
     setTopics(t);
     setTags(g);
-  }, []);
+  }, [message]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -366,7 +427,7 @@ export default function QuestionsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => {
     loadMeta().catch(() => undefined);
@@ -728,16 +789,6 @@ export default function QuestionsPage() {
 
   const openCreate = () => {
     setEditing(null);
-    form.resetFields();
-    form.setFieldsValue({
-      optionsRaw: '["A","B","C","D"]',
-      correctAnswerRaw: '"B"',
-      mcOptions: DEFAULT_MC_ROWS(),
-      correctSingleIndex: 1,
-      correctMultiIndices: [1],
-      listeningMediaUrl: '',
-      tagIds: [],
-    });
     setOpen(true);
   };
 
@@ -748,36 +799,7 @@ export default function QuestionsPage() {
       return;
     }
     setEditing(r);
-    const full = rows.find((x) => x.id === r.id);
-    apiFetch<
-      QuestionRow & {
-        options?: unknown;
-        correctAnswer?: unknown;
-        mediaUrls?: unknown;
-        sampleAnswer?: string;
-        explanation?: string;
-      }
-    >(`/questions/${r.id}`)
-      .then((q) => {
-        const mcExtra = mcFieldsFromApi(q.type, q.options, q.correctAnswer);
-        const rawUrls = q.mediaUrls;
-        const urls = Array.isArray(rawUrls) ? rawUrls.filter((x): x is string => typeof x === 'string') : [];
-        form.setFieldsValue({
-          topicId: q.topicId,
-          type: q.type,
-          difficulty: q.difficulty,
-          content: q.content,
-          optionsRaw: q.options !== undefined ? safeJsonStringify(q.options) : '',
-          correctAnswerRaw: q.correctAnswer !== undefined ? safeJsonStringify(q.correctAnswer) : '',
-          sampleAnswer: q.sampleAnswer,
-          explanation: q.explanation,
-          listeningMediaUrl: urls[0] ?? '',
-          tagIds: full?.questionTags?.map((qt) => qt.tag.id) || [],
-          ...mcExtra,
-        });
-        setOpen(true);
-      })
-      .catch((e) => message.error(e instanceof Error ? e.message : 'Không tải được câu hỏi'));
+    setOpen(true);
   };
 
   const openDetail = async (r: QuestionRow) => {
@@ -1331,7 +1353,8 @@ export default function QuestionsPage() {
         onCancel={() => setOpen(false)}
         onOk={onSubmit}
         width={1040}
-        destroyOnClose
+        destroyOnHidden
+        forceRender
         okText={editing ? 'Lưu thay đổi' : 'Tạo câu hỏi'}
         cancelText="Đóng"
         okButtonProps={{ disabled: !canWrite }}
@@ -1793,7 +1816,7 @@ export default function QuestionsPage() {
           </Space>
         }
         width={1040}
-        destroyOnClose
+        destroyOnHidden
         styles={{
           body: {
             maxHeight: 'min(78vh, 720px)',
@@ -1946,7 +1969,7 @@ export default function QuestionsPage() {
           </Space>
         }
         width={720}
-        destroyOnClose
+        destroyOnHidden
         styles={{
           body: {
             maxHeight: 'min(78vh, 720px)',
@@ -2099,7 +2122,7 @@ export default function QuestionsPage() {
         open={importOpen}
         onCancel={() => !importing && setImportOpen(false)}
         width={1240}
-        destroyOnClose
+        destroyOnHidden
         footer={
           <Space>
             <Button onClick={() => setImportOpen(false)} disabled={importing}>
@@ -2468,7 +2491,7 @@ export default function QuestionsPage() {
           </Space>
         }
         styles={{ body: { maxHeight: 'min(82vh, 760px)', overflowY: 'auto', overflowX: 'hidden' } }}
-        destroyOnClose
+        destroyOnHidden
       >
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
           <Card
@@ -2783,7 +2806,7 @@ export default function QuestionsPage() {
         open={dupResolveOpen}
         onCancel={() => !dupResolving && setDupResolveOpen(false)}
         width={720}
-        destroyOnClose
+        destroyOnHidden
         footer={
           <Space>
             <Button onClick={() => setDupResolveOpen(false)} disabled={dupResolving}>

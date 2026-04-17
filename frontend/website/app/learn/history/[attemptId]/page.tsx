@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowLeftOutlined } from '@ant-design/icons';
-import { Button, Card, Descriptions, Divider, Drawer, Progress, Segmented, Space, Statistic, Tag, Typography } from 'antd';
+import { Button, Card, Col, Descriptions, Divider, Drawer, Grid, Progress, Row, Segmented, Space, Statistic, Tag, Typography } from 'antd';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -96,6 +96,7 @@ export default function AttemptHistoryDetailPage() {
   const params = useParams();
   const attemptId = (params?.attemptId as string | undefined) ?? '';
   const router = useRouter();
+  const screens = Grid.useBreakpoint();
   const [data, setData] = useState<AttemptRes | null>(null);
   const [loading, setLoading] = useState(true);
   const [tocOpen, setTocOpen] = useState(false);
@@ -300,28 +301,60 @@ export default function AttemptHistoryDetailPage() {
         }
       />
 
-      <Card style={{ marginBottom: 16, borderRadius: 14 }} bodyStyle={{ padding: 16 }}>
-        <Space wrap style={{ width: '100%', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <Space direction="vertical" size={6} style={{ minWidth: 260 }}>
-            <Space wrap>
-              <Tag color={st.color}>{st.text}</Tag>
-              {data.totalScore != null && <Tag color="green">Tổng điểm: {data.totalScore}</Tag>}
-              <Tag color="blue">{data.exam.displayMode === 'ONE_BY_ONE' ? 'Từng câu' : '1 trang'}</Tag>
-            </Space>
-            <Descriptions size="small" column={1} bordered>
-              <Descriptions.Item label="Bắt đầu">{fmtTime(data.startTime)}</Descriptions.Item>
-              <Descriptions.Item label="Kết thúc">{fmtTime(data.endTime)}</Descriptions.Item>
-              <Descriptions.Item label="Thời lượng">{durationMins(data.startTime, data.endTime ?? null)}</Descriptions.Item>
-              <Descriptions.Item label="Mã lượt">{data.id}</Descriptions.Item>
-            </Descriptions>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              Gợi ý: dùng “Mục lục” để nhảy nhanh tới câu/nhóm.
-            </Typography.Text>
-          </Space>
-
+      <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
+        <Col xs={24} lg={14}>
           <Card
-            type="inner"
-            style={{ minWidth: 260, borderRadius: 12 }}
+            variant="borderless"
+            style={{
+              borderRadius: 18,
+              border: '1px solid rgba(29,143,207,0.14)',
+              boxShadow: '0 12px 34px rgba(29,143,207,0.08)',
+              background: 'linear-gradient(135deg, rgba(29,143,207,0.10), rgba(255,255,255,0.98))',
+            }}
+            styles={{ body: { padding: screens.md ? 18 : 14 } }}
+          >
+            <Space direction="vertical" size={10} style={{ width: '100%' }}>
+              <Space wrap>
+                <Tag color={st.color} style={{ borderRadius: 999 }}>
+                  {st.text}
+                </Tag>
+                {data.totalScore != null ? (
+                  <Tag color="green" style={{ borderRadius: 999 }}>
+                    Tổng điểm: {data.totalScore}
+                  </Tag>
+                ) : null}
+                <Tag color="blue" style={{ borderRadius: 999 }}>
+                  {data.exam.displayMode === 'ONE_BY_ONE' ? 'Từng câu' : '1 trang'}
+                </Tag>
+                {data.exam.timeLimitMins ? (
+                  <Tag style={{ borderRadius: 999 }}>{data.exam.timeLimitMins} phút</Tag>
+                ) : null}
+              </Space>
+
+              <Descriptions size="small" column={1} bordered>
+                <Descriptions.Item label="Bắt đầu">{fmtTime(data.startTime)}</Descriptions.Item>
+                <Descriptions.Item label="Kết thúc">{fmtTime(data.endTime)}</Descriptions.Item>
+                <Descriptions.Item label="Thời lượng">{durationMins(data.startTime, data.endTime ?? null)}</Descriptions.Item>
+                <Descriptions.Item label="Mã lượt">{data.id}</Descriptions.Item>
+              </Descriptions>
+
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                Gợi ý: dùng “Mục lục” để nhảy nhanh tới câu/nhóm. Dùng bộ lọc để xem đúng/sai/chờ chấm.
+              </Typography.Text>
+            </Space>
+          </Card>
+        </Col>
+
+        <Col xs={24} lg={10}>
+          <Card
+            variant="borderless"
+            style={{
+              borderRadius: 18,
+              border: '1px solid rgba(0,0,0,0.06)',
+              boxShadow: '0 12px 34px rgba(0,0,0,0.06)',
+              background: 'linear-gradient(180deg, rgba(255,255,255,0.92), rgba(255,255,255,1))',
+            }}
+            styles={{ body: { padding: screens.md ? 18 : 14 } }}
             title="Tổng quan kết quả"
           >
             <Space direction="vertical" style={{ width: '100%' }} size="small">
@@ -352,8 +385,8 @@ export default function AttemptHistoryDetailPage() {
               </Space>
             </Space>
           </Card>
-        </Space>
-      </Card>
+        </Col>
+      </Row>
 
       <Card style={{ marginBottom: 16, borderRadius: 14 }} title="Điểm theo phần">
         <Space direction="vertical" style={{ width: '100%' }} size="small">

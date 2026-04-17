@@ -1,7 +1,7 @@
 'use client';
 
 import { FileSearchOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Button, Empty, Table, Typography, message } from 'antd';
+import { App, Button, Empty, Table, Typography } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
 import { apiFetch } from '@/lib/api';
@@ -10,6 +10,7 @@ import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import type { SystemLogRow } from '@/models';
 
 export default function SystemLogsPage() {
+  const { message } = App.useApp();
   const [rows, setRows] = useState<SystemLogRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 15 });
@@ -27,7 +28,7 @@ export default function SystemLogsPage() {
     } finally {
       setLoading(false);
     }
-  }, [canRead]);
+  }, [canRead, message]);
 
   useEffect(() => {
     load();

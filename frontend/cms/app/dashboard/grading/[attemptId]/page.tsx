@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowLeftOutlined, SaveOutlined } from '@ant-design/icons';
-import { Button, Card, Form, Input, InputNumber, Space, Typography, message } from 'antd';
+import { App, Button, Card, Form, Input, InputNumber, Space, Typography } from 'antd';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
@@ -28,6 +28,7 @@ export default function GradingDetailPage() {
   const params = useParams();
   const attemptId = params.attemptId as string;
   const router = useRouter();
+  const { message } = App.useApp();
   const [att, setAtt] = useState<Attempt | null>(null);
   const [loading, setLoading] = useState(true);
   const [form] = Form.useForm<{ items: Record<string, { score: number; comment?: string }> }>();
@@ -37,22 +38,27 @@ export default function GradingDetailPage() {
     try {
       const data = await apiFetch<Attempt>(`/attempts/${attemptId}`);
       setAtt(data);
-      const items: Record<string, { score: number; comment?: string }> = {};
-      for (const d of data.attemptDetails || []) {
-        const score = d.scoreEarned != null ? Number(d.scoreEarned) : 0;
-        items[d.id] = { score, comment: d.teacherComment || undefined };
-      }
-      form.setFieldsValue({ items });
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Không tải được lượt thi');
     } finally {
       setLoading(false);
     }
-  }, [attemptId, form]);
+  }, [attemptId, message]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  /** Chỉ setFieldsValue sau khi <Form> đã mount (không gọi khi đang loading / chưa có att). */
+  useEffect(() => {
+    if (!att) return;
+    const items: Record<string, { score: number; comment?: string }> = {};
+    for (const d of att.attemptDetails || []) {
+      const score = d.scoreEarned != null ? Number(d.scoreEarned) : 0;
+      items[d.id] = { score, comment: d.teacherComment || undefined };
+    }
+    form.setFieldsValue({ items });
+  }, [att, form]);
 
   const save = async () => {
     try {

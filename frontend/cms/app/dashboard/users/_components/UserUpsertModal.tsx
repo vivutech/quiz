@@ -46,7 +46,8 @@ export function UserUpsertModal({
       okText={editing ? 'Lưu thay đổi' : 'Tạo người dùng'}
       cancelText="Đóng"
       confirmLoading={saving}
-      destroyOnClose
+      destroyOnHidden
+      forceRender
       width={640}
       okButtonProps={{ disabled: !canWrite }}
     >

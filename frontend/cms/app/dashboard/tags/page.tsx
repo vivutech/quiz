@@ -1,7 +1,7 @@
 'use client';
 
 import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, TagsOutlined } from '@ant-design/icons';
-import { Button, Empty, Form, Input, Modal, Space, Table, Tooltip, message } from 'antd';
+import { App, Button, Empty, Form, Input, Modal, Space, Table, Tooltip } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
 import { DashboardActionBar } from '@/components/DashboardActionBar';
@@ -11,6 +11,7 @@ import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import type { TagRow } from '@/models';
 
 export default function TagsPage() {
+  const { message } = App.useApp();
   const [rows, setRows] = useState<TagRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
@@ -32,7 +33,7 @@ export default function TagsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => {
     load();
@@ -44,15 +45,24 @@ export default function TagsPage() {
     return rows.filter((r) => r.name.toLowerCase().includes(q));
   }, [rows, searchText]);
 
+  /** Đồng bộ form sau khi Modal mở — tránh resetFields/setFieldsValue khi <Form> chưa mount. */
+  useEffect(() => {
+    if (!open) return;
+    if (editing) {
+      form.resetFields();
+      form.setFieldsValue(editing);
+    } else {
+      form.resetFields();
+    }
+  }, [open, editing, form]);
+
   const openCreate = () => {
     setEditing(null);
-    form.resetFields();
     setOpen(true);
   };
 
   const openEdit = (r: TagRow) => {
     setEditing(r);
-    form.setFieldsValue(r);
     setOpen(true);
   };
 
@@ -188,7 +198,8 @@ export default function TagsPage() {
         open={open}
         onCancel={() => setOpen(false)}
         onOk={onSubmit}
-        destroyOnClose
+        destroyOnHidden
+        forceRender
         okText={editing ? 'Cập nhật' : 'Tạo mới'}
         okButtonProps={{ disabled: !canWrite }}
       >

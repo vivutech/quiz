@@ -18,7 +18,7 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
-import { Avatar, Dropdown, Layout, Menu, message, theme, Typography } from 'antd';
+import { App, Avatar, Dropdown, Layout, Menu, theme, Typography } from 'antd';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
@@ -257,6 +257,7 @@ function filterMenuByAccess(perms: string[] | undefined, items: MenuProps['items
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { message } = App.useApp();
   const [ready, setReady] = useState(false);
   const [permissions, setPermissions] = useState<string[]>([]);
   const {
@@ -278,7 +279,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       message.error('Bạn không có quyền truy cập trang này.');
       router.replace('/dashboard');
     }
-  }, [ready, permissions, pathname, router]);
+  }, [ready, permissions, pathname, router, message]);
 
   const items = useMemo(() => filterMenuByAccess(permissions, buildMenuItems()), [permissions]);
   const selectedKeys = useMemo(() => [findSelectedKey(pathname, items)], [pathname, items]);

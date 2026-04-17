@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { 
-  Button, Card, Empty, Input, List, message, Breadcrumb,
+  App, Button, Card, Empty, Input, List, Breadcrumb,
   Modal, Upload, Space, Typography, Checkbox, Dropdown, Menu, Tooltip, Drawer, Avatar
 } from 'antd';
 import {
@@ -63,6 +63,7 @@ const formatSize = (bytes?: number) => {
 };
 
 export default function MediaPage() {
+  const { message } = App.useApp();
   const [folderMap, setFolderMap] = useState<Record<string, FolderItem[]>>({});
   const [rootCount, setRootCount] = useState<number>(0);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -92,7 +93,7 @@ export default function MediaPage() {
       setFolderMap(m => ({ ...m, [key]: res?.folders ?? [] }));
       if (!parentId) setRootCount(res?.rootCount ?? 0);
     } catch (e) { message.error('Không tải được thư mục'); }
-  }, [folderSearch]);
+  }, [folderSearch, message]);
 
   const loadMedia = useCallback(async () => {
     if (!canRead) return;
@@ -103,7 +104,7 @@ export default function MediaPage() {
       setSelectedIds([]);
     } catch (e) { message.error('Không tải được files'); }
     finally { setLoading(false); }
-  }, [selectedFolder, q, sortOrder, canRead]);
+  }, [selectedFolder, q, sortOrder, canRead, message]);
 
   const handleRefreshAll = useCallback(async () => {
     setIsRefreshing(true);
@@ -117,7 +118,7 @@ export default function MediaPage() {
     } finally {
       setIsRefreshing(false);
     }
-  }, [loadFolders, loadMedia]);
+  }, [loadFolders, loadMedia, message]);
 
   useEffect(() => { loadFolders(); }, [loadFolders]);
   useEffect(() => { loadMedia(); }, [loadMedia]);
@@ -437,7 +438,10 @@ export default function MediaPage() {
                 renderItem={(item) => (
                   viewMode === 'grid' ? (
                     <List.Item>
-                      <Card hoverable className={`modern-file-card ${selectedIds.includes(item.id) ? 'selected' : ''}`} bodyStyle={{ padding: '10px' }}
+                      <Card
+                        hoverable
+                        className={`modern-file-card ${selectedIds.includes(item.id) ? 'selected' : ''}`}
+                        styles={{ body: { padding: '10px' } }}
                         cover={
                           <div className="card-media-wrapper">
                             <Checkbox className="card-selection-check" checked={selectedIds.includes(item.id)} onClick={e => e.stopPropagation()} onChange={(e) => setSelectedIds(s => e.target.checked ? [...s, item.id] : s.filter(id => id !== item.id))} />

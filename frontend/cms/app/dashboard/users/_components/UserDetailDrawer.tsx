@@ -16,7 +16,7 @@ export function UserDetailDrawer({
   roleColor: Record<string, string>;
 }) {
   return (
-    <Drawer title="Chi tiết người dùng" open={open} onClose={onClose} width={520} destroyOnClose>
+    <Drawer title="Chi tiết người dùng" open={open} onClose={onClose} width={520} destroyOnHidden>
       {detail ? (
         <Descriptions column={1} size="small" bordered>
           <Descriptions.Item label="Họ tên">{detail.fullName}</Descriptions.Item>

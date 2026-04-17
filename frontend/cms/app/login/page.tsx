@@ -1,7 +1,7 @@
 'use client';
 
 import { LockOutlined, SafetyCertificateOutlined, UserOutlined } from '@ant-design/icons';
-import { Button, Card, Form, Input, Typography, message } from 'antd';
+import { App, Button, Card, Form, Input, Typography } from 'antd';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { login, setSessionUser, setToken } from '@/lib/api';
@@ -9,6 +9,7 @@ import { login, setSessionUser, setToken } from '@/lib/api';
 export default function LoginPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const { message } = App.useApp();
 
   const onFinish = async (v: { email: string; password: string }) => {
     setLoading(true);
@@ -28,7 +29,7 @@ export default function LoginPage() {
   return (
     <div className="cms-login-page">
       <div className="cms-login-panel">
-        <Card className="cms-login-card-pro" bordered={false}>
+        <Card className="cms-login-card-pro" variant="borderless">
           <div className="cms-login-icon-wrap" aria-hidden>
             <SafetyCertificateOutlined />
           </div>

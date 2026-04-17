@@ -1,12 +1,13 @@
 'use client';
 
 import { HomeOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Button, Card, Col, Row, Statistic, Typography, message } from 'antd';
+import { App, Button, Card, Col, Row, Statistic, Typography } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
 import { apiFetch } from '@/lib/api';
 
 export default function DashboardPage() {
+  const { message } = App.useApp();
   const [health, setHealth] = useState<{ database?: string; redis?: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -19,7 +20,7 @@ export default function DashboardPage() {
       setErr(e instanceof Error ? e.message : 'Lỗi');
       message.error(e instanceof Error ? e.message : 'Lỗi');
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => {
     load();

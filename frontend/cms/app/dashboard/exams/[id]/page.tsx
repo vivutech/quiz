@@ -27,6 +27,7 @@ import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from 
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
+  App,
   Button,
   Card,
   Col,
@@ -46,7 +47,6 @@ import {
   Tag,
   Tooltip,
   Typography,
-  message,
 } from 'antd';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
@@ -242,6 +242,7 @@ export default function ExamDetailPage() {
   const params = useParams();
   const id = params.id as string;
   const router = useRouter();
+  const { message } = App.useApp();
   const [exam, setExam] = useState<ExamDetail | null>(null);
   const [questions, setQuestions] = useState<QOpt[]>([]);
   const [topics, setTopics] = useState<TopicOpt[]>([]);
@@ -462,7 +463,7 @@ export default function ExamDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [id, dynamicDirty]);
+  }, [id, dynamicDirty, message]);
 
   const loadTopics = useCallback(async () => {
     try {
@@ -490,6 +491,7 @@ export default function ExamDetailPage() {
 
   useEffect(() => {
     if (!exam) return;
+    if (!canWrite) return;
     basicForm.setFieldsValue({
       title: exam.title,
       instruction: exam.instruction ?? undefined,
@@ -504,7 +506,7 @@ export default function ExamDetailPage() {
       maxAttemptsPerUser: exam.maxAttemptsPerUser ?? undefined,
       availability: range,
     });
-  }, [exam, settingsForm, basicForm]);
+  }, [exam, canWrite, settingsForm, basicForm]);
 
   const resetQuestionPickerFilters = useCallback(() => {
     setQPickerTopic(undefined);
@@ -1091,7 +1093,7 @@ export default function ExamDetailPage() {
   return (
     <div>
       <Card
-        bordered={false}
+        variant="borderless"
         style={{
           marginBottom: 16,
           borderRadius: 18,
@@ -1158,7 +1160,7 @@ export default function ExamDetailPage() {
               ),
               children: (
                 <Card
-                  bordered={false}
+                  variant="borderless"
                   style={{
                     borderRadius: 18,
                     background: 'linear-gradient(180deg, rgba(29,143,207,0.06), rgba(255,255,255,1))',
@@ -1254,7 +1256,7 @@ export default function ExamDetailPage() {
           }
           style={{ marginBottom: 24, borderRadius: 16 }}
           size="small"
-          bordered={false}
+          variant="borderless"
           styles={{ header: { background: 'rgba(29,143,207,0.06)' }, body: { paddingTop: 12 } }}
         >
           <Space direction="vertical" style={{ width: '100%' }} size="middle">
@@ -1655,7 +1657,7 @@ export default function ExamDetailPage() {
           }
           style={{ marginBottom: 24, borderRadius: 16 }}
           size="small"
-          bordered={false}
+          variant="borderless"
           styles={{ header: { background: 'rgba(0,0,0,0.03)' }, body: { paddingTop: 12 } }}
         >
           <Typography.Paragraph type="secondary">
@@ -1815,7 +1817,7 @@ export default function ExamDetailPage() {
             </Space>
           }
           loading={loading}
-          bordered={false}
+          variant="borderless"
           style={{ borderRadius: 16 }}
           styles={{ header: { background: 'rgba(0,0,0,0.03)' }, body: { paddingTop: 12 } }}
         >
@@ -1885,7 +1887,7 @@ export default function ExamDetailPage() {
                     <Card
                       key={sec.id}
                       size="small"
-                      bordered={false}
+                      variant="borderless"
                       style={{ borderRadius: 14, background: 'rgba(0,0,0,0.015)', border: '1px solid rgba(0,0,0,0.06)' }}
                       styles={{ body: { padding: 12 } }}
                       title={
@@ -1946,7 +1948,7 @@ export default function ExamDetailPage() {
               children: (
                 <Card
                   size="small"
-                  bordered={false}
+                  variant="borderless"
                   style={{
                     borderRadius: 18,
                     background: 'linear-gradient(180deg, rgba(29,143,207,0.06), rgba(255,255,255,1))',
@@ -2059,7 +2061,7 @@ export default function ExamDetailPage() {
               children: (
                 <Card
                   size="small"
-                  bordered={false}
+                  variant="borderless"
                   style={{
                     borderRadius: 18,
                     background: 'linear-gradient(180deg, rgba(0,0,0,0.02), rgba(255,255,255,1))',
@@ -2171,7 +2173,7 @@ export default function ExamDetailPage() {
               ),
               children: (
                 <Card
-                  bordered={false}
+                  variant="borderless"
                   loading={loading}
                   style={{
                     borderRadius: 18,
@@ -2184,7 +2186,7 @@ export default function ExamDetailPage() {
                     <Col xs={24} md={12}>
                       <Card
                         size="small"
-                        bordered={false}
+                        variant="borderless"
                         styles={{
                           body: {
                             padding: '12px 14px',
@@ -2204,7 +2206,7 @@ export default function ExamDetailPage() {
                     <Col xs={24} md={6}>
                       <Card
                         size="small"
-                        bordered={false}
+                        variant="borderless"
                         styles={{
                           body: {
                             padding: '12px 14px',
@@ -2227,7 +2229,7 @@ export default function ExamDetailPage() {
                     <Col xs={24} md={6}>
                       <Card
                         size="small"
-                        bordered={false}
+                        variant="borderless"
                         styles={{
                           body: {
                             padding: '12px 14px',
@@ -2392,7 +2394,7 @@ export default function ExamDetailPage() {
           </Space>
         }
         width={1200}
-        destroyOnClose
+        destroyOnHidden
       >
         {attemptDetailLoading || !attemptDetail ? (
           <Typography.Text type="secondary">Đang tải...</Typography.Text>
@@ -2543,8 +2545,9 @@ export default function ExamDetailPage() {
         okText="Thêm"
         okButtonProps={{ disabled: editLocked }}
         width={900}
-        bodyStyle={{ maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' }}
-        destroyOnClose
+        styles={{ body: { maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }}
+        destroyOnHidden
+        forceRender
       >
         <Form form={secForm} layout="vertical">
           <Form.Item name="code" label="Mã phần" rules={[{ required: true }]}>
@@ -2575,8 +2578,9 @@ export default function ExamDetailPage() {
         okText="Tạo"
         okButtonProps={{ disabled: editLocked }}
         width={900}
-        bodyStyle={{ maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' }}
-        destroyOnClose
+        styles={{ body: { maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }}
+        destroyOnHidden
+        forceRender
         afterOpenChange={(open) => open && resetQuestionPickerFilters()}
       >
         <Form form={groupForm} layout="vertical" initialValues={{ questionIds: [], pickCount: 1 }}>
@@ -2625,8 +2629,9 @@ export default function ExamDetailPage() {
         okText="Thêm"
         okButtonProps={{ disabled: editLocked }}
         width={900}
-        bodyStyle={{ maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' }}
-        destroyOnClose
+        styles={{ body: { maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }}
+        destroyOnHidden
+        forceRender
         afterOpenChange={(open) => open && resetQuestionPickerFilters()}
       >
         <Form form={memberForm} layout="vertical">
@@ -2662,8 +2667,9 @@ export default function ExamDetailPage() {
         okText="Lưu"
         okButtonProps={{ disabled: editLocked || !canWrite }}
         width={900}
-        bodyStyle={{ maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' }}
-        destroyOnClose
+        styles={{ body: { maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }}
+        destroyOnHidden
+        forceRender
       >
         <Form form={editGroupForm} layout="vertical" initialValues={{ pickCount: 1 }}>
           <Form.Item
@@ -2689,8 +2695,9 @@ export default function ExamDetailPage() {
         okText="Thêm"
         okButtonProps={{ disabled: editLocked }}
         width={900}
-        bodyStyle={{ maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' }}
-        destroyOnClose
+        styles={{ body: { maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }}
+        destroyOnHidden
+        forceRender
       >
         <Form form={poolSlotForm} layout="vertical" initialValues={{ points: 1 }}>
           <Form.Item name="sectionId" label="Phần thi" rules={[{ required: true }]}>
@@ -2730,8 +2737,9 @@ export default function ExamDetailPage() {
         okText="Thêm"
         okButtonProps={{ disabled: editLocked }}
         width={900}
-        bodyStyle={{ maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' }}
-        destroyOnClose
+        styles={{ body: { maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }}
+        destroyOnHidden
+        forceRender
         afterOpenChange={(open) => open && resetQuestionPickerFilters()}
       >
         <Form form={slotForm} layout="vertical" initialValues={{ points: 1 }}>

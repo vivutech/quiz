@@ -5,13 +5,14 @@ FROM node:20-alpine AS deps
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
-COPY package*.json ./
+# Copy lockfile explicitly (required by `npm ci`)
+COPY package.json package-lock.json ./
 
 # 1. Improved network resilience for npm ci
 RUN npm config set fetch-retries 5 && \
     npm config set fetch-retry-mintimeout 20000 && \
     npm config set fetch-retry-maxtimeout 120000 && \
-    npm ci
+    (npm ci --no-audit --no-fund || npm install --no-audit --no-fund)
 
 # --- STAGE 2: Builder ---
 FROM node:20-alpine AS builder

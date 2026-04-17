@@ -122,7 +122,7 @@ export function LearnShell({ children }: { children: React.ReactNode }) {
         placement="left"
         open={navOpen}
         onClose={() => setNavOpen(false)}
-        bodyStyle={{ padding: 0 }}
+        styles={{ body: { padding: 0 } }}
         width={320}
       >
         <LearnNav pathname={pathname} onNavigate={() => setNavOpen(false)} />
