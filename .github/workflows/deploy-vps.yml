@@ -16,9 +16,16 @@
 name: Deploy VPS
 
 on:
-  push:
-    branches: [main, master]
+  # An toàn hơn: chỉ deploy khi bấm tay hoặc khi tạo tag release (vd: v1.0.0)
   workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch/tag/SHA cần deploy (mặc định: main)"
+        required: false
+        default: "main"
+  push:
+    tags:
+      - "v*"
 
 concurrency:
   group: deploy-vps-${{ github.ref }}
@@ -38,8 +45,21 @@ jobs:
           VPS_HOST: ${{ vars.VPS_HOST }}
           DEPLOY_VIA_SSH: ${{ vars.DEPLOY_VIA_SSH }}
 
+      - name: Xác định ref cần deploy
+        id: ref
+        shell: bash
+        run: |
+          # Nếu chạy bằng workflow_dispatch thì lấy inputs.ref, còn lại lấy ref_name (tag)
+          ref="${{ github.event.inputs.ref }}"
+          if [ -z "$ref" ]; then
+            ref="${{ github.ref_name }}"
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
         if: steps.vars.outputs.via_ssh != 'true'
+        with:
+          ref: ${{ steps.ref.outputs.ref }}
 
       - name: Triển khai trên runner (repo đã checkout tại workspace)
         if: steps.vars.outputs.via_ssh != 'true'
@@ -59,7 +79,11 @@ jobs:
           script: |
             set -euo pipefail
             cd "${{ secrets.VPS_DEPLOY_PATH }}"
-            git fetch origin "${{ github.ref_name }}"
-            git checkout "${{ github.ref_name }}"
-            git pull --ff-only origin "${{ github.ref_name }}"
+            REF="${{ steps.ref.outputs.ref }}"
+            git fetch --tags origin "$REF" || true
+            git checkout "$REF"
+            # Nếu REF là branch thì pull, nếu là tag thì bỏ qua pull (tag là immutable)
+            if git show-ref --verify --quiet "refs/heads/$REF"; then
+              git pull --ff-only origin "$REF"
+            fi
             docker compose -f docker-compose.yml up -d --build
