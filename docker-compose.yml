@@ -131,8 +131,8 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: squiz-seed
-    entrypoint: ["/bin/sh", "-lc"]
-    command: "node prisma/seed-runner.cjs"
+    # Dùng entrypoint dạng array để tránh lỗi parse khiến container rơi vào Node REPL
+    entrypoint: ["node", "prisma/seed-runner.cjs"]
     environment:
       NODE_ENV: production
       DATABASE_URL: postgresql://postgres:123456@postgres:5432/squiz?schema=public
