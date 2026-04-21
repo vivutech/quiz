@@ -52,11 +52,16 @@ async function resetSeedBankAndExams() {
     });
     const seedQuestionIds = seedQuestions.map((x) => x.id);
     if (seedQuestionIds.length) {
+      // Remove dependent records that reference questions to avoid FK restriction errors.
+      await tx.attemptDetail.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
+      await tx.examAttemptQuestion.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
+      await tx.examQuestionGroupMember.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
+      await tx.examQuestion.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
       await tx.questionTag.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
-    }
 
-    // Xoá câu hỏi seed
-    await tx.question.deleteMany({ where: { content: { startsWith: SEED_TAG } } });
+      // Xoá câu hỏi seed
+      await tx.question.deleteMany({ where: { id: { in: seedQuestionIds } } });
+    }
 
     // Xoá topic/category seed (phải xoá topic trước)
     await tx.topic.deleteMany({
@@ -76,6 +81,9 @@ async function main() {
   const passTeacher = await hash('Teacher@123');
   const passStudent = await hash('Student@123');
 
+  // Xóa data cũ của các user seed chính (nếu có) để tránh trùng email hoặc dữ liệu không đồng nhất.
+  await prisma.user.deleteMany({ where: { email: 'nam.le@domain.com' } });
+
   let deptTraining = await prisma.department.findFirst({
     where: { name: 'Phòng Đào tạo' },
   });
@@ -89,10 +97,118 @@ async function main() {
   if (!deptIt) {
     deptIt = await prisma.department.create({ data: { name: 'Khoa Công nghệ thông tin' } });
   }
+  let deptEconomics = await prisma.department.findFirst({ 
+    where: { name: 'Khoa Kinh tế' } 
+  });
+  if (!deptEconomics) {
+    deptEconomics = await prisma.department.create({ data: { name: 'Khoa Kinh tế' } });
+  }
 
-  const admin = await prisma.user.upsert({
+  // --- 2. TẠO ADMIN ---
+  // Tạo tài khoản admin thứ hai (Lê Hoàng Nam)
+  const adminLeNam = await prisma.user.upsert({
+    where: { email: 'le.nam@squiz.local' },
+    update: {
+      fullName: 'Lê Hoàng Nam',
+      role: UserRole.ADMIN,
+      departmentId: deptTraining.id,
+      status: UserStatus.ACTIVE,
+      passwordHash: passAdmin,
+    },
+    create: {
+      email: 'le.nam@squiz.local',
+      passwordHash: passAdmin,
+      fullName: 'Lê Hoàng Nam',
+      role: UserRole.ADMIN,
+      departmentId: deptTraining.id,
+      status: UserStatus.ACTIVE,
+    },
+  });
+
+  // --- 3. TẠO TEACHERS ---
+  const teachersData = [
+    { name: 'Phạm Thanh Thảo', email: 'thao.pham@squiz.local' },
+    { name: 'Nguyễn Minh Đức', email: 'duc.nguyen@squiz.local' },
+    { name: 'Trần Thị Hồng Hạnh', email: 'hanh.tran@squiz.local' },
+    { name: 'Đặng Anh Tuấn', email: 'tuan.dang@squiz.local' },
+    { name: 'Ngô Bảo Châu', email: 'chau.ngo@squiz.local' },
+  ];
+
+  let teacher;
+  for (const data of teachersData) {
+    teacher = await prisma.user.upsert({
+      where: { email: data.email },
+      update: { fullName: data.name },
+      create: {
+        email: data.email,
+        passwordHash: passTeacher,
+        fullName: data.name,
+        role: UserRole.TEACHER,
+        departmentId: deptIt.id,
+        status: UserStatus.ACTIVE,
+      },
+    });
+  }
+
+  // --- 4. TẠO STUDENTS ---
+  const studentsData = [
+    { name: 'Bùi Minh Quang', email: 'quang.bui@squiz.local' },
+    { name: 'Đỗ Thùy Linh', email: 'linh.do@squiz.local' },
+    { name: 'Vũ Hoàng Long', email: 'long.vu@squiz.local' },
+    { name: 'Phan Tuyết Mai', email: 'mai.phan@squiz.local' },
+    { name: 'Trịnh Quốc Anh', email: 'anh.trinh@squiz.local' },
+    { name: 'Lý Gia Hân', email: 'han.ly@squiz.local' },
+    { name: 'Dương Văn Thái', email: 'thai.duong@squiz.local' },
+    { name: 'Hồ Phương Anh', email: 'anh.ho@squiz.local' },
+    { name: 'Đinh Tiến Dũng', email: 'dung.dinh@squiz.local' },
+    { name: 'Nguyễn Khánh Huyền', email: 'huyen.nguyen@squiz.local' },
+  ];
+
+  let student;
+  for (const data of studentsData) {
+    student = await prisma.user.upsert({
+      where: { email: data.email },
+      update: { fullName: data.name },
+      create: {
+        email: data.email,
+        passwordHash: passStudent,
+        fullName: data.name,
+        role: UserRole.STUDENT,
+        departmentId: deptIt.id,
+        status: UserStatus.ACTIVE,
+      },
+    });
+  }
+
+  // Tạo lại các tài khoản mẫu cũ để đảm bảo các seed/test khác vẫn chạy được (nếu có xoá ở trên).
+  student = await prisma.user.upsert({
+    where: { email: 'student@squiz.local' },
+    update: {
+      fullName: 'Học viên mẫu',
+      role: UserRole.STUDENT,
+      departmentId: deptIt.id,
+      status: UserStatus.ACTIVE,
+      passwordHash: passStudent,
+    },
+    create: {
+      email: 'student@squiz.local',
+      passwordHash: passStudent,
+      fullName: 'Học viên mẫu',
+      role: UserRole.STUDENT,
+      departmentId: deptIt.id,
+      status: UserStatus.ACTIVE,
+    },
+  });
+
+  const adminMain = await prisma.user.upsert({
     where: { email: 'admin@squiz.local' },
-    update: { passwordHash: passAdmin, fullName: 'Quản trị hệ thống', role: 'ADMIN', departmentId: deptTraining.id, status: 'ACTIVE' },
+    update: {
+      fullName: 'Quản trị hệ thống',
+      role: UserRole.ADMIN,
+      departmentId: deptTraining.id,
+      status: UserStatus.ACTIVE,
+      passwordHash: passAdmin,
+    },
     create: {
       email: 'admin@squiz.local',
       passwordHash: passAdmin,
@@ -103,27 +219,20 @@ async function main() {
     },
   });
 
-  const teacher = await prisma.user.upsert({
+  teacher = await prisma.user.upsert({
     where: { email: 'teacher@squiz.local' },
-    update: { passwordHash: passTeacher, fullName: 'Giáo viên mẫu', role: 'TEACHER', departmentId: deptIt.id, status: 'ACTIVE' },
+    update: {
+      fullName: 'Giáo viên mẫu',
+      role: UserRole.TEACHER,
+      departmentId: deptIt.id,
+      status: UserStatus.ACTIVE,
+      passwordHash: passTeacher,
+    },
     create: {
       email: 'teacher@squiz.local',
       passwordHash: passTeacher,
       fullName: 'Giáo viên mẫu',
       role: UserRole.TEACHER,
-      departmentId: deptIt.id,
-      status: UserStatus.ACTIVE,
-    },
-  });
-
-  const student = await prisma.user.upsert({
-    where: { email: 'student@squiz.local' },
-    update: { passwordHash: passStudent, fullName: 'Học viên mẫu', role: 'STUDENT', departmentId: deptIt.id, status: 'ACTIVE' },
-    create: {
-      email: 'student@squiz.local',
-      passwordHash: passStudent,
-      fullName: 'Học viên mẫu',
-      role: UserRole.STUDENT,
       departmentId: deptIt.id,
       status: UserStatus.ACTIVE,
     },
@@ -239,10 +348,12 @@ async function main() {
   );
 
   // Gán role mặc định cho các user seed.
-  await prisma.userRoleLink.deleteMany({ where: { userId: { in: [admin.id, teacher.id, student.id] } } });
+  // Xoá các liên kết role cũ (idempotent) cho các user seed chính
+  await prisma.userRoleLink.deleteMany({ where: { userId: { in: [adminMain.id, adminLeNam.id, teacher.id, student.id] } } });
   await prisma.userRoleLink.createMany({
     data: [
-      { userId: admin.id, roleId: roleAdmin.id },
+      { userId: adminMain.id, roleId: roleAdmin.id },
+      { userId: adminLeNam.id, roleId: roleAdmin.id },
       { userId: teacher.id, roleId: roleTeacher.id },
       { userId: student.id, roleId: roleStudent.id },
     ],
@@ -919,7 +1030,7 @@ async function main() {
         isDynamic: false,
         displayMode: ExamDisplayMode.ONE_BY_ONE,
         status: ExamStatus.PUBLISHED,
-        createdById: admin.id,
+        createdById: adminLeNam.id,
         examDepartments: {
           create: [{ departmentId: deptIt.id }],
         },
@@ -1260,7 +1371,7 @@ async function main() {
         instruction: 'Đề cũ — chỉ để test bộ lọc trạng thái.',
         timeLimitMins: 15,
         status: ExamStatus.ARCHIVED,
-        createdById: admin.id,
+        createdById: adminLeNam.id,
       },
     });
   }
@@ -1762,8 +1873,8 @@ async function main() {
       });
       const essSlot = essQuestion
         ? await prisma.examQuestion.findFirst({
-            where: { examId: examPublished.id, questionId: essQuestion.id },
-          })
+          where: { examId: examPublished.id, questionId: essQuestion.id },
+        })
         : null;
       if (essQuestion && essSlot) {
         const snap = {
@@ -1980,7 +2091,7 @@ async function main() {
   if (!job) {
     await prisma.importJob.create({
       data: {
-        createdById: admin.id,
+        createdById: adminMain.id,
         status: ImportJobStatus.PENDING,
         sourceFileUrl: 'https://example.com/seed-import-demo.xlsx',
         resultSummary: { rows: 0, message: `${SEED_TAG} chờ xử lý` },
@@ -2030,15 +2141,120 @@ async function main() {
   if (!seedLog) {
     await prisma.systemLog.create({
       data: {
-        userId: admin.id,
+        userId: adminMain.id,
         action: 'SEED_INITIAL',
         endpoint: '/prisma/seed',
       },
     });
   }
 
+  // -----------------------
+  // Thêm một số đề mẫu khác để test đa dạng hơn (cấu hình cố định, không thay đổi theo lượt thi như đề động).
+  // -----------------------
+  const extraExamDefs: { suffix: string; qKeys: string[] }[] = [
+    { suffix: 'Đề kiểm tra Tiếng Anh — Ngữ pháp & Đọc hiểu', qKeys: ['SC1', 'MC1', 'ESS1'] },
+    { suffix: 'Đề kiểm tra Tiếng Anh — Từ vựng & Viết', qKeys: ['SC2', 'MC1', 'SEC2'] },
+    { suffix: 'Đề kiểm tra Mạng máy tính — Kiến thức cơ bản', qKeys: ['NET1', 'NET2', 'ESS1'] },
+    { suffix: 'Đề kiểm tra Cơ sở dữ liệu — SQL cơ bản', qKeys: ['DB1', 'DB2', 'ESS1'] },
+    { suffix: 'Đề kiểm tra Tin học văn phòng — Excel cơ bản', qKeys: ['OFF1', 'OFF2', 'ESS1'] },
+    { suffix: 'Đề kiểm tra Tin học văn phòng — Word & Excel', qKeys: ['WORD1', 'SC1', 'ESS1'] },
+    { suffix: 'Đề kiểm tra Bảo hiểm — Sản phẩm & Quy định', qKeys: ['BH_P01', 'BH_P02', 'BH_L03'] },
+    { suffix: 'Đề kiểm tra Bảo hiểm — Tuân thủ & Chăm sóc khách', qKeys: ['BH_L01', 'BH_L02', 'BH_C01'] },
+    { suffix: 'Đề kiểm tra Tổng hợp — Kiến thức cơ bản', qKeys: ['LEGACY1', 'SC2', 'ESS1'] },
+    { suffix: 'Đề kiểm tra Nghe & Từ vựng', qKeys: ['LIST1', 'MC1', 'ESS1'] },
+  ];
+
+  const extraExamTitles: string[] = [];
+
+  for (const def of extraExamDefs) {
+    const title = `${SEED_TAG} ${def.suffix}`;
+    let ex = await prisma.exam.findFirst({ where: { title } });
+    if (!ex) {
+      ex = await prisma.exam.create({
+        data: {
+          title,
+          instruction: 'Đề thi mẫu gồm câu trắc nghiệm (1 hoặc nhiều đáp án) và câu tự luận.',
+          timeLimitMins: 20,
+          isDynamic: false,
+          displayMode: ExamDisplayMode.ONE_BY_ONE,
+          status: ExamStatus.PUBLISHED,
+          createdById: teacher.id,
+        },
+      });
+
+      // Lấy thông tin type của câu hỏi để phân section trắc nghiệm vs tự luận
+      const qEntries: { id: string; key: string; type?: QuestionType }[] = [];
+      for (const k of def.qKeys) {
+        const qid = pickQ(k);
+        if (!qid) continue;
+        const qrec = await prisma.question.findUnique({ where: { id: qid }, select: { type: true } });
+        qEntries.push({ id: qid, key: k, type: qrec?.type });
+      }
+
+      const nonEssay = qEntries.filter((e) => e.type !== QuestionType.ESSAY);
+      const essays = qEntries.filter((e) => e.type === QuestionType.ESSAY);
+
+      // Tạo section cho trắc nghiệm (nếu có)
+      let secIndex = 0;
+      if (nonEssay.length) {
+        const s1 = await prisma.examSection.create({
+          data: {
+            examId: ex.id,
+            orderIndex: secIndex++,
+            code: 'TN',
+            title: 'Phần I — Trắc nghiệm',
+            instruction: 'Trắc nghiệm (1 hoặc nhiều đáp án).',
+            timeLimitMins: 15,
+            maxScore: d(nonEssay.length),
+          },
+        });
+        let oi = 0;
+        for (const e of nonEssay) {
+          await prisma.examQuestion.create({
+            data: {
+              examId: ex.id,
+              sectionId: s1.id,
+              questionId: e.id,
+              orderIndex: oi++,
+              points: d(1),
+            },
+          });
+        }
+      }
+
+      // Tạo section cho tự luận (nếu có)
+      if (essays.length) {
+        const s2 = await prisma.examSection.create({
+          data: {
+            examId: ex.id,
+            orderIndex: secIndex++,
+            code: 'TL',
+            title: 'Phần II — Tự luận',
+            instruction: 'Tự luận ngắn.',
+            timeLimitMins: null,
+            maxScore: d(essays.length * 5),
+          },
+        });
+        let ei = 0;
+        for (const e of essays) {
+          await prisma.examQuestion.create({
+            data: {
+              examId: ex.id,
+              sectionId: s2.id,
+              questionId: e.id,
+              orderIndex: ei++,
+              points: d(5),
+            },
+          });
+        }
+      }
+    }
+
+    extraExamTitles.push(title);
+  }
+
   const flowLogs: [string, string, string][] = [
-    [admin.id, 'SEED_FLOW_LOGIN', 'POST /api/auth/login'],
+    [adminMain.id, 'SEED_FLOW_LOGIN', 'POST /api/auth/login'],
     [teacher.id, 'SEED_FLOW_LIST_EXAMS', 'GET /api/exams'],
     [student.id, 'SEED_FLOW_VIEW_RESULT', 'GET /api/exam-attempts'],
   ];
@@ -2051,8 +2267,21 @@ async function main() {
     }
   }
 
+  // In ra console danh sách tài khoản + mật khẩu tương ứng để bạn tiện test login + phân quyền
+  const seededUsers = await prisma.user.findMany({
+    where: { email: { contains: '@squiz.local' } },
+    select: { email: true, role: true },
+    orderBy: { email: 'asc' },
+  });
+  const roleToPwd: Record<string, string> = {
+    [UserRole.ADMIN]: 'Admin@123',
+    [UserRole.TEACHER]: 'Teacher@123',
+    [UserRole.STUDENT]: 'Student@123',
+  };
+  const usersOut = seededUsers.map((u) => `${u.email} / ${roleToPwd[u.role] ?? 'N/A'}`);
+
   console.log('Seed OK:', {
-    users: ['admin@squiz.local / Admin@123', 'teacher@squiz.local / Teacher@123', 'student@squiz.local / Student@123', 'student2@squiz.local / Student@123'],
+    users: usersOut,
     exams: {
       publishedStatic: examTitle,
       dynamicMatrix: dynTitle,
@@ -2064,6 +2293,7 @@ async function main() {
       archived: archTitle,
       demoDeptScope: deptScopeDemoTitle,
       demoOpenWindowMax2: openWindowAllTitle,
+      extraExams: extraExamTitles,
     },
     docs: 'docs/flows/12-de-theo-don-vi-va-cua-so-thoi-gian.md',
   });

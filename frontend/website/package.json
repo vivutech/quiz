@@ -15,7 +15,8 @@
     "next": "^16.2.4",
     "react": "18.2.0",
     "react-dom": "18.2.0",
-    "socket.io-client": "^4.8.3"
+    "socket.io-client": "^4.8.3",
+    "squiz-sfb": "file:../.."
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.5",
