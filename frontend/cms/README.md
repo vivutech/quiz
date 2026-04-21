@@ -5,7 +5,6 @@ Next.js 14 (App Router) + Ant Design 5.
 ## Chạy
 
 ```bash
-copy env.local.example .env.local
 npm install
 npm run dev
 ```

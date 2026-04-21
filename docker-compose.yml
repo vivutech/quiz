@@ -155,8 +155,8 @@ services:
 
   cms:
     build:
-      context: ./frontend/cms
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: frontend/cms/Dockerfile
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000/api}
         API_INTERNAL_BASE: http://api:3000
@@ -175,8 +175,8 @@ services:
 
   website:
     build:
-      context: ./frontend/website
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: frontend/website/Dockerfile
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000/api}
         API_INTERNAL_BASE: http://api:3000

@@ -9,7 +9,6 @@ import {
   ExamDisplayMode,
   ExamAttemptStatus,
   FeedbackStatus,
-  ImportJobStatus,
 } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import {
@@ -58,6 +57,13 @@ async function resetSeedBankAndExams() {
       await tx.examQuestionGroupMember.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
       await tx.examQuestion.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
       await tx.questionTag.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
+
+      // Các lượt thi có thể tham chiếu câu hỏi seed dù đề thi không còn là đề seed → phải gỡ FK trước khi xoá question
+      await tx.submissionFile.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
+      await tx.attemptDetail.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
+      await tx.examAttemptQuestion.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
+    }
+
 
       // Xoá câu hỏi seed
       await tx.question.deleteMany({ where: { id: { in: seedQuestionIds } } });
@@ -260,8 +266,6 @@ async function main() {
     { key: 'departments:read', name: 'Đơn vị - xem' },
     { key: 'departments:write', name: 'Đơn vị - tạo/sửa' },
     { key: 'departments:delete', name: 'Đơn vị - xóa' },
-    { key: 'importJobs:read', name: 'Import - xem' },
-    { key: 'importJobs:write', name: 'Import - tạo/xử lý' },
     { key: 'feedbacks:read', name: 'Phản hồi - xem' },
     { key: 'feedbacks:resolve', name: 'Phản hồi - xử lý' },
     { key: 'users:read', name: 'Người dùng - xem' },
@@ -330,8 +334,6 @@ async function main() {
       'media:read',
       'media:write',
       'departments:read',
-      'importJobs:read',
-      'importJobs:write',
       'feedbacks:read',
       'feedbacks:resolve',
       'exams:write',

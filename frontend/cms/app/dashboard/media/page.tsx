@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { 
+import {
   App, Button, Card, Empty, Input, List, Breadcrumb,
   Modal, Upload, Space, Typography, Checkbox, Dropdown, Menu, Tooltip, Drawer, Avatar
 } from 'antd';
@@ -20,7 +20,7 @@ import {
   InfoCircleOutlined,
   MenuOutlined,
   MoreOutlined,
-  PlusOutlined,
+  PlusOutlin
   ReloadOutlined,
   RightOutlined,
   UnorderedListOutlined,
@@ -74,10 +74,10 @@ export default function MediaPage() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [folderSearch, setFolderSearch] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  
+
   const [detailFile, setDetailFile] = useState<FileItem | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
-  
+
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -251,17 +251,17 @@ export default function MediaPage() {
       const prefix = selectedFolder?.path ? `${userId}/${selectedFolder.path}` : `${userId}`;
       const key = `${prefix}/${Date.now()}_${f.name.replace(/\s+/g, '_')}`;
       const presign = await presignUpload(key, f.type || 'application/octet-stream');
-      
-      await fetch(getDisplayUrl(presign.uploadUrl), { 
-        method: 'PUT', body: f, headers: { 'Content-Type': f.type } 
+
+      await fetch(getDisplayUrl(presign.uploadUrl), {
+        method: 'PUT', body: f, headers: { 'Content-Type': f.type }
       });
 
-      await createMedia({ 
-        storageKey: key, 
-        url: getDisplayUrl(presign.downloadUrl ?? presign.publicUrl ?? ''), 
+      await createMedia({
+        storageKey: key,
+        url: getDisplayUrl(presign.downloadUrl ?? presign.publicUrl ?? ''),
         fileName: f.name, mimeType: f.type, sizeBytes: f.size, folderId: selectedFolder?.id ?? undefined // Fixed null to undefined
       });
-      
+
       onSuccess?.(null);
       handleRefreshAll();
     } catch (err) { onError?.(err as Error); message.error('Upload thất bại'); }
@@ -314,10 +314,10 @@ export default function MediaPage() {
       <div style={{ width: '100%' }}>
         <div className={`folder-row ${isSelected ? 'active' : ''}`} style={{ paddingLeft: level * 16 + 12 }} onClick={() => { setSelectedFolder(folder); setIsSidebarOpen(false); }}>
           <div className="folder-content">
-            <span className="expand-icon" onClick={(e) => { 
-              e.stopPropagation(); 
-              setExpanded(s => ({ ...s, [folder.id]: !isExpanded })); 
-              if(!isExpanded && !folderMap[folder.id]) loadFolders(folder.id); 
+            <span className="expand-icon" onClick={(e) => {
+              e.stopPropagation();
+              setExpanded(s => ({ ...s, [folder.id]: !isExpanded }));
+              if(!isExpanded && !folderMap[folder.id]) loadFolders(folder.id);
             }}>
                 {isExpanded ? <DownOutlined style={{ fontSize: 14 }} /> : <RightOutlined style={{ fontSize: 14 }} />}
             </span>
@@ -371,10 +371,10 @@ export default function MediaPage() {
                 <span className="folder-name">Tất cả tệp tin ({rootCount})</span>
               </div>
               <Tooltip title="Làm mới">
-                <Button 
-                  type="text" size="small" 
-                  icon={<ReloadOutlined style={{ fontSize: 14 }} className={isRefreshing ? 'animate-spin' : ''} />} 
-                  onClick={(e) => { e.stopPropagation(); handleRefreshAll(); }} 
+                <Button
+                  type="text" size="small"
+                  icon={<ReloadOutlined style={{ fontSize: 14 }} className={isRefreshing ? 'animate-spin' : ''} />}
+                  onClick={(e) => { e.stopPropagation(); handleRefreshAll(); }}
                 />
               </Tooltip>
             </div>
@@ -419,8 +419,8 @@ export default function MediaPage() {
                    <Space size={4}><HomeOutlined style={{ fontSize: 14 }} /> <span>Gốc</span></Space>
                 </Breadcrumb.Item>
                 {breadcrumbs.map((bc, i) => (
-                   <Breadcrumb.Item 
-                      key={i} 
+                   <Breadcrumb.Item
+                      key={i}
                       className={bc.isLast ? '' : 'breadcrumb-link'}
                       onClick={() => !bc.isLast && handleBreadcrumbClick(bc.path)}
                    >

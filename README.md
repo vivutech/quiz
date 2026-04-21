@@ -22,7 +22,7 @@ Mặc định trong `env.example`:
 
 - **API:** `PORT=3000`
 - **CMS / Website:** `CMS_PORT=3001`, `WEBSITE_PORT=3002` — dùng chung khi chạy `npm run dev` ở gốc (script đọc `.env` và gán `PORT` cho từng Next.js)
-- **PostgreSQL:** `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` và **`DATABASE_URL`** (chuỗi kết nối Prisma)
+- **PostgreSQL:** **`DATABASE_URL`** (chuỗi kết nối Prisma)
 
 Nếu đổi `PORT`, `CMS_PORT` hoặc `WEBSITE_PORT`, hãy cập nhật **`NEXT_PUBLIC_API_URL`** (trỏ đúng cổng API) và **`CORS_ORIGIN`** (danh sách origin CMS + website) cho khớp.
 
@@ -30,11 +30,6 @@ Ví dụ:
 
 ```env
 PORT=3000
-DB_HOST=localhost
-DB_PORT=5432
-DB_USER=postgres
-DB_PASSWORD=123456
-DB_NAME=squiz
 DATABASE_URL=postgresql://postgres:123456@localhost:5432/squiz?schema=public
 ```
 
@@ -108,13 +103,13 @@ cd backend
 npm run start:dev
 ```
 
-**CMS / Website:** có thể dùng `frontend/*/env.local.example` → `.env.local` nếu chạy `npm run dev` trong từng thư mục (không qua `npm run dev` ở root). Khi đó đặt biến **`PORT`** (ví dụ `3001` / `3002`) trong shell hoặc `.env.local` vì Next.js đọc `PORT` cho `next dev` / `next start`.
+**CMS / Website:** nếu chạy `npm run dev` trong từng thư mục (không qua `npm run dev` ở root) thì đặt biến **`PORT`** (ví dụ `3001` / `3002`) trong shell vì Next.js đọc `PORT` cho `next dev` / `next start`.
 
 ## Docker
 
 ### Một lệnh: backend + frontend + hạ tầng
 
-Trong **thư mục gốc repo** (nơi có `docker-compose.yml`), tạo `.env` (có thể copy `env.docker.example` → `.env`, chỉnh `JWT_SECRET` và cổng nếu cần), rồi:
+Trong **thư mục gốc repo** (nơi có `docker-compose.yml`), tạo `.env` (copy từ `env.example` → `.env`, chỉnh `JWT_SECRET` và cổng nếu cần), rồi:
 
 ```bash
 docker compose up -d

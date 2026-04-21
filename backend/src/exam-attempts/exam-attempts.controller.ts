@@ -17,6 +17,13 @@ import { ExamAttemptsService } from './exam-attempts.service';
 export class ExamAttemptsController {
   constructor(private readonly attempts: ExamAttemptsService) {}
 
+  @Get('attempts/stats')
+  @Permissions('attempts:read')
+  @ApiOperation({ summary: 'Thống kê nhanh: tỉ lệ học sinh tham gia thi' })
+  stats() {
+    return this.attempts.statsParticipation();
+  }
+
   @Get('attempts/me')
   @ApiOperation({ summary: 'Lịch sử lượt thi của tôi' })
   listMine(@CurrentUser('id') userId: string) {

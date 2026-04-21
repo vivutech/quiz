@@ -32,10 +32,9 @@ Tài liệu này gộp **entity gốc** (Requirement Entity) và **bảng bổ s
 | 16 | `exam_attempt_questions` | Câu đã resolve/trộn theo lượt |
 | 17 | `attempt_details` | Chi tiết trả lời/chấm |
 | 18 | `submission_files` | File nộp (thực hành) |
-| 19 | `import_jobs` | Job import Word/Excel |
-| 20 | `media` | Thư viện file/media (CMS) |
-| 21 | `media_folders` | Thư mục lưu trữ media |
-| 22 | `exam_departments` | N–N **đề ↔ đơn vị** (phạm vi được thi) |
+| 19 | `media` | Thư viện file/media (CMS) |
+| 20 | `media_folders` | Thư mục lưu trữ media |
+| 21 | `exam_departments` | N–N **đề ↔ đơn vị** (phạm vi được thi) |
 
 ---
 
@@ -257,18 +256,6 @@ Ràng buộc logic: `(group_id IS NOT NULL AND question_id IS NULL) OR (group_id
 | uploaded_by | UUID FK | → users |
 | created_at | TIMESTAMPTZ | |
 
-### `import_jobs`
-
-| Cột | Kiểu | Ghi chú |
-|-----|------|---------|
-| id | UUID PK | |
-| created_by | UUID FK | → users |
-| status | `import_job_status` | |
-| source_file_url | TEXT | |
-| result_summary | JSONB | nullable |
-| error_report | JSONB | nullable |
-| created_at | TIMESTAMPTZ | |
-
 ### `media`
 
 | Cột | Kiểu | Ghi chú |
@@ -307,14 +294,13 @@ Ràng buộc logic: `(group_id IS NOT NULL AND question_id IS NULL) OR (group_id
 | `exam_display_mode` | ONE_BY_ONE, ALL_IN_ONE |
 | `exam_status` | DRAFT, PUBLISHED, ARCHIVED |
 | `exam_attempt_status` | IN_PROGRESS, SUBMITTED, PENDING_GRADING, COMPLETED, EXPIRED |
-| `import_job_status` | PENDING, PROCESSING, DONE, FAILED |
 
 ---
 
 ## 5. Quan hệ FK (tóm tắt)
 
 - `departments` 1 — * `users`
-- `users` 1 — * `system_logs`, `feedbacks`, `exams` (created_by), `exam_attempts`, `import_jobs`, `submission_files`
+- `users` 1 — * `system_logs`, `feedbacks`, `exams` (created_by), `exam_attempts`, `submission_files`
 - `categories` 1 — * `topics` 1 — * `questions`
 - `questions` * — * `tags` qua `question_tags`
 - `exams` 1 — * `exam_sections`, `exam_questions`, `exam_attempts`
@@ -338,7 +324,6 @@ erDiagram
   users ||--o{ feedbacks : sends
   users ||--o{ exams : creates
   users ||--o{ exam_attempts : takes
-  users ||--o{ import_jobs : creates
   users ||--o{ submission_files : uploads
   media_folders ||--o{ media : contains
   users ||--o{ media : uploads
@@ -388,7 +373,6 @@ erDiagram
 
 1. CRUD `categories` → `topics`.
 2. CRUD `questions` + `question_tags`.
-3. Import: tạo `import_jobs` → xử lý → insert `questions`.
 
 ### Tạo đề (thủ công / CNTT–Anh)
 
@@ -432,8 +416,6 @@ Giá trị enum **SUBMITTED** giữ trong DB để tương thích / mở rộng 
 ### Triển khai API (tham chiếu)
 
 - **File nộp**: `GET /api/storage/presign` (PUT trực tiếp MinIO/S3) → `POST /api/attempts/:attemptId/submissions`.
-- **Import ngân hàng**: tạo `import_jobs` rồi gọi `POST /api/import-jobs/:id/process` (xử lý đồng bộ trong request; worker RabbitMQ là tuỳ chọn hạ tầng).
-
 **Luồng nghiệp vụ chi tiết (theo từng file):** xem thư mục [`docs/flows/`](./flows/README.md) — riêng **đề theo đơn vị / cửa sời / lượt thi:** [`docs/flows/12-de-theo-don-vi-va-cua-so-thoi-gian.md`](./flows/12-de-theo-don-vi-va-cua-so-thoi-gian.md).
 
 ---

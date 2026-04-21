@@ -5,8 +5,13 @@ FROM node:20-alpine AS deps
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
-# Copy lockfile explicitly (required by `npm ci`)
+# Root workspace (để resolve dependency `file:../..`)
 COPY package.json package-lock.json ./
+
+WORKDIR /app/frontend/website
+
+# Copy lockfile explicitly (required by `npm ci`)
+COPY frontend/website/package.json frontend/website/package-lock.json ./
 
 # 1. Improved network resilience for npm ci
 # Strip local `file:` deps that point outside the build context, then install
@@ -21,11 +26,11 @@ RUN node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('package
 
 # --- STAGE 2: Builder ---
 FROM node:20-alpine AS builder
-WORKDIR /app
+WORKDIR /app/frontend/website
 
 # Copy node_modules from deps stage
-COPY --from=deps /app/node_modules ./node_modules
-COPY . .
+COPY --from=deps /app/frontend/website/node_modules ./node_modules
+COPY frontend/website ./
 
 # Environment variables for the build
 ARG NEXT_PUBLIC_API_URL=http://localhost:3000/api
@@ -40,7 +45,7 @@ RUN npm run build
 
 # --- STAGE 3: Runner ---
 FROM node:20-alpine AS runner
-WORKDIR /app
+WORKDIR /app/frontend/website
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -50,9 +55,9 @@ RUN adduser --system --uid 1001 nextjs
 
 # 3. Next.js standalone output documentation:
 # https://nextjs.org/docs/pages/api-reference/next-config-js/output
-COPY --from=builder /app/public ./public
-COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+COPY --from=builder /app/frontend/website/public ./public
+COPY --from=builder --chown=nextjs:nodejs /app/frontend/website/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/frontend/website/.next/static ./.next/static
 
 USER nextjs
 

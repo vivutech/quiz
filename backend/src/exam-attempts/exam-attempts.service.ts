@@ -7,6 +7,7 @@ import {
   Prisma,
   Question,
   QuestionType,
+  UserRole,
 } from '@prisma/client';
 import { parseMatrixRows } from '../common/utils/matrix-config.util';
 import { PrismaService } from '../prisma/prisma.service';
@@ -74,6 +75,22 @@ function answerMatches(student: unknown, correct: unknown, qType?: QuestionType)
 @Injectable()
 export class ExamAttemptsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /** Thống kê tỉ lệ học sinh đã tham gia ít nhất 1 lượt thi. */
+  async statsParticipation() {
+    const [studentsTotal, attemptsTotal, attemptedUsers] = await Promise.all([
+      this.prisma.user.count({ where: { role: UserRole.STUDENT } }),
+      this.prisma.examAttempt.count(),
+      this.prisma.examAttempt.groupBy({ by: ['userId'], _count: { _all: true } }),
+    ]);
+    const studentsAttempted = attemptedUsers.length;
+    return {
+      studentsTotal,
+      studentsAttempted,
+      studentsNotAttempted: Math.max(0, studentsTotal - studentsAttempted),
+      attemptsTotal,
+    };
+  }
 
   async listMine(userId: string) {
     return this.prisma.examAttempt.findMany({

@@ -27,7 +27,6 @@ Ghi chú: API có tiền tố global **`/api`**. Swagger: `http://localhost:3000
 | B2 | CRUD **Chủ đề** (gắn danh mục) | `/dashboard/topics` |
 | B3 | CRUD **Tag** | `/dashboard/tags` |
 | B4 | CRUD **Câu hỏi** + gắn tag | `/dashboard/questions` |
-| B5 | **Import job**: tạo job → **Process** | `/dashboard/import-jobs`; API `POST /api/import-jobs`, `POST /api/import-jobs/:id/process` (JSON mảng câu từ URL) |
 
 ---
 
