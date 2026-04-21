@@ -58,9 +58,25 @@ Lệnh này chạy: `prisma generate` → `prisma db push` → `prisma db seed`.
 | Email | Mật khẩu | Vai trò |
 |--------|-----------|---------|
 | `admin@squiz.local` | `Admin@123` | ADMIN |
+| `le.nam@squiz.local` | `Admin@123` | ADMIN |
 | `teacher@squiz.local` | `Teacher@123` | TEACHER |
+| `chau.ngo@squiz.local` | `Teacher@123` | TEACHER |
+| `duc.nguyen@squiz.local` | `Teacher@123` | TEACHER |
+| `hanh.tran@squiz.local` | `Teacher@123` | TEACHER |
+| `tuan.dang@squiz.local` | `Teacher@123` | TEACHER |
+| `thao.pham@squiz.local` | `Teacher@123` | TEACHER |
 | `student@squiz.local` | `Student@123` | STUDENT |
 | `student2@squiz.local` | `Student@123` | STUDENT |
+| `anh.ho@squiz.local` | `Student@123` | STUDENT |
+| `anh.trinh@squiz.local` | `Student@123` | STUDENT |
+| `dung.dinh@squiz.local` | `Student@123` | STUDENT |
+| `han.ly@squiz.local` | `Student@123` | STUDENT |
+| `huyen.nguyen@squiz.local` | `Student@123` | STUDENT |
+| `linh.do@squiz.local` | `Student@123` | STUDENT |
+| `long.vu@squiz.local` | `Student@123` | STUDENT |
+| `mai.phan@squiz.local` | `Student@123` | STUDENT |
+| `quang.bui@squiz.local` | `Student@123` | STUDENT |
+| `thai.duong@squiz.local` | `Student@123` | STUDENT |
 
 **Dữ liệu mẫu:** phòng ban, danh mục/chủ đề, tag, nhiều câu hỏi (trắc nghiệm một/một đa đáp, tự luận, tin học VP…), một **đề thi đã publish**, lượt làm bài mẫu, feedback, job import demo. Chạy lại `npm run setup` an toàn (seed idempotent theo tiền tố `SEED:`).
 

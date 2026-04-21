@@ -14,10 +14,15 @@ WORKDIR /app/frontend/website
 COPY frontend/website/package.json frontend/website/package-lock.json ./
 
 # 1. Improved network resilience for npm ci
-RUN npm config set fetch-retries 5 && \
-    npm config set fetch-retry-mintimeout 20000 && \
-    npm config set fetch-retry-maxtimeout 120000 && \
-    (npm ci --no-audit --no-fund || npm install --no-audit --no-fund)
+# Strip local `file:` deps that point outside the build context, then install
+RUN node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('package.json')); if(p.dependencies && p.dependencies['squiz-sfb']){ delete p.dependencies['squiz-sfb']; fs.writeFileSync('package.json', JSON.stringify(p,null,2)); }" && \
+        rm -f package-lock.json || true && \
+                npm config set fetch-retries 5 && \
+                npm config set fetch-retry-mintimeout 20000 && \
+                npm config set fetch-retry-maxtimeout 120000 && \
+                for i in 1 2 3 4 5; do \
+                        npm install --no-audit --no-fund && break || (echo "npm install failed, retrying ($i/5)" && sleep 5); \
+                done
 
 # --- STAGE 2: Builder ---
 FROM node:20-alpine AS builder
