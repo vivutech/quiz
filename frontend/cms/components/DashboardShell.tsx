@@ -9,7 +9,6 @@ import {
   FileTextOutlined,
   HomeOutlined,
   PictureOutlined,
-  ImportOutlined,
   LogoutOutlined,
   QuestionCircleOutlined,
   SettingOutlined,
@@ -82,15 +81,6 @@ function buildMenuItems(): MenuProps['items'] {
       label: (
         <Link href="/dashboard/questions" title="Soạn câu trong chủ đề">
           Câu hỏi
-        </Link>
-      ),
-    },
-    {
-      key: '/dashboard/import-jobs',
-      icon: <ImportOutlined />,
-      label: (
-        <Link href="/dashboard/import-jobs" title="Import hàng loạt từ URL JSON">
-          Import câu (JSON)
         </Link>
       ),
     },
@@ -194,7 +184,7 @@ function buildMenuItems(): MenuProps['items'] {
       key: 'flow-bank',
       icon: <BookOutlined />,
       label: (
-        <span title="Luồng ngân hàng: danh mục → chủ đề → câu → import">
+        <span title="Luồng ngân hàng: danh mục → chủ đề → câu">
           Ngân hàng câu
         </span>
       ),
@@ -284,32 +274,38 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const items = useMemo(() => filterMenuByAccess(permissions, buildMenuItems()), [permissions]);
   const selectedKeys = useMemo(() => [findSelectedKey(pathname, items)], [pathname, items]);
 
-  const openKeys = useMemo(() => {
+  const autoOpenKeys = useMemo(() => {
     const k = selectedKeys[0];
-    if (!k || !k.startsWith('/dashboard')) return ['flow-bank', 'flow-exam', 'flow-sys'];
+    if (!k || !k.startsWith('/dashboard')) return [];
     if (
       k.startsWith('/dashboard/categories') ||
       k.startsWith('/dashboard/topics') ||
       k.startsWith('/dashboard/tags') ||
-      k.startsWith('/dashboard/questions') ||
-      k.startsWith('/dashboard/import-jobs')
+      k.startsWith('/dashboard/questions')
     ) {
-      return ['flow-bank', 'flow-exam', 'flow-sys'];
+      return ['flow-bank'];
     }
     if (k.startsWith('/dashboard/exams') || k.startsWith('/dashboard/grading')) {
-      return ['flow-bank', 'flow-exam', 'flow-sys'];
+      return ['flow-exam'];
     }
     if (
       k.startsWith('/dashboard/departments') ||
       k.startsWith('/dashboard/media') ||
       k.startsWith('/dashboard/feedbacks') ||
+      k.startsWith('/dashboard/roles') ||
       k.startsWith('/dashboard/users') ||
       k.startsWith('/dashboard/system-logs')
     ) {
-      return ['flow-bank', 'flow-exam', 'flow-sys'];
+      return ['flow-sys'];
     }
-    return ['flow-bank', 'flow-exam', 'flow-sys'];
+    return [];
   }, [selectedKeys]);
+  const [openKeys, setOpenKeys] = useState<string[]>(autoOpenKeys);
+
+  useEffect(() => {
+    // Khi đổi route, tự bung đúng 1 nhóm liên quan (không bung tất cả submenu mặc định).
+    setOpenKeys(autoOpenKeys);
+  }, [autoOpenKeys]);
 
   if (!ready) {
     return (
@@ -345,20 +341,35 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             borderBottom: '1px solid rgba(255,255,255,0.18)',
           }}
         >
-          <Typography.Title level={4} style={{ color: '#fff', margin: 0, fontWeight: 700, letterSpacing: '-0.02em' }}>
-            sQUIZ CMS
-          </Typography.Title>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <img
+              src="/logo.jpeg"
+              alt="sQUIZ"
+              width={34}
+              height={34}
+              style={{
+                borderRadius: 12,
+                background: 'rgba(255,255,255,0.92)',
+                padding: 4,
+                boxShadow: '0 8px 20px rgba(0,0,0,0.10)',
+              }}
+            />
+            <Typography.Title level={4} style={{ color: '#fff', margin: 0, fontWeight: 700, letterSpacing: '-0.02em' }}>
+              sQUIZ CMS
+            </Typography.Title>
+          </div>
           <Typography.Text
             style={{ color: 'rgba(255,255,255,0.85)', fontSize: 12, display: 'block', marginTop: 6, lineHeight: 1.45 }}
           >
-            Menu theo luồng nghiệp vụ
+            Hệ thống quản lý luyện thi
           </Typography.Text>
         </div>
         <Menu
           className="cms-sider-menu"
           theme="dark"
           mode="inline"
-          defaultOpenKeys={['flow-bank', 'flow-exam', 'flow-sys']}
+          openKeys={openKeys}
+          onOpenChange={(keys) => setOpenKeys(keys.map(String))}
           selectedKeys={selectedKeys}
           items={items}
         />

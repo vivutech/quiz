@@ -17,11 +17,11 @@ import { ExamAttemptsModule } from './exam-attempts/exam-attempts.module';
 import { FeedbacksModule } from './feedbacks/feedbacks.module';
 import { UsersModule } from './users/users.module';
 import { DepartmentsModule } from './departments/departments.module';
-import { ImportJobsModule } from './import-jobs/import-jobs.module';
 import { SystemLogsModule } from './system-logs/system-logs.module';
 import { MediaModule } from './media/media.module';
 import { SettingsModule } from './settings/settings.module';
 import { RbacModule } from './rbac/rbac.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 
 @Module({
   imports: [
@@ -42,6 +42,7 @@ import { RbacModule } from './rbac/rbac.module';
     TopicsModule,
     TagsModule,
     QuestionsModule,
+    DashboardModule,
     ExamsModule,
     ExamAttemptsModule,
     FeedbacksModule,
@@ -49,7 +50,6 @@ import { RbacModule } from './rbac/rbac.module';
     DepartmentsModule,
     SettingsModule,
     RbacModule,
-    ImportJobsModule,
     SystemLogsModule,
     StorageModule,
     MediaModule,

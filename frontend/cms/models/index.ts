@@ -6,5 +6,4 @@ export * from './exams.model';
 export * from './taxonomy.model';
 export * from './feedback.model';
 export * from './grading.model';
-export * from './import-jobs.model';
 export * from './system-logs.model';

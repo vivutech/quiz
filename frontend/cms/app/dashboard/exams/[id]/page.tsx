@@ -54,7 +54,9 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { topicSelectOptions, topicsInCategory } from '@/lib/topic-select-options';
 import { bindAntTablePagination, createSttColumn, createSttColumnStatic } from '@/lib/table-stt';
+import type { CategoryRow, TopicOption } from '@/models';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import { attemptStatusLabel, examStatusLabel, examStatusSelectOptions } from '@/lib/dashboard-labels';
 
@@ -74,6 +76,33 @@ const BTN = {
   } as const,
   normal: { borderRadius: 10, fontWeight: 600 } as const,
 };
+
+function toUiErrorMessage(err: unknown): string | null {
+  // `apiFetch` throw new Error(text) với `text` có thể là JSON từ backend NestJS.
+  const raw =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+        ? err
+        : err && typeof err === 'object' && 'message' in (err as any)
+          ? String((err as any).message ?? '')
+          : '';
+  const text = String(raw || '').trim();
+  if (!text) return null;
+
+  // Try parse JSON: { message, error, statusCode } hoặc variants.
+  if (text.startsWith('{') || text.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(text) as any;
+      const msg = parsed?.message;
+      if (Array.isArray(msg)) return msg.filter(Boolean).join(', ');
+      if (typeof msg === 'string' && msg.trim()) return msg.trim();
+    } catch {
+      // ignore
+    }
+  }
+  return text;
+}
 
 type PoolGroup = {
   id: string;
@@ -162,7 +191,6 @@ type QuestionDifficulty = 'EASY' | 'MEDIUM' | 'HARD';
 const MATRIX_DIFFICULTIES = new Set<QuestionDifficulty>(['EASY', 'MEDIUM', 'HARD']);
 
 type QOpt = { id: string; content: string; type: string; topicId: string; difficulty?: string };
-type TopicOpt = { id: string; name: string; category?: { name: string } };
 type MatrixRow = { topicId: string; count: number; points: number; difficulty?: QuestionDifficulty };
 
 const ATTEMPT_STATUS_COLOR: Record<string, string> = {
@@ -242,10 +270,11 @@ export default function ExamDetailPage() {
   const params = useParams();
   const id = params.id as string;
   const router = useRouter();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [exam, setExam] = useState<ExamDetail | null>(null);
   const [questions, setQuestions] = useState<QOpt[]>([]);
-  const [topics, setTopics] = useState<TopicOpt[]>([]);
+  const [topics, setTopics] = useState<TopicOption[]>([]);
+  const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [attempts, setAttempts] = useState<AttemptRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingDynamic, setSavingDynamic] = useState(false);
@@ -277,6 +306,7 @@ export default function ExamDetailPage() {
   const [editGroupOpen, setEditGroupOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState<PoolGroup | null>(null);
   const [poolSlotOpen, setPoolSlotOpen] = useState(false);
+  const [qPickerCategoryId, setQPickerCategoryId] = useState<string | undefined>();
   const [qPickerTopic, setQPickerTopic] = useState<string | undefined>();
   const [qPickerType, setQPickerType] = useState<string | undefined>();
   const [qPickerDifficulty, setQPickerDifficulty] = useState<string | undefined>();
@@ -379,11 +409,38 @@ export default function ExamDetailPage() {
 
   const topicLabelById = useMemo(() => {
     const m = new Map<string, string>();
-    for (const t of topics) {
-      m.set(t.id, t.category?.name ? `${t.category.name} / ${t.name}` : t.name);
+    for (const opt of topicSelectOptions(topics, true)) {
+      m.set(opt.value, opt.label);
     }
     return m;
   }, [topics]);
+
+  const topicById = useMemo(() => {
+    const m = new Map<string, TopicOption>();
+    for (const t of topics) m.set(t.id, t);
+    return m;
+  }, [topics]);
+
+  const categoryOptionsForExam = useMemo(
+    () => categories.map((c) => ({ value: c.id, label: c.name })),
+    [categories],
+  );
+
+  const topicOptionsForQPicker = useMemo(
+    () => topicSelectOptions(topicsInCategory(topics, qPickerCategoryId), false),
+    [topics, qPickerCategoryId],
+  );
+
+  /** Chủ đề mặc định khi thêm dòng ma trận (ưu tiên danh mục đầu tiên). */
+  const defaultMatrixTopicId = useMemo(() => {
+    if (!topics.length) return '';
+    const firstCat = categories[0]?.id;
+    if (firstCat) {
+      const t = topicsInCategory(topics, firstCat)[0];
+      if (t) return t.id;
+    }
+    return topics[0].id;
+  }, [topics, categories]);
 
   /** Số câu trong kho theo segment: `topicId|ALL` (mọi độ khó) hoặc `topicId|EASY|MEDIUM|HARD`. */
   const availableCountBySegment = useMemo(() => {
@@ -436,11 +493,24 @@ export default function ExamDetailPage() {
   const filteredQuestionsForPicker = useMemo(() => {
     return questions.filter((q) => {
       if (usedQuestionIdsInExam.has(q.id)) return false;
-      if (qPickerTopic && q.topicId !== qPickerTopic) return false;
+      if (qPickerTopic) {
+        if (q.topicId !== qPickerTopic) return false;
+      } else if (qPickerCategoryId) {
+        const t = topicById.get(q.topicId);
+        if (t?.category?.id !== qPickerCategoryId) return false;
+      }
       if (qPickerType && q.type !== qPickerType) return false;
       return questionMatchesPickerDifficulty(q, qPickerDifficulty);
     });
-  }, [questions, usedQuestionIdsInExam, qPickerTopic, qPickerType, qPickerDifficulty]);
+  }, [
+    questions,
+    usedQuestionIdsInExam,
+    qPickerTopic,
+    qPickerCategoryId,
+    qPickerType,
+    qPickerDifficulty,
+    topicById,
+  ]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -467,10 +537,19 @@ export default function ExamDetailPage() {
 
   const loadTopics = useCallback(async () => {
     try {
-      const t = await apiFetch<TopicOpt[]>('/topics');
+      const t = await apiFetch<TopicOption[]>('/topics');
       setTopics(t);
     } catch {
       setTopics([]);
+    }
+  }, []);
+
+  const loadCategories = useCallback(async () => {
+    try {
+      const c = await apiFetch<CategoryRow[]>('/categories');
+      setCategories(c);
+    } catch {
+      setCategories([]);
     }
   }, []);
 
@@ -486,8 +565,16 @@ export default function ExamDetailPage() {
   useEffect(() => {
     load();
     loadTopics();
+    loadCategories();
     loadDepartments();
-  }, [load, loadTopics, loadDepartments]);
+  }, [load, loadTopics, loadCategories, loadDepartments]);
+
+  /** Khi chọn chủ đề trong modal gắn câu, đồng bộ danh mục. */
+  useEffect(() => {
+    if (!qPickerTopic || !topics.length) return;
+    const cat = topics.find((t) => t.id === qPickerTopic)?.category?.id;
+    if (cat) setQPickerCategoryId(cat);
+  }, [qPickerTopic, topics]);
 
   useEffect(() => {
     if (!exam) return;
@@ -509,6 +596,7 @@ export default function ExamDetailPage() {
   }, [exam, canWrite, settingsForm, basicForm]);
 
   const resetQuestionPickerFilters = useCallback(() => {
+    setQPickerCategoryId(undefined);
     setQPickerTopic(undefined);
     setQPickerType(undefined);
     setQPickerDifficulty(undefined);
@@ -951,7 +1039,7 @@ export default function ExamDetailPage() {
 
   const removeExamSection = (sectionId: string) => {
     if (editLocked) return;
-    Modal.confirm({
+    modal.confirm({
       title: 'Xóa phần thi?',
       content: 'Chỉ xóa được khi đã xóa hết pool và slot trong phần.',
       okText: 'Xóa',
@@ -962,7 +1050,7 @@ export default function ExamDetailPage() {
           message.success('Đã xóa phần thi');
           load();
         } catch (e) {
-          message.error(e instanceof Error ? e.message : 'Không xóa được');
+          message.error(toUiErrorMessage(e) ?? 'Không xóa được');
         }
       },
     });
@@ -970,7 +1058,7 @@ export default function ExamDetailPage() {
 
   const removePoolGroupById = (groupId: string) => {
     if (editLocked) return;
-    Modal.confirm({
+    modal.confirm({
       title: 'Xóa pool?',
       content: 'Các slot trỏ tới pool này cũng sẽ bị xóa.',
       okText: 'Xóa',
@@ -981,7 +1069,7 @@ export default function ExamDetailPage() {
           message.success('Đã xóa pool');
           load();
         } catch (e) {
-          message.error(e instanceof Error ? e.message : 'Không xóa được');
+          message.error(toUiErrorMessage(e) ?? 'Không xóa được');
         }
       },
     });
@@ -1029,23 +1117,36 @@ export default function ExamDetailPage() {
 
   const questionPickerFiltersRow = (
     <Row gutter={[8, 8]} style={{ marginBottom: 8 }}>
-      <Col xs={24} sm={8}>
+      <Col xs={24} sm={12} md={6}>
         <Select
           allowClear
-          placeholder="Chủ đề"
+          placeholder="Danh mục"
+          style={{ width: '100%' }}
+          value={qPickerCategoryId}
+          onChange={(v) => {
+            setQPickerCategoryId(v);
+            setQPickerTopic(undefined);
+          }}
+          showSearch
+          optionFilterProp="label"
+          disabled={editLocked}
+          options={categoryOptionsForExam}
+        />
+      </Col>
+      <Col xs={24} sm={12} md={6}>
+        <Select
+          allowClear
+          placeholder={qPickerCategoryId ? 'Chủ đề' : 'Chọn danh mục trước'}
           style={{ width: '100%' }}
           value={qPickerTopic}
           onChange={setQPickerTopic}
           showSearch
           optionFilterProp="label"
-          disabled={editLocked}
-          options={topics.map((t) => ({
-            value: t.id,
-            label: topicLabelById.get(t.id) ?? t.name,
-          }))}
+          disabled={editLocked || !qPickerCategoryId}
+          options={topicOptionsForQPicker}
         />
       </Col>
-      <Col xs={24} sm={8}>
+      <Col xs={24} sm={12} md={6}>
         <Select
           allowClear
           placeholder="Loại câu"
@@ -1058,7 +1159,7 @@ export default function ExamDetailPage() {
           options={questionTypeSelectOptions}
         />
       </Col>
-      <Col xs={24} sm={8}>
+      <Col xs={24} sm={12} md={6}>
         <Select
           allowClear
           placeholder="Độ khó"
@@ -1360,27 +1461,61 @@ export default function ExamDetailPage() {
                       columns={[
                         createSttColumnStatic<MatrixRow>(),
                         {
+                          title: 'Danh mục',
+                          width: 150,
+                          render: (_: unknown, r: MatrixRow, idx: number) => {
+                            const rowCatId = r.topicId
+                              ? topics.find((t) => t.id === r.topicId)?.category?.id
+                              : undefined;
+                            return (
+                              <Select
+                                size="small"
+                                allowClear
+                                style={{ width: '100%', minWidth: 0 }}
+                                showSearch
+                                optionFilterProp="label"
+                                placeholder="Danh mục"
+                                value={rowCatId}
+                                disabled={editLocked}
+                                onChange={(catId) => {
+                                  const nextTopic = catId
+                                    ? topicsInCategory(topics, catId)[0]?.id ?? ''
+                                    : '';
+                                  setMatrixRows((prev) =>
+                                    prev.map((x, i) => (i === idx ? { ...x, topicId: nextTopic } : x)),
+                                  );
+                                }}
+                                options={categoryOptionsForExam}
+                              />
+                            );
+                          },
+                        },
+                        {
                           title: 'Chủ đề',
-                          dataIndex: 'topicId',
-                          width: 180,
+                          width: 170,
                           ellipsis: true,
-                          render: (topicId: string, _r: MatrixRow, idx: number) => (
-                            <Select
-                              size="small"
-                              style={{ width: '100%', minWidth: 0 }}
-                              showSearch
-                              optionFilterProp="label"
-                              value={topicId}
-                              disabled={editLocked}
-                              onChange={(v) =>
-                                setMatrixRows((prev) => prev.map((x, i) => (i === idx ? { ...x, topicId: v } : x)))
-                              }
-                              options={topics.map((t) => ({
-                                value: t.id,
-                                label: t.category?.name ? `${t.category.name} / ${t.name}` : t.name,
-                              }))}
-                            />
-                          ),
+                          render: (_: unknown, r: MatrixRow, idx: number) => {
+                            const rowCatId = r.topicId
+                              ? topics.find((t) => t.id === r.topicId)?.category?.id
+                              : undefined;
+                            return (
+                              <Select
+                                size="small"
+                                style={{ width: '100%', minWidth: 0 }}
+                                showSearch
+                                optionFilterProp="label"
+                                placeholder={rowCatId ? 'Chủ đề' : 'Chọn danh mục'}
+                                value={r.topicId || undefined}
+                                disabled={editLocked || !rowCatId}
+                                onChange={(v) =>
+                                  setMatrixRows((prev) =>
+                                    prev.map((x, i) => (i === idx ? { ...x, topicId: v } : x)),
+                                  )
+                                }
+                                options={topicSelectOptions(topicsInCategory(topics, rowCatId), false)}
+                              />
+                            );
+                          },
                         },
                         {
                           title: 'Độ khó',
@@ -1518,7 +1653,7 @@ export default function ExamDetailPage() {
                           onClick={() =>
                             setMatrixRows((prev) => [
                               ...prev,
-                              { topicId: topics[0]?.id || '', count: 1, points: 1 },
+                              { topicId: defaultMatrixTopicId || '', count: 1, points: 1 },
                             ])
                           }
                         />

@@ -9,7 +9,6 @@ import {
   ExamDisplayMode,
   ExamAttemptStatus,
   FeedbackStatus,
-  ImportJobStatus,
 } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import {
@@ -53,6 +52,10 @@ async function resetSeedBankAndExams() {
     const seedQuestionIds = seedQuestions.map((x) => x.id);
     if (seedQuestionIds.length) {
       await tx.questionTag.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
+      // Các lượt thi có thể tham chiếu câu hỏi seed dù đề thi không còn là đề seed → phải gỡ FK trước khi xoá question
+      await tx.submissionFile.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
+      await tx.attemptDetail.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
+      await tx.examAttemptQuestion.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
     }
 
     // Xoá câu hỏi seed
@@ -151,8 +154,6 @@ async function main() {
     { key: 'departments:read', name: 'Đơn vị - xem' },
     { key: 'departments:write', name: 'Đơn vị - tạo/sửa' },
     { key: 'departments:delete', name: 'Đơn vị - xóa' },
-    { key: 'importJobs:read', name: 'Import - xem' },
-    { key: 'importJobs:write', name: 'Import - tạo/xử lý' },
     { key: 'feedbacks:read', name: 'Phản hồi - xem' },
     { key: 'feedbacks:resolve', name: 'Phản hồi - xử lý' },
     { key: 'users:read', name: 'Người dùng - xem' },
@@ -221,8 +222,6 @@ async function main() {
       'media:read',
       'media:write',
       'departments:read',
-      'importJobs:read',
-      'importJobs:write',
       'feedbacks:read',
       'feedbacks:resolve',
       'exams:write',
@@ -1970,58 +1969,6 @@ async function main() {
         content: `${SEED_TAG}feedback_resolved Đã xử lý xong lỗi hiển thị trên mobile.`,
         status: FeedbackStatus.RESOLVED,
         resolvedAt: new Date(),
-      },
-    });
-  }
-
-  const job = await prisma.importJob.findFirst({
-    where: { sourceFileUrl: { contains: 'seed-import-demo' } },
-  });
-  if (!job) {
-    await prisma.importJob.create({
-      data: {
-        createdById: admin.id,
-        status: ImportJobStatus.PENDING,
-        sourceFileUrl: 'https://example.com/seed-import-demo.xlsx',
-        resultSummary: { rows: 0, message: `${SEED_TAG} chờ xử lý` },
-      },
-    });
-  }
-
-  const jobDone = await prisma.importJob.findFirst({
-    where: { sourceFileUrl: { contains: 'seed-import-done' } },
-  });
-  if (!jobDone) {
-    await prisma.importJob.create({
-      data: {
-        createdById: teacher.id,
-        status: ImportJobStatus.DONE,
-        sourceFileUrl: 'https://example.com/seed-import-done.xlsx',
-        resultSummary: {
-          rows: 42,
-          inserted: 40,
-          skipped: 2,
-          message: `${SEED_TAG} import hoàn tất`,
-        },
-      },
-    });
-  }
-
-  const jobFail = await prisma.importJob.findFirst({
-    where: { sourceFileUrl: { contains: 'seed-import-fail' } },
-  });
-  if (!jobFail) {
-    await prisma.importJob.create({
-      data: {
-        createdById: teacher.id,
-        status: ImportJobStatus.FAILED,
-        sourceFileUrl: 'https://example.com/seed-import-fail.xlsx',
-        resultSummary: { rows: 0 },
-        errorReport: {
-          code: 'PARSE_ERROR',
-          message: 'Cột "Đáp án" thiếu ở dòng 3',
-          lines: [3, 7],
-        },
       },
     });
   }

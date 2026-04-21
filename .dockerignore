@@ -1,0 +1,34 @@
+.git
+.github
+.vscode
+.idea
+
+**/.DS_Store
+**/Thumbs.db
+
+**/*.log
+**/npm-debug.log*
+**/yarn-debug.log*
+**/yarn-error.log*
+**/pnpm-debug.log*
+
+**/.env
+**/.env.*
+
+**/node_modules
+**/.next
+**/out
+**/dist
+**/build
+**/coverage
+**/.turbo
+**/.cache
+
+# Local/dev artifacts
+**/.pytest_cache
+**/__pycache__
+**/*.tsbuildinfo
+
+# Docker should not need these at build time
+**/tmp
+**/temp

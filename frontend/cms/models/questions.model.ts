@@ -1,4 +1,9 @@
-export type TopicOption = { id: string; name: string; code?: string | null; category?: { name: string } };
+export type TopicOption = {
+  id: string;
+  name: string;
+  code?: string | null;
+  category?: { id: string; name: string };
+};
 export type TagRow = { id: string; name: string };
 
 export type QuestionRow = {

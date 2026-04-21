@@ -58,7 +58,8 @@ import { DIFFICULTIES, QUESTION_TYPES } from '@/lib/constants';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import { parseTsktExcel, TSKT_EXCEL_COLUMN_MAP, type TsktParseResult } from '@/lib/excel-tskt-import';
-import type { QuestionRow, TagRow, TopicOption } from '@/models';
+import { topicSelectOptions, topicsInCategory } from '@/lib/topic-select-options';
+import type { CategoryRow, QuestionRow, TagRow, TopicOption } from '@/models';
 
 type QuestionDetail = QuestionRow & {
   options?: unknown;
@@ -260,6 +261,7 @@ export default function QuestionsPage() {
   const [rows, setRows] = useState<QuestionRow[]>([]);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [topics, setTopics] = useState<TopicOption[]>([]);
   const [tags, setTags] = useState<TagRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -275,11 +277,13 @@ export default function QuestionsPage() {
     Pick<QuestionDetail, 'id' | 'usageCount' | 'correctRate' | 'statsByExams' | 'statsByStudents'> | null
   >(null);
   const [searchText, setSearchText] = useState('');
+  const [filterCategoryId, setFilterCategoryId] = useState<string | undefined>();
   const [filterTopicId, setFilterTopicId] = useState<string | undefined>();
   const [filterType, setFilterType] = useState<string | undefined>();
   const [filterDifficulty, setFilterDifficulty] = useState<string | undefined>();
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
   const [importOpen, setImportOpen] = useState(false);
+  const [importCategoryId, setImportCategoryId] = useState<string | undefined>();
   const [importTopicId, setImportTopicId] = useState<string | undefined>();
   const [importOnlyActionA, setImportOnlyActionA] = useState(true);
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -294,6 +298,7 @@ export default function QuestionsPage() {
   const [dupThreshold, setDupThreshold] = useState(0.85);
   const [dupMode, setDupMode] = useState<'all' | 'id' | 'fingerprint' | 'fuzzy'>('all');
   const [dupResult, setDupResult] = useState<any | null>(null);
+  const [dupCategoryId, setDupCategoryId] = useState<string | undefined>(undefined);
   const [dupTopicId, setDupTopicId] = useState<string | undefined>(undefined);
   const [dupResolveOpen, setDupResolveOpen] = useState(false);
   const [dupResolving, setDupResolving] = useState(false);
@@ -305,6 +310,7 @@ export default function QuestionsPage() {
   const canWrite = hasPerms(['questions:write']);
   const canDelete = hasPerms(['questions:delete']);
   const [form] = Form.useForm<{
+    categoryId?: string;
     topicId: string;
     type: string;
     difficulty: string;
@@ -319,6 +325,7 @@ export default function QuestionsPage() {
     listeningMediaUrl?: string;
     tagIds?: string[];
   }>();
+  const formCategoryId = Form.useWatch('categoryId', form);
   const formQuestionType = Form.useWatch('type', form);
   const isMcSingle = isMcSingleType(formQuestionType);
   const isMcMulti = formQuestionType === 'MULTI_CHOICE';
@@ -387,6 +394,7 @@ export default function QuestionsPage() {
         const rawUrls = q.mediaUrls;
         const urls = Array.isArray(rawUrls) ? rawUrls.filter((x): x is string => typeof x === 'string') : [];
         form.setFieldsValue({
+          categoryId: (q as QuestionRow).topic?.category?.id ?? full?.topic?.category?.id,
           topicId: q.topicId,
           type: q.type,
           difficulty: q.difficulty,
@@ -409,10 +417,12 @@ export default function QuestionsPage() {
   }, [open, editingId, form, message]);
 
   const loadMeta = useCallback(async () => {
-    const [t, g] = await Promise.all([
+    const [c, t, g] = await Promise.all([
+      apiFetch<CategoryRow[]>('/categories'),
       apiFetch<TopicOption[]>('/topics'),
       apiFetch<TagRow[]>('/tags'),
     ]);
+    setCategories(c);
     setTopics(t);
     setTags(g);
   }, [message]);
@@ -432,6 +442,13 @@ export default function QuestionsPage() {
   useEffect(() => {
     loadMeta().catch(() => undefined);
   }, [loadMeta]);
+
+  /** Khi dupTopicId thay đổi (chọn chủ đề hoặc mở từ bộ lọc), đồng bộ danh mục theo chủ đề. */
+  useEffect(() => {
+    if (!dupTopicId || !topics.length) return;
+    const cat = topics.find((t) => t.id === dupTopicId)?.category?.id;
+    if (cat) setDupCategoryId(cat);
+  }, [dupTopicId, topics.length]);
 
   useEffect(() => {
     load();
@@ -474,6 +491,7 @@ export default function QuestionsPage() {
   }, [importExistingIds, importFile, importOnlyActionA, importOpen]);
 
   const openImportModal = () => {
+    setImportCategoryId(undefined);
     setImportTopicId(undefined);
     setImportOnlyActionA(true);
     setImportFile(null);
@@ -690,12 +708,16 @@ export default function QuestionsPage() {
         const plain = stripHtmlLite(r.content).toLowerCase();
         if (!plain.includes(q) && !r.content.toLowerCase().includes(q)) return false;
       }
-      if (filterTopicId && r.topicId !== filterTopicId) return false;
+      if (filterTopicId) {
+        if (r.topicId !== filterTopicId) return false;
+      } else if (filterCategoryId && r.topic?.category?.id !== filterCategoryId) {
+        return false;
+      }
       if (filterType && r.type !== filterType) return false;
       if (filterDifficulty && r.difficulty !== filterDifficulty) return false;
       return true;
     });
-  }, [rows, searchText, filterTopicId, filterType, filterDifficulty]);
+  }, [rows, searchText, filterCategoryId, filterTopicId, filterType, filterDifficulty]);
 
   const rowById = useMemo(() => {
     return new Map(rows.map((r) => [r.id, r] as const));
@@ -778,10 +800,17 @@ export default function QuestionsPage() {
     onDelete(row);
   };
 
-  const hasActiveFilters = !!(filterTopicId || filterType || filterDifficulty || searchText.trim());
+  const hasActiveFilters = !!(
+    filterCategoryId ||
+    filterTopicId ||
+    filterType ||
+    filterDifficulty ||
+    searchText.trim()
+  );
 
   const resetFilters = () => {
     setSearchText('');
+    setFilterCategoryId(undefined);
     setFilterTopicId(undefined);
     setFilterType(undefined);
     setFilterDifficulty(undefined);
@@ -995,17 +1024,30 @@ export default function QuestionsPage() {
     });
   };
 
-  const topicOptions = useMemo(
-    () =>
-      topics.map((t) => ({
-        value: t.id,
-        label: (() => {
-          const codePart = t.code ? ` (${t.code})` : '';
-          return t.category ? `${t.category.name} / ${t.name}${codePart}` : `${t.name}${codePart}`;
-        })(),
-      })),
-    [topics],
+  const categoryOptions = useMemo(
+    () => categories.map((c) => ({ value: c.id, label: c.name })),
+    [categories],
   );
+
+  const topicOptionsForForm = useMemo(() => {
+    if (!formCategoryId) return [];
+    return topicSelectOptions(topicsInCategory(topics, formCategoryId), false);
+  }, [topics, formCategoryId]);
+
+  const topicOptionsForFilter = useMemo(() => {
+    if (!filterCategoryId) return [];
+    return topicSelectOptions(topicsInCategory(topics, filterCategoryId), false);
+  }, [topics, filterCategoryId]);
+
+  const topicOptionsForImport = useMemo(() => {
+    if (!importCategoryId) return [];
+    return topicSelectOptions(topicsInCategory(topics, importCategoryId), false);
+  }, [topics, importCategoryId]);
+
+  const topicOptionsForDup = useMemo(() => {
+    if (!dupCategoryId) return [];
+    return topicSelectOptions(topicsInCategory(topics, dupCategoryId), false);
+  }, [topics, dupCategoryId]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -1065,6 +1107,7 @@ export default function QuestionsPage() {
                   <Button
                     type="dashed"
                     onClick={() => {
+                      setDupCategoryId(filterCategoryId);
                       setDupTopicId(filterTopicId);
                       setDupOpen(true);
                       void runDuplicateScan(filterTopicId);
@@ -1140,11 +1183,27 @@ export default function QuestionsPage() {
             <Col xs={24} sm={12} md={7} lg={5}>
               <Select
                 allowClear
+                placeholder="Danh mục"
+                style={{ width: '100%' }}
+                options={categoryOptions}
+                value={filterCategoryId}
+                onChange={(v) => {
+                  setFilterCategoryId(v);
+                  setFilterTopicId(undefined);
+                }}
+                showSearch
+                optionFilterProp="label"
+              />
+            </Col>
+            <Col xs={24} sm={12} md={7} lg={5}>
+              <Select
+                allowClear
                 placeholder="Chủ đề"
                 style={{ width: '100%' }}
-                options={topicOptions}
+                options={topicOptionsForFilter}
                 value={filterTopicId}
                 onChange={setFilterTopicId}
+                disabled={!filterCategoryId}
                 showSearch
                 optionFilterProp="label"
               />
@@ -1386,6 +1445,9 @@ export default function QuestionsPage() {
           requiredMark="optional"
           colon={false}
           onValuesChange={(changed, all) => {
+            if (Object.prototype.hasOwnProperty.call(changed, 'categoryId')) {
+              form.setFieldsValue({ topicId: undefined });
+            }
             if (Object.prototype.hasOwnProperty.call(changed, 'type')) {
               const t = all.type;
               if (usesMcFormType(t)) {
@@ -1405,7 +1467,22 @@ export default function QuestionsPage() {
             Bước 1 — Phân loại
           </Typography.Text>
           <Row gutter={[16, 8]} style={{ marginTop: 10 }}>
-            <Col xs={24}>
+            <Col xs={24} md={12}>
+              <Form.Item
+                name="categoryId"
+                label={<span style={{ fontWeight: 500 }}>Danh mục</span>}
+                rules={[{ required: true, message: 'Chọn danh mục' }]}
+              >
+                <Select
+                  size="large"
+                  showSearch
+                  optionFilterProp="label"
+                  options={categoryOptions}
+                  placeholder="Chọn danh mục trước"
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
               <Form.Item
                 name="topicId"
                 label={<span style={{ fontWeight: 500 }}>Chủ đề</span>}
@@ -1415,8 +1492,9 @@ export default function QuestionsPage() {
                   size="large"
                   showSearch
                   optionFilterProp="label"
-                  options={topicOptions}
-                  placeholder="Chọn danh mục / chủ đề"
+                  options={topicOptionsForForm}
+                  placeholder={formCategoryId ? 'Chọn chủ đề' : 'Chọn danh mục trước'}
+                  disabled={!formCategoryId}
                 />
               </Form.Item>
             </Col>
@@ -2133,6 +2211,7 @@ export default function QuestionsPage() {
               loading={importing}
               disabled={
                 !canWrite ||
+                !importCategoryId ||
                 !importTopicId ||
                 !importDraftOk.length ||
                 importParsing ||
@@ -2159,25 +2238,46 @@ export default function QuestionsPage() {
         <Space direction="vertical" size={14} style={{ width: '100%' }}>
           <div>
             <Space size={10} wrap>
-              <Typography.Text strong>Chủ đề (bắt buộc)</Typography.Text>
+              <Typography.Text strong>Danh mục &amp; chủ đề (bắt buộc)</Typography.Text>
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                Chọn chủ đề trước khi import. Hệ thống sẽ gán toàn bộ câu trong file vào chủ đề này.
+                Chọn danh mục trước, rồi chọn chủ đề — toàn bộ câu trong file sẽ gán vào chủ đề đó.
               </Typography.Text>
             </Space>
-            <Select
-              style={{ width: '100%', marginTop: 8 }}
-              placeholder="Tất cả câu import sẽ gán vào chủ đề này"
-              options={topicOptions}
-              showSearch
-              optionFilterProp="label"
-              value={importTopicId}
-              onChange={(v) => setImportTopicId(v)}
-              size="large"
-              status={!importTopicId ? 'error' : undefined}
-            />
-            {!importTopicId ? (
+            <Row gutter={[12, 12]} style={{ marginTop: 8 }}>
+              <Col xs={24} md={12}>
+                <Select
+                  style={{ width: '100%' }}
+                  placeholder="Chọn danh mục"
+                  options={categoryOptions}
+                  showSearch
+                  optionFilterProp="label"
+                  value={importCategoryId}
+                  onChange={(v) => {
+                    setImportCategoryId(v);
+                    setImportTopicId(undefined);
+                  }}
+                  size="large"
+                  status={!importCategoryId ? 'error' : undefined}
+                />
+              </Col>
+              <Col xs={24} md={12}>
+                <Select
+                  style={{ width: '100%' }}
+                  placeholder={importCategoryId ? 'Chọn chủ đề' : 'Chọn danh mục trước'}
+                  options={topicOptionsForImport}
+                  showSearch
+                  optionFilterProp="label"
+                  value={importTopicId}
+                  onChange={(v) => setImportTopicId(v)}
+                  size="large"
+                  disabled={!importCategoryId}
+                  status={importCategoryId && !importTopicId ? 'error' : undefined}
+                />
+              </Col>
+            </Row>
+            {!importCategoryId || !importTopicId ? (
               <Typography.Text type="danger" style={{ fontSize: 12, display: 'block', marginTop: 6 }}>
-                Bắt buộc chọn chủ đề trước khi import.
+                Bắt buộc chọn danh mục và chủ đề trước khi import.
               </Typography.Text>
             ) : null}
           </div>
@@ -2549,18 +2649,43 @@ export default function QuestionsPage() {
                 <Row gutter={[12, 8]}>
                   <Col xs={24} md={10}>
                     <Form.Item label={<span style={{ fontWeight: 600 }}>Phạm vi</span>} style={{ marginBottom: 6 }}>
-                      <Select
-                        style={{ width: '100%' }}
-                        value={dupTopicId ?? '__ALL__'}
-                        onChange={(v) => setDupTopicId(v === '__ALL__' ? undefined : v)}
-                        options={[
-                          { value: '__ALL__', label: 'Tất cả chủ đề' },
-                          ...topicOptions,
-                        ]}
-                      />
+                      <Row gutter={8}>
+                        <Col xs={24} sm={12}>
+                          <Select
+                            allowClear
+                            placeholder="Danh mục"
+                            style={{ width: '100%' }}
+                            options={categoryOptions}
+                            value={dupCategoryId}
+                            onChange={(v) => {
+                              setDupCategoryId(v);
+                              setDupTopicId(undefined);
+                            }}
+                            showSearch
+                            optionFilterProp="label"
+                          />
+                        </Col>
+                        <Col xs={24} sm={12}>
+                          <Select
+                            allowClear
+                            placeholder={dupCategoryId ? 'Chủ đề' : 'Chọn danh mục trước'}
+                            style={{ width: '100%' }}
+                            disabled={!dupCategoryId}
+                            options={topicOptionsForDup}
+                            value={dupTopicId}
+                            onChange={(v) => setDupTopicId(v)}
+                            showSearch
+                            optionFilterProp="label"
+                          />
+                        </Col>
+                      </Row>
                     </Form.Item>
                     <Typography.Text type="secondary" style={{ display: 'block', marginTop: -2, fontSize: 12 }}>
-                      {dupTopicId ? 'Đang quét theo chủ đề bạn chọn.' : 'Đang quét toàn bộ ngân hàng câu hỏi.'}
+                      {!dupCategoryId && !dupTopicId
+                        ? 'Đang quét toàn bộ ngân hàng câu hỏi. Chọn danh mục + chủ đề để thu hẹp phạm vi.'
+                        : dupTopicId
+                          ? 'Đang quét theo chủ đề bạn chọn.'
+                          : 'Đã chọn danh mục — chọn chủ đề để quét, hoặc xóa danh mục để quét toàn bộ.'}
                     </Typography.Text>
                   </Col>
                   <Col xs={24} md={8}>

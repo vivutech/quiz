@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { ExamStatus, Prisma } from '@prisma/client';
+import { ExamStatus, Prisma, QuestionDifficulty } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateQuestionDto } from './dto/create-question.dto';
 import { UpdateQuestionDto } from './dto/update-question.dto';
@@ -24,6 +24,70 @@ const questionInclude = {
 @Injectable()
 export class QuestionsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async statsSummary() {
+    const totalQuestions = await this.prisma.question.count();
+
+    const overallGrouped = await this.prisma.attemptDetail.groupBy({
+      by: ['isCorrect'],
+      _count: { _all: true },
+    });
+    const overallTotal = overallGrouped.reduce((s, g) => s + Number(g._count?._all ?? 0), 0);
+    const overallGraded = overallGrouped
+      .filter((g) => g.isCorrect !== null && g.isCorrect !== undefined)
+      .reduce((s, g) => s + Number(g._count?._all ?? 0), 0);
+    const overallCorrect = overallGrouped
+      .filter((g) => g.isCorrect === true)
+      .reduce((s, g) => s + Number(g._count?._all ?? 0), 0);
+    const overallWrong = overallGrouped
+      .filter((g) => g.isCorrect === false)
+      .reduce((s, g) => s + Number(g._count?._all ?? 0), 0);
+
+    const buildForDifficulty = async (difficulty: QuestionDifficulty) => {
+      const grouped = await this.prisma.attemptDetail.groupBy({
+        by: ['isCorrect'],
+        where: { question: { difficulty } },
+        _count: { _all: true },
+      });
+      const total = grouped.reduce((s, g) => s + Number(g._count?._all ?? 0), 0);
+      const graded = grouped
+        .filter((g) => g.isCorrect !== null && g.isCorrect !== undefined)
+        .reduce((s, g) => s + Number(g._count?._all ?? 0), 0);
+      const correct = grouped
+        .filter((g) => g.isCorrect === true)
+        .reduce((s, g) => s + Number(g._count?._all ?? 0), 0);
+      const wrong = grouped
+        .filter((g) => g.isCorrect === false)
+        .reduce((s, g) => s + Number(g._count?._all ?? 0), 0);
+      return {
+        total,
+        graded,
+        correct,
+        wrong,
+        correctRate: graded > 0 ? correct / graded : null,
+      };
+    };
+
+    const [easy, medium, hard] = await Promise.all([
+      buildForDifficulty(QuestionDifficulty.EASY),
+      buildForDifficulty(QuestionDifficulty.MEDIUM),
+      buildForDifficulty(QuestionDifficulty.HARD),
+    ]);
+
+    return {
+      totalQuestions,
+      usageCount: overallTotal,
+      gradedCount: overallGraded,
+      correctCount: overallCorrect,
+      wrongCount: overallWrong,
+      correctRate: overallGraded > 0 ? overallCorrect / overallGraded : null,
+      byDifficulty: {
+        EASY: easy,
+        MEDIUM: medium,
+        HARD: hard,
+      },
+    };
+  }
 
   private presentQuestion(row: any, isLockedNow: boolean) {
     const directExamCount = Number(row?._count?.examQuestions || 0);

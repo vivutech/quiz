@@ -21,6 +21,13 @@ export class QuestionsController {
     return this.questions.findAll(topicId);
   }
 
+  @Get('stats')
+  @Permissions('questions:read')
+  @ApiOperation({ summary: 'Thống kê tổng: usage + tỉ lệ đúng, theo độ khó' })
+  stats() {
+    return this.questions.statsSummary();
+  }
+
   @Get('duplicates')
   @Permissions('questions:read')
   @ApiOperation({ summary: 'Phát hiện câu hỏi trùng (id/fingerprint/fuzzy)' })

@@ -78,15 +78,6 @@ enum ExamAttemptStatus {
   @@map("exam_attempt_status")
 }
 
-enum ImportJobStatus {
-  PENDING
-  PROCESSING
-  DONE
-  FAILED
-
-  @@map("import_job_status")
-}
-
 model Department {
   id    String @id @default(uuid()) @db.Uuid
   name  String @db.VarChar(255)
@@ -118,7 +109,6 @@ model User {
   examsCreated   Exam[]       @relation("ExamCreatedBy")
   examAttempts   ExamAttempt[]
   submissionFiles SubmissionFile[]
-  importJobs     ImportJob[]
   media          Media[]
   mediaFolders   MediaFolder[]
 
@@ -489,22 +479,6 @@ model SubmissionFile {
   @@index([attemptId])
   @@index([questionId])
   @@map("submission_files")
-}
-
-model ImportJob {
-  id             String           @id @default(uuid()) @db.Uuid
-  createdById    String           @map("created_by") @db.Uuid
-  status         ImportJobStatus  @default(PENDING)
-  sourceFileUrl  String           @map("source_file_url")
-  resultSummary  Json?            @map("result_summary") @db.JsonB
-  errorReport    Json?            @map("error_report") @db.JsonB
-  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
-
-  createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
-
-  @@index([createdById])
-  @@index([status])
-  @@map("import_jobs")
 }
 
 model Media {

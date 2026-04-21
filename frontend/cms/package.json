@@ -21,6 +21,7 @@
     "react-dom": "18.2.0",
     "react-icons": "^4.12.0",
     "socket.io-client": "^4.8.3",
+    "squiz-sfb": "file:../..",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
