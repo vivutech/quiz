@@ -109,7 +109,8 @@ export class UsersService {
   async update(id: string, dto: UpdateUserDto) {
     const u = await this.prisma.user.findUnique({ where: { id } });
     if (!u) throw new NotFoundException();
-    if (dto.email && dto.email !== u.email) {
+    // Normalise email before comparing so "Foo@Bar.COM" isn't treated as different from "foo@bar.com"
+    if (dto.email && dto.email.trim().toLowerCase() !== u.email) {
       const clash = await this.prisma.user.findUnique({ where: { email: dto.email.trim().toLowerCase() } });
       if (clash) throw new ConflictException('Email đã tồn tại');
     }

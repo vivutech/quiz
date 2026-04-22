@@ -389,9 +389,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   const initials = sessionUser?.fullName
     ? sessionUser.fullName
-        .split(' ')
+        .trim()
+        .split(/\s+/)
         .map((w) => w[0])
-        .slice(-2)
+        .slice(0, 2)
         .join('')
         .toUpperCase()
     : null;

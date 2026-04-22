@@ -60,7 +60,14 @@ export async function apiFetch<T = unknown>(path: string, init: RequestInit = {}
   }
   const text = await res.text();
   if (!res.ok) {
-    throw new Error(text || res.statusText);
+    // Backend trả về JSON { message: string | string[] } — trích xuất trước khi ném lỗi.
+    let errMsg = text || res.statusText;
+    try {
+      const json = JSON.parse(text);
+      if (typeof json?.message === 'string') errMsg = json.message;
+      else if (Array.isArray(json?.message) && json.message.length) errMsg = json.message.join('; ');
+    } catch { /* not JSON — dùng raw text */ }
+    throw new Error(errMsg);
   }
   if (!text) return {} as T;
   try {
