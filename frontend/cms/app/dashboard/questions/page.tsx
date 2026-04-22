@@ -258,6 +258,21 @@ function mcFieldsFromApi(type: string, options: unknown, correctAnswer: unknown)
 
 export default function QuestionsPage() {
   const { message } = App.useApp();
+
+  // Reset table horizontal scroll on mount — prevent browser scroll restoration
+  // from leaving the table mid-scroll on page revisit.
+  useEffect(() => {
+    // Two rAF frames: first for React commit, second for browser scroll restore.
+    const id = requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        document.querySelectorAll('.ant-table-content').forEach((el) => {
+          (el as HTMLElement).scrollLeft = 0;
+        });
+      }),
+    );
+    return () => cancelAnimationFrame(id);
+  }, []);
+
   const [rows, setRows] = useState<QuestionRow[]>([]);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
@@ -1502,7 +1517,7 @@ export default function QuestionsPage() {
           loading={loading}
           dataSource={filteredRows}
           size="middle"
-          scroll={{ x: 920 }}
+          scroll={{ x: 1144 }}
           pagination={bindAntTablePagination(tablePg, setTablePg, {
             showSizeChanger: true,
             pageSizeOptions: ['12', '24', '48'],
@@ -1527,7 +1542,7 @@ export default function QuestionsPage() {
               dataIndex: 'content',
               key: 'content',
               ellipsis: true,
-              width: 340,
+              width: 300,
               render: (text: string) => {
                 const plain = stripHtmlLite(text) || text.replace(/<[^>]+>/g, ' ').trim();
                 const show = plain.length > 160 ? `${plain.slice(0, 160)}…` : plain || '—';
@@ -1535,7 +1550,7 @@ export default function QuestionsPage() {
                   <Tooltip
                     title={<div style={{ maxWidth: 420, maxHeight: 280, overflow: 'auto', whiteSpace: 'pre-wrap' }}>{text}</div>}
                   >
-                    <Typography.Text style={{ fontSize: 13 }}>{show}</Typography.Text>
+                    <Typography.Text style={{ fontSize: 13, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{show}</Typography.Text>
                   </Tooltip>
                 );
               },
@@ -1563,6 +1578,47 @@ export default function QuestionsPage() {
               ),
             },
             {
+              title: 'Tags',
+              key: 'tags',
+              width: 160,
+              render: (_, r) => {
+                const allTags = r.questionTags ?? [];
+                if (!allTags.length) {
+                  return <Typography.Text type="secondary" style={{ fontSize: 12 }}>—</Typography.Text>;
+                }
+                const visible = allTags.slice(0, 2);
+                const more = allTags.length - visible.length;
+                return (
+                  <Space size={[4, 4]} style={{ flexWrap: 'nowrap' }}>
+                    {visible.map((qt) => (
+                      <Tag
+                        key={qt.tag.id}
+                        style={{
+                          margin: 0,
+                          maxWidth: more > 0 ? 56 : 70,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          display: 'inline-block',
+                          fontSize: 11,
+                        }}
+                        title={qt.tag.name}
+                      >
+                        {qt.tag.name}
+                      </Tag>
+                    ))}
+                    {more > 0 && (
+                      <Tooltip title={allTags.slice(2).map((qt) => qt.tag.name).join(', ')}>
+                        <Tag style={{ margin: 0, fontSize: 11, color: 'rgba(0,0,0,0.45)', cursor: 'default' }}>
+                          +{more}
+                        </Tag>
+                      </Tooltip>
+                    )}
+                  </Space>
+                );
+              },
+            },
+            {
               title: 'Chủ đề',
               key: 'topic',
               ellipsis: true,
@@ -1571,26 +1627,6 @@ export default function QuestionsPage() {
                 <Typography.Text type="secondary" style={{ fontSize: 13 }}>
                   {(r.topic?.category?.name ? `${r.topic.category.name} / ${r.topic.name}` : r.topic?.name) || '—'}
                 </Typography.Text>
-              ),
-            },
-            {
-              title: 'Tags',
-              key: 'tags',
-              width: 200,
-              render: (_, r) => (
-                <Space size={[4, 4]} wrap style={{ maxWidth: 196 }}>
-                  {r.questionTags?.length ? (
-                    r.questionTags.map((qt) => (
-                      <Tag key={qt.tag.id} style={{ margin: 0 }}>
-                        {qt.tag.name}
-                      </Tag>
-                    ))
-                  ) : (
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      —
-                    </Typography.Text>
-                  )}
-                </Space>
               ),
             },
             ...(canWrite || canDelete

@@ -735,6 +735,32 @@ body {
   border-bottom: 2px solid rgba(29,143,207,0.10) !important;
 }
 
+/* Fixed columns must use a solid (opaque) background so they properly mask
+   the scrollable content beneath them. rgba(29,143,207,0.04) composited on
+   white ≈ #f6fafd; we use #f0f8fe for a very-slightly-stronger tint. */
+.ant-table-thead > tr > th.ant-table-cell-fix-left,
+.ant-table-thead > tr > th.ant-table-cell-fix-right {
+  background: #f0f8fe !important;
+}
+
+/* Fixed body cells — default white, opaque on hover */
+.ant-table-tbody > tr > td.ant-table-cell-fix-left,
+.ant-table-tbody > tr > td.ant-table-cell-fix-right {
+  background: #ffffff !important;
+}
+.ant-table-row:hover > td.ant-table-cell-fix-left,
+.ant-table-row:hover > td.ant-table-cell-fix-right {
+  background: #f0f8fe !important;
+}
+
+/* Separator shadow — fixed-left-last and fixed-right-first */
+.ant-table-cell.ant-table-cell-fix-left-last {
+  box-shadow: 4px 0 6px -2px rgba(0, 0, 0, 0.08) !important;
+}
+.ant-table-cell.ant-table-cell-fix-right-first {
+  box-shadow: -4px 0 6px -2px rgba(0, 0, 0, 0.08) !important;
+}
+
 .ant-table-row:hover > td {
   background: rgba(29,143,207,0.04) !important;
 }
