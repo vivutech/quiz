@@ -281,6 +281,8 @@ export default function QuestionsPage() {
   const [filterTopicId, setFilterTopicId] = useState<string | undefined>();
   const [filterType, setFilterType] = useState<string | undefined>();
   const [filterDifficulty, setFilterDifficulty] = useState<string | undefined>();
+  const [filterTagIds, setFilterTagIds] = useState<string[]>([]);
+  const [filterAssigned, setFilterAssigned] = useState<'assigned' | 'unassigned' | undefined>();
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
   const [importOpen, setImportOpen] = useState(false);
   const [importCategoryId, setImportCategoryId] = useState<string | undefined>();
@@ -703,6 +705,7 @@ export default function QuestionsPage() {
 
   const filteredRows = useMemo(() => {
     const q = searchText.trim().toLowerCase();
+    const tagSet = new Set(filterTagIds);
     return rows.filter((r) => {
       if (q) {
         const plain = stripHtmlLite(r.content).toLowerCase();
@@ -715,9 +718,28 @@ export default function QuestionsPage() {
       }
       if (filterType && r.type !== filterType) return false;
       if (filterDifficulty && r.difficulty !== filterDifficulty) return false;
+      if (tagSet.size) {
+        const hasTag = r.questionTags?.some((qt) => tagSet.has(qt.tag.id));
+        if (!hasTag) return false;
+      }
+      if (filterAssigned === 'assigned' && !r.isLockedNow) return false;
+      if (filterAssigned === 'unassigned' && r.isLockedNow) return false;
       return true;
     });
-  }, [rows, searchText, filterCategoryId, filterTopicId, filterType, filterDifficulty]);
+  }, [rows, searchText, filterCategoryId, filterTopicId, filterType, filterDifficulty, filterTagIds, filterAssigned]);
+
+  /** Thống kê nhanh trên toàn bộ `rows` (không phụ thuộc bộ lọc) — dùng để hiển thị pill clickable. */
+  const stats = useMemo(() => {
+    const byType = new Map<string, number>();
+    const byDifficulty = new Map<string, number>();
+    let assigned = 0;
+    for (const r of rows) {
+      byType.set(r.type, (byType.get(r.type) || 0) + 1);
+      byDifficulty.set(r.difficulty, (byDifficulty.get(r.difficulty) || 0) + 1);
+      if (r.isLockedNow) assigned += 1;
+    }
+    return { total: rows.length, byType, byDifficulty, assigned, unassigned: rows.length - assigned };
+  }, [rows]);
 
   const rowById = useMemo(() => {
     return new Map(rows.map((r) => [r.id, r] as const));
@@ -805,6 +827,8 @@ export default function QuestionsPage() {
     filterTopicId ||
     filterType ||
     filterDifficulty ||
+    filterTagIds.length ||
+    filterAssigned ||
     searchText.trim()
   );
 
@@ -814,6 +838,8 @@ export default function QuestionsPage() {
     setFilterTopicId(undefined);
     setFilterType(undefined);
     setFilterDifficulty(undefined);
+    setFilterTagIds([]);
+    setFilterAssigned(undefined);
   };
 
   const openCreate = () => {
@@ -1049,8 +1075,56 @@ export default function QuestionsPage() {
     return topicSelectOptions(topicsInCategory(topics, dupCategoryId), false);
   }, [topics, dupCategoryId]);
 
+  /** Helper: stat pill — clickable toggle. Renders count bubble; highlights when active. */
+  const statPill = (opts: {
+    key: string;
+    label: string;
+    count: number;
+    active?: boolean;
+    color?: string;
+    onClick?: () => void;
+    title?: string;
+  }) => {
+    const { key, label, count, active, color, onClick, title } = opts;
+    return (
+      <button
+        key={key}
+        type="button"
+        className={`qb-statpill${active ? ' is-active' : ''}`}
+        onClick={onClick}
+        title={title ?? label}
+        aria-pressed={active ? 'true' : 'false'}
+        style={color ? ({ ['--qb-accent' as string]: color } as React.CSSProperties) : undefined}
+      >
+        <span className="qb-statpill-label">{label}</span>
+        <span className="qb-statpill-count">{count}</span>
+      </button>
+    );
+  };
+
+  const categoryLabel = filterCategoryId
+    ? categoryOptions.find((c) => c.value === filterCategoryId)?.label
+    : undefined;
+  const topicLabelForChip = filterTopicId
+    ? topicOptionsForFilter.find((t) => t.value === filterTopicId)?.label
+    : undefined;
+
+  const typeDifficultyPalette: Record<string, string> = {
+    SINGLE_CHOICE: '#1d8fcf',
+    MULTI_CHOICE: '#13c2c2',
+    ESSAY: '#9254de',
+    LISTENING_MC: '#2f54eb',
+    READING_MC: '#1677ff',
+    ERROR_IDENTIFICATION: '#eb2f96',
+    OFFICE_TASK: '#faad14',
+    EASY: '#52c41a',
+    MEDIUM: '#fa8c16',
+    HARD: '#f5222d',
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* ── Header card with hero + stats pills ────────────────────────────── */}
       <Card
         variant="borderless"
         style={{
@@ -1087,7 +1161,7 @@ export default function QuestionsPage() {
                   Ngân hàng câu hỏi
                 </Typography.Title>
                 <Typography.Paragraph type="secondary" style={{ margin: '6px 0 0', maxWidth: 560, marginBottom: 0 }}>
-                  Soạn câu theo chủ đề, gắn tag; các loại trắc nghiệm (kể cả nghe/đọc/Office…). Dùng bộ lọc bên dưới để tìm nhanh.
+                  Soạn câu theo chủ đề, gắn tag; các loại trắc nghiệm (kể cả nghe/đọc/Office…). Bấm vào thẻ thống kê bên dưới để lọc nhanh.
                 </Typography.Paragraph>
               </div>
             </Space>
@@ -1140,8 +1214,87 @@ export default function QuestionsPage() {
             </Space>
           </Col>
         </Row>
+
+        {/* Stats pills — clickable quick filters */}
+        {rows.length > 0 && (
+          <>
+            <Divider style={{ margin: '16px 0 12px' }} />
+            <div className="qb-statrow">
+              <div className="qb-statgroup">
+                <span className="qb-statgroup-label">Tổng</span>
+                {statPill({
+                  key: 'total',
+                  label: filteredRows.length === rows.length ? 'Tất cả' : 'Đang xem',
+                  count: filteredRows.length,
+                  active: !hasActiveFilters,
+                  color: '#1d8fcf',
+                  onClick: hasActiveFilters ? resetFilters : undefined,
+                  title: hasActiveFilters ? 'Bấm để xóa tất cả bộ lọc' : 'Đang hiển thị toàn bộ câu hỏi',
+                })}
+                <span className="qb-statgroup-total">/ {rows.length}</span>
+              </div>
+
+              <span className="qb-statgroup-sep" aria-hidden />
+
+              <div className="qb-statgroup">
+                <span className="qb-statgroup-label">Loại</span>
+                {QUESTION_TYPES.filter((t) => (stats.byType.get(t) ?? 0) > 0).map((t) =>
+                  statPill({
+                    key: `type-${t}`,
+                    label: QUESTION_TYPE_LABELS[t] ?? t,
+                    count: stats.byType.get(t) ?? 0,
+                    active: filterType === t,
+                    color: typeDifficultyPalette[t],
+                    onClick: () => setFilterType(filterType === t ? undefined : t),
+                  }),
+                )}
+              </div>
+
+              <span className="qb-statgroup-sep" aria-hidden />
+
+              <div className="qb-statgroup">
+                <span className="qb-statgroup-label">Độ khó</span>
+                {DIFFICULTIES.filter((d) => (stats.byDifficulty.get(d) ?? 0) > 0).map((d) =>
+                  statPill({
+                    key: `diff-${d}`,
+                    label: DIFFICULTY_LABELS[d] ?? d,
+                    count: stats.byDifficulty.get(d) ?? 0,
+                    active: filterDifficulty === d,
+                    color: typeDifficultyPalette[d],
+                    onClick: () => setFilterDifficulty(filterDifficulty === d ? undefined : d),
+                  }),
+                )}
+              </div>
+
+              <span className="qb-statgroup-sep" aria-hidden />
+
+              <div className="qb-statgroup">
+                <span className="qb-statgroup-label">Gán đề</span>
+                {statPill({
+                  key: 'assigned',
+                  label: 'Đã gán',
+                  count: stats.assigned,
+                  active: filterAssigned === 'assigned',
+                  color: '#f5222d',
+                  onClick: () =>
+                    setFilterAssigned(filterAssigned === 'assigned' ? undefined : 'assigned'),
+                })}
+                {statPill({
+                  key: 'unassigned',
+                  label: 'Chưa gán',
+                  count: stats.unassigned,
+                  active: filterAssigned === 'unassigned',
+                  color: '#52c41a',
+                  onClick: () =>
+                    setFilterAssigned(filterAssigned === 'unassigned' ? undefined : 'unassigned'),
+                })}
+              </div>
+            </div>
+          </>
+        )}
       </Card>
 
+      {/* ── Filter card ────────────────────────────────────────────────────── */}
       <Card
         variant="borderless"
         style={{
@@ -1149,38 +1302,57 @@ export default function QuestionsPage() {
           border: '1px solid rgba(0, 0, 0, 0.06)',
           boxShadow: '0 2px 12px rgba(0, 0, 0, 0.04)',
         }}
-        styles={{ body: { padding: '16px 20px' } }}
+        styles={{ body: { padding: '14px 18px 16px' } }}
       >
-        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+        <Space direction="vertical" size={10} style={{ width: '100%' }}>
+          {/* Row 1: label + counter + refresh + clear */}
           <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
-            <Space align="center" wrap>
+            <Space align="center" size={10} wrap>
               <FilterOutlined style={{ color: '#1d8fcf' }} />
               <Typography.Text strong>Bộ lọc</Typography.Text>
-              <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+              <Tag
+                color="blue"
+                style={{
+                  margin: 0,
+                  borderRadius: 6,
+                  fontSize: 12,
+                  fontWeight: 600,
+                }}
+              >
                 {filteredRows.length} / {rows.length} câu
-              </Typography.Text>
-              <Button icon={<ReloadOutlined />} onClick={() => load()}>
+              </Tag>
+            </Space>
+            <Space size={6} wrap>
+              <Button
+                size="small"
+                icon={<ReloadOutlined />}
+                onClick={() => load()}
+                loading={loading}
+              >
                 Làm mới
               </Button>
+              {hasActiveFilters ? (
+                <Button size="small" danger type="text" onClick={resetFilters}>
+                  Xóa bộ lọc
+                </Button>
+              ) : null}
             </Space>
-            {hasActiveFilters ? (
-              <Button type="link" size="small" onClick={resetFilters} style={{ padding: 0 }}>
-                Xóa bộ lọc
-              </Button>
-            ) : null}
           </Space>
-          <Row gutter={[12, 12]}>
-            <Col xs={24} md={10} lg={8}>
-              <Input.Search
-                allowClear
-                placeholder="Tìm theo nội dung câu…"
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                onSearch={setSearchText}
-                style={{ width: '100%' }}
-              />
-            </Col>
-            <Col xs={24} sm={12} md={7} lg={5}>
+
+          {/* Row 2: wide search */}
+          <Input.Search
+            allowClear
+            size="large"
+            placeholder="Tìm theo nội dung câu, từ khóa…"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            onSearch={setSearchText}
+            style={{ width: '100%' }}
+          />
+
+          {/* Row 3: secondary filters */}
+          <Row gutter={[10, 10]}>
+            <Col xs={24} sm={12} md={8} lg={5}>
               <Select
                 allowClear
                 placeholder="Danh mục"
@@ -1195,10 +1367,10 @@ export default function QuestionsPage() {
                 optionFilterProp="label"
               />
             </Col>
-            <Col xs={24} sm={12} md={7} lg={5}>
+            <Col xs={24} sm={12} md={8} lg={5}>
               <Select
                 allowClear
-                placeholder="Chủ đề"
+                placeholder={filterCategoryId ? 'Chủ đề' : 'Chọn danh mục trước'}
                 style={{ width: '100%' }}
                 options={topicOptionsForFilter}
                 value={filterTopicId}
@@ -1208,7 +1380,7 @@ export default function QuestionsPage() {
                 optionFilterProp="label"
               />
             </Col>
-            <Col xs={24} sm={12} md={7} lg={5}>
+            <Col xs={24} sm={12} md={8} lg={5}>
               <Select
                 allowClear
                 placeholder="Loại câu"
@@ -1221,7 +1393,7 @@ export default function QuestionsPage() {
                 }))}
               />
             </Col>
-            <Col xs={24} sm={12} md={24} lg={6}>
+            <Col xs={24} sm={12} md={8} lg={4}>
               <Select
                 allowClear
                 placeholder="Độ khó"
@@ -1234,7 +1406,105 @@ export default function QuestionsPage() {
                 }))}
               />
             </Col>
+            <Col xs={24} sm={12} md={8} lg={5}>
+              <Select
+                mode="multiple"
+                allowClear
+                maxTagCount="responsive"
+                placeholder="Tags"
+                style={{ width: '100%' }}
+                value={filterTagIds}
+                onChange={setFilterTagIds}
+                options={tags.map((t) => ({ value: t.id, label: t.name }))}
+                showSearch
+                optionFilterProp="label"
+              />
+            </Col>
           </Row>
+
+          {/* Row 4: active filter chips (only when filters are active) */}
+          {hasActiveFilters && (
+            <div className="qb-chiprow">
+              <span className="qb-chiprow-label">Đang lọc:</span>
+              {searchText.trim() && (
+                <Tag
+                  closable
+                  onClose={() => setSearchText('')}
+                  color="blue"
+                  style={{ borderRadius: 6, margin: 0 }}
+                >
+                  Từ khóa: {truncatePreview(searchText.trim(), 32)}
+                </Tag>
+              )}
+              {filterCategoryId && (
+                <Tag
+                  closable
+                  onClose={() => {
+                    setFilterCategoryId(undefined);
+                    setFilterTopicId(undefined);
+                  }}
+                  color="geekblue"
+                  style={{ borderRadius: 6, margin: 0 }}
+                >
+                  Danh mục: {String(categoryLabel ?? filterCategoryId)}
+                </Tag>
+              )}
+              {filterTopicId && (
+                <Tag
+                  closable
+                  onClose={() => setFilterTopicId(undefined)}
+                  color="geekblue"
+                  style={{ borderRadius: 6, margin: 0 }}
+                >
+                  Chủ đề: {String(topicLabelForChip ?? filterTopicId)}
+                </Tag>
+              )}
+              {filterType && (
+                <Tag
+                  closable
+                  onClose={() => setFilterType(undefined)}
+                  color={TYPE_TAG_COLOR[filterType] || 'default'}
+                  style={{ borderRadius: 6, margin: 0 }}
+                >
+                  Loại: {QUESTION_TYPE_LABELS[filterType as keyof typeof QUESTION_TYPE_LABELS] ?? filterType}
+                </Tag>
+              )}
+              {filterDifficulty && (
+                <Tag
+                  closable
+                  onClose={() => setFilterDifficulty(undefined)}
+                  color={DIFFICULTY_TAG_COLOR[filterDifficulty] || 'default'}
+                  style={{ borderRadius: 6, margin: 0 }}
+                >
+                  Độ khó: {DIFFICULTY_LABELS[filterDifficulty as keyof typeof DIFFICULTY_LABELS] ?? filterDifficulty}
+                </Tag>
+              )}
+              {filterTagIds.map((id) => {
+                const t = tags.find((x) => x.id === id);
+                return (
+                  <Tag
+                    key={id}
+                    closable
+                    onClose={() => setFilterTagIds(filterTagIds.filter((x) => x !== id))}
+                    color="purple"
+                    style={{ borderRadius: 6, margin: 0 }}
+                  >
+                    Tag: {t?.name ?? id}
+                  </Tag>
+                );
+              })}
+              {filterAssigned && (
+                <Tag
+                  closable
+                  onClose={() => setFilterAssigned(undefined)}
+                  color={filterAssigned === 'assigned' ? 'red' : 'success'}
+                  style={{ borderRadius: 6, margin: 0 }}
+                >
+                  {filterAssigned === 'assigned' ? 'Đã gán đề' : 'Chưa gán đề'}
+                </Tag>
+              )}
+            </div>
+          )}
         </Space>
       </Card>
 
