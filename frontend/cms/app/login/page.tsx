@@ -2,14 +2,16 @@
 
 import { LockOutlined, SafetyCertificateOutlined, UserOutlined } from '@ant-design/icons';
 import { App, Button, Card, Form, Input, Typography } from 'antd';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
 import { login, setSessionUser, setToken } from '@/lib/api';
 
 export default function LoginPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [loading, setLoading] = useState(false);
   const { message } = App.useApp();
+  const autoRan = useRef(false);
 
   const onFinish = async (v: { email: string; password: string }) => {
     setLoading(true);
@@ -25,6 +27,35 @@ export default function LoginPage() {
       setLoading(false);
     }
   };
+
+  // Dev auto-login: triggered by DashboardShell when no token in development.
+  // Retries up to 8 times with 1s delay to handle NestJS startup race condition.
+  useEffect(() => {
+    if (process.env.NODE_ENV !== 'development') return;
+    if (searchParams.get('_auto') !== '1') return;
+    if (autoRan.current) return;
+    autoRan.current = true;
+    let attempts = 0;
+    const tryLogin = async () => {
+      try {
+        const res = await login('admin@squiz.local', 'Admin@123');
+        setToken(res.accessToken);
+        setSessionUser(res.user);
+        router.replace('/dashboard');
+      } catch {
+        if (attempts < 8) {
+          attempts++;
+          setTimeout(tryLogin, 1000);
+        } else {
+          message.error('API chưa sẵn sàng — hãy đăng nhập thủ công.');
+          setLoading(false);
+        }
+      }
+    };
+    setLoading(true);
+    tryLogin();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   return (
     <div className="cms-login-page">

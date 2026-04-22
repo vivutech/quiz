@@ -20,7 +20,7 @@ import {
   InfoCircleOutlined,
   MenuOutlined,
   MoreOutlined,
-  PlusOutlin
+  PlusOutlined,
   ReloadOutlined,
   RightOutlined,
   UnorderedListOutlined,

@@ -4,6 +4,7 @@ import {
   AppstoreOutlined,
   AuditOutlined,
   BookOutlined,
+  CloudUploadOutlined,
   CommentOutlined,
   FileSearchOutlined,
   FileTextOutlined,
@@ -17,7 +18,7 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
-import { App, Avatar, Dropdown, Layout, Menu, theme, Typography } from 'antd';
+import { App, Avatar, Dropdown, Layout, Menu, Typography } from 'antd';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
@@ -81,6 +82,15 @@ function buildMenuItems(): MenuProps['items'] {
       label: (
         <Link href="/dashboard/questions" title="Soạn câu trong chủ đề">
           Câu hỏi
+        </Link>
+      ),
+    },
+    {
+      key: '/dashboard/import',
+      icon: <CloudUploadOutlined />,
+      label: (
+        <Link href="/dashboard/import" title="Import hàng loạt từ JSON / Excel">
+          Import câu (JSON)
         </Link>
       ),
     },
@@ -244,22 +254,41 @@ function filterMenuByAccess(perms: string[] | undefined, items: MenuProps['items
   return walk(items);
 }
 
+const PAGE_TITLES: Record<string, string> = {
+  '/dashboard': 'Tổng quan',
+  '/dashboard/categories': '① Danh mục',
+  '/dashboard/topics': '② Chủ đề',
+  '/dashboard/tags': 'Tags',
+  '/dashboard/questions': 'Câu hỏi',
+  '/dashboard/import': 'Import câu (JSON)',
+  '/dashboard/exams': 'Đề thi',
+  '/dashboard/grading': 'Chấm bài',
+  '/dashboard/departments': 'Đơn vị',
+  '/dashboard/media': 'Thư viện Media',
+  '/dashboard/feedbacks': 'Phản hồi học viên',
+  '/dashboard/users': 'Người dùng',
+  '/dashboard/roles': 'Roles & Permissions',
+  '/dashboard/system-logs': 'Nhật ký đăng nhập',
+};
+
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { message } = App.useApp();
   const [ready, setReady] = useState(false);
   const [permissions, setPermissions] = useState<string[]>([]);
-  const {
-    token: { colorBgContainer, borderRadiusLG },
-  } = theme.useToken();
+
+  const [sessionUser, setSessionUserState] = useState<{ fullName?: string; email?: string; role?: string } | null>(null);
 
   useEffect(() => {
     if (!getToken()) {
-      router.replace('/login');
+      const isDev = process.env.NODE_ENV === 'development';
+      router.replace(isDev ? '/login?_auto=1' : '/login');
       return;
     }
-    setPermissions(getSessionUser()?.permissions ?? []);
+    const u = getSessionUser();
+    setPermissions(u?.permissions ?? []);
+    setSessionUserState(u ?? null);
     setReady(true);
   }, [router]);
 
@@ -281,7 +310,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       k.startsWith('/dashboard/categories') ||
       k.startsWith('/dashboard/topics') ||
       k.startsWith('/dashboard/tags') ||
-      k.startsWith('/dashboard/questions')
+      k.startsWith('/dashboard/questions') ||
+      k.startsWith('/dashboard/import')
     ) {
       return ['flow-bank'];
     }
@@ -309,61 +339,42 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   if (!ready) {
     return (
-      <div
-        style={{
-          minHeight: '100vh',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: 'var(--cms-shell-bg, #eef6fb)',
-        }}
-      >
-        <Typography.Text style={{ color: 'var(--cms-primary, #1d8fcf)', fontSize: 15 }}>Đang tải…</Typography.Text>
+      <div className="cms-loading-screen">
+        <div className="cms-loading-inner">
+          <div className="cms-loading-logo">
+            <img src="/logo.jpeg" alt="sQUIZ" width={40} height={40} />
+          </div>
+          <Typography.Text className="cms-loading-text">Đang tải…</Typography.Text>
+        </div>
       </div>
     );
   }
 
+  const initials = sessionUser?.fullName
+    ? sessionUser.fullName.split(' ').map((w) => w[0]).slice(-2).join('').toUpperCase()
+    : null;
+
   return (
-    <Layout style={{ minHeight: '100vh', background: 'var(--cms-shell-bg, #eef6fb)' }}>
+    <Layout className="cms-root-layout">
+      {/* ── Sidebar ── */}
       <Sider
         breakpoint="lg"
         collapsedWidth={0}
-        width={264}
+        width={248}
         className="cms-sider"
-        style={{
-          background: 'var(--cms-gradient, linear-gradient(73deg, rgb(29, 143, 207) 32.85%, rgb(46, 171, 226) 82.8%))',
-          boxShadow: '4px 0 24px rgba(29, 143, 207, 0.15)',
-        }}
       >
-        <div
-          style={{
-            padding: '18px 18px 14px',
-            borderBottom: '1px solid rgba(255,255,255,0.18)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <img
-              src="/logo.jpeg"
-              alt="sQUIZ"
-              width={34}
-              height={34}
-              style={{
-                borderRadius: 12,
-                background: 'rgba(255,255,255,0.92)',
-                padding: 4,
-                boxShadow: '0 8px 20px rgba(0,0,0,0.10)',
-              }}
-            />
-            <Typography.Title level={4} style={{ color: '#fff', margin: 0, fontWeight: 700, letterSpacing: '-0.02em' }}>
-              sQUIZ CMS
-            </Typography.Title>
+        {/* Logo */}
+        <div className="cms-sider-logo">
+          <div className="cms-sider-logo-mark">
+            <img src="/logo.jpeg" alt="sQUIZ" width={32} height={32} />
           </div>
-          <Typography.Text
-            style={{ color: 'rgba(255,255,255,0.85)', fontSize: 12, display: 'block', marginTop: 6, lineHeight: 1.45 }}
-          >
-            Hệ thống quản lý luyện thi
-          </Typography.Text>
+          <div className="cms-sider-logo-text">
+            <span className="cms-sider-product">sQUIZ CMS</span>
+            <span className="cms-sider-tagline">Quản lý luyện thi</span>
+          </div>
         </div>
+
+        {/* Nav */}
         <Menu
           className="cms-sider-menu"
           theme="dark"
@@ -373,55 +384,110 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           selectedKeys={selectedKeys}
           items={items}
         />
-      </Sider>
-      <Layout style={{ background: 'transparent' }}>
-        <Header
-          className="cms-main-header"
-          style={{
-            background: '#ffffff',
-            padding: '0 24px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'flex-end',
-            height: 56,
-            lineHeight: '56px',
-          }}
-        >
+
+        {/* User footer inside sidebar */}
+        <div className="cms-sider-footer">
+          <Avatar size={28} className="cms-sider-avatar">
+            {initials ?? <UserOutlined />}
+          </Avatar>
+          <div className="cms-sider-user-info">
+            <span className="cms-sider-user-name">{sessionUser?.fullName || 'Quản trị'}</span>
+            {sessionUser?.role && (
+              <span className="cms-sider-user-role">{sessionUser.role}</span>
+            )}
+          </div>
           <Dropdown
+            trigger={['click']}
+            placement="topRight"
             menu={{
               items: [
+                {
+                  key: 'info',
+                  label: (
+                    <div style={{ padding: '4px 0', minWidth: 180 }}>
+                      <div style={{ fontWeight: 600, fontSize: 13 }}>{sessionUser?.fullName}</div>
+                      <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.45)', marginTop: 2 }}>{sessionUser?.email}</div>
+                    </div>
+                  ),
+                  disabled: true,
+                },
+                { type: 'divider' as const },
                 {
                   key: 'out',
                   icon: <LogoutOutlined />,
                   label: 'Đăng xuất',
-                  onClick: () => {
-                    clearToken();
-                    router.replace('/login');
-                  },
+                  danger: true,
+                  onClick: () => { clearToken(); router.replace('/login'); },
                 },
               ],
             }}
           >
-            <span style={{ cursor: 'pointer', color: 'rgba(0,0,0,0.78)', fontWeight: 500 }}>
-              <Avatar
-                size="small"
-                style={{ marginRight: 8, background: 'var(--cms-gradient)', verticalAlign: 'middle' }}
-                icon={<HomeOutlined />}
-              />
-              Quản trị
-            </span>
+            <button className="cms-sider-footer-btn" aria-label="Tài khoản" type="button">
+              <SettingOutlined />
+            </button>
           </Dropdown>
+        </div>
+      </Sider>
+
+      {/* ── Main column ── */}
+      <Layout className="cms-main-col">
+        {/* Topbar */}
+        <Header className="cms-topbar">
+          <div className="cms-topbar-left">
+            {/* Page title derived from pathname */}
+            <span className="cms-topbar-title">
+              {PAGE_TITLES[pathname] ?? PAGE_TITLES[
+                Object.keys(PAGE_TITLES).find((k) => pathname.startsWith(k + '/')) ?? ''
+              ] ?? 'sQUIZ CMS'}
+            </span>
+          </div>
+          <div className="cms-topbar-right">
+            <Dropdown
+              trigger={['click']}
+              placement="bottomRight"
+              menu={{
+                items: [
+                  {
+                    key: 'info',
+                    label: (
+                      <div style={{ padding: '6px 4px', minWidth: 200 }}>
+                        <div style={{ fontWeight: 700, fontSize: 13 }}>{sessionUser?.fullName || 'Quản trị viên'}</div>
+                        <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.45)', marginTop: 2 }}>{sessionUser?.email}</div>
+                        {sessionUser?.role && (
+                          <span className="cms-role-badge">{sessionUser.role}</span>
+                        )}
+                      </div>
+                    ),
+                    disabled: true,
+                  },
+                  { type: 'divider' as const },
+                  {
+                    key: 'out',
+                    icon: <LogoutOutlined />,
+                    label: 'Đăng xuất',
+                    danger: true,
+                    onClick: () => { clearToken(); router.replace('/login'); },
+                  },
+                ],
+              }}
+            >
+              <button className="cms-topbar-user" type="button" aria-label="Tài khoản">
+                <Avatar size={32} className="cms-topbar-avatar">
+                  {initials ?? <UserOutlined />}
+                </Avatar>
+                <div className="cms-topbar-user-info">
+                  <span className="cms-topbar-user-name">{sessionUser?.fullName || 'Quản trị'}</span>
+                  {sessionUser?.role && (
+                    <span className="cms-topbar-user-role">{sessionUser.role}</span>
+                  )}
+                </div>
+              </button>
+            </Dropdown>
+          </div>
         </Header>
-        <Content
-          className="cms-content-wrap"
-          style={{
-            margin: 20,
-            padding: 24,
-            background: colorBgContainer,
-            borderRadius: borderRadiusLG,
-            minHeight: 360,
-          }}
-        >
+
+        {/* Content */}
+        <Content className="cms-page-content">
           {children}
         </Content>
       </Layout>

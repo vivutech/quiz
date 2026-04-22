@@ -79,7 +79,9 @@ export function DashboardListShell({
           </Col>
           {headerExtra ? (
             <Col>
-              <Space wrap>{headerExtra}</Space>
+              <div className="cms-list-header-extra">
+                <Space wrap>{headerExtra}</Space>
+              </div>
             </Col>
           ) : null}
         </Row>

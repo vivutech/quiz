@@ -9,6 +9,7 @@ export const ROUTE_PERMISSIONS: Record<string, CmsPermission[]> = {
   '/dashboard/topics': ['topics:read'],
   '/dashboard/tags': ['tags:read'],
   '/dashboard/questions': ['questions:read'],
+  '/dashboard/import': ['questions:write'],
 
   '/dashboard/exams': ['exams:write'],
   '/dashboard/grading': ['grading:read'],
