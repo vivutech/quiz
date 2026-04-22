@@ -1134,91 +1134,71 @@ export default function QuestionsPage() {
             'linear-gradient(135deg, rgba(29, 143, 207, 0.07) 0%, rgba(255, 255, 255, 0.98) 42%, rgba(255, 255, 255, 1) 100%)',
           boxShadow: '0 4px 20px rgba(29, 143, 207, 0.06)',
         }}
-        styles={{ body: { padding: '20px 24px' } }}
+        styles={{ body: { padding: '16px 18px 18px' } }}
       >
-        <Row gutter={[16, 16]} align="middle">
-          <Col flex="auto">
-            <Space align="start" size={14}>
-              <div
-                style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: 12,
-                  background: 'linear-gradient(73deg, rgb(29, 143, 207) 32.85%, rgb(46, 171, 226) 82.8%)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#fff',
-                  fontSize: 22,
-                  boxShadow: '0 6px 16px rgba(29, 143, 207, 0.35)',
-                  flexShrink: 0,
-                }}
+        {/* Hero row: icon + title | actions */}
+        <div className="qb-hero-row">
+          <div className="qb-hero-identity">
+            <div className="qb-hero-icon">
+              <QuestionCircleOutlined />
+            </div>
+            <div className="qb-hero-text">
+              <Typography.Title level={5} style={{ margin: 0, fontWeight: 700, letterSpacing: '-0.02em' }}>
+                Ngân hàng câu hỏi
+              </Typography.Title>
+              <Typography.Text type="secondary" className="qb-description" style={{ fontSize: 12.5 }}>
+                Soạn câu theo chủ đề, gắn tag; bấm thẻ thống kê để lọc nhanh.
+              </Typography.Text>
+            </div>
+          </div>
+
+          {canWrite ? (
+            <div className="qb-actions">
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={openCreate}
+                style={{ boxShadow: '0 6px 16px rgba(24, 144, 255, 0.22)' }}
               >
-                <QuestionCircleOutlined />
-              </div>
-              <div>
-                <Typography.Title level={4} style={{ margin: 0, fontWeight: 700, letterSpacing: '-0.02em' }}>
-                  Ngân hàng câu hỏi
-                </Typography.Title>
-                <Typography.Paragraph type="secondary" style={{ margin: '6px 0 0', maxWidth: 560, marginBottom: 0 }}>
-                  Soạn câu theo chủ đề, gắn tag; các loại trắc nghiệm (kể cả nghe/đọc/Office…). Bấm vào thẻ thống kê bên dưới để lọc nhanh.
-                </Typography.Paragraph>
-              </div>
-            </Space>
-          </Col>
-          <Col>
-            <Space wrap align="end" style={{ justifyContent: 'flex-end', width: '100%' }}>
-              {canWrite ? (
-                <>
-                  <Button
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={openCreate}
-                    style={{ boxShadow: '0 10px 26px rgba(24, 144, 255, 0.22)' }}
-                  >
-                    Thêm câu hỏi
-                  </Button>
-                  <Button
-                    type="dashed"
-                    onClick={() => {
-                      setDupCategoryId(filterCategoryId);
-                      setDupTopicId(filterTopicId);
-                      setDupOpen(true);
-                      void runDuplicateScan(filterTopicId);
-                    }}
-                    style={{
-                      borderColor: 'rgba(250, 173, 20, 0.8)',
-                      background: 'rgba(250, 173, 20, 0.08)',
-                      boxShadow: '0 6px 18px rgba(250, 173, 20, 0.12)',
-                    }}
-                  >
-                    Quét trùng
-                  </Button>
-                  <Button
-                    icon={<FileExcelOutlined />}
-                    onClick={openImportModal}
-                    style={{ boxShadow: '0 6px 18px rgba(29, 143, 207, 0.10)' }}
-                  >
-                    Import
-                  </Button>
-                  <Button
-                    icon={<FileExcelOutlined />}
-                    href="/samples/data-trac-nghiem-mau.xlsx"
-                    target="_blank"
-                    style={{ boxShadow: '0 6px 18px rgba(29, 143, 207, 0.08)' }}
-                  >
-                    Tải file mẫu
-                  </Button>
-                </>
-              ) : null}
-            </Space>
-          </Col>
-        </Row>
+                Thêm câu hỏi
+              </Button>
+              <span className="qb-actions-secondary">
+                <Button
+                  type="dashed"
+                  onClick={() => {
+                    setDupCategoryId(filterCategoryId);
+                    setDupTopicId(filterTopicId);
+                    setDupOpen(true);
+                    void runDuplicateScan(filterTopicId);
+                  }}
+                  style={{
+                    borderColor: 'rgba(250, 173, 20, 0.8)',
+                    background: 'rgba(250, 173, 20, 0.08)',
+                  }}
+                >
+                  Quét trùng
+                </Button>
+              </span>
+              <span className="qb-actions-secondary">
+                <Button icon={<FileExcelOutlined />} onClick={openImportModal}>Import</Button>
+              </span>
+              <span className="qb-actions-secondary">
+                <Button
+                  icon={<FileExcelOutlined />}
+                  href="/samples/data-trac-nghiem-mau.xlsx"
+                  target="_blank"
+                >
+                  Tải file mẫu
+                </Button>
+              </span>
+            </div>
+          ) : null}
+        </div>
 
         {/* Stats pills — clickable quick filters */}
         {rows.length > 0 && (
           <>
-            <Divider style={{ margin: '16px 0 12px' }} />
+            <Divider style={{ margin: '12px 0 10px' }} />
             <div className="qb-statrow">
               <div className="qb-statgroup">
                 <span className="qb-statgroup-label">Tổng</span>
@@ -1342,7 +1322,6 @@ export default function QuestionsPage() {
           {/* Row 2: wide search */}
           <Input.Search
             allowClear
-            size="large"
             placeholder="Tìm theo nội dung câu, từ khóa…"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
@@ -1350,9 +1329,9 @@ export default function QuestionsPage() {
             style={{ width: '100%' }}
           />
 
-          {/* Row 3: secondary filters */}
-          <Row gutter={[10, 10]}>
-            <Col xs={24} sm={12} md={8} lg={5}>
+          {/* Row 3: secondary filters — 2 col on mobile, 5 col on desktop */}
+          <Row gutter={[8, 8]}>
+            <Col xs={12} sm={12} md={8} lg={5}>
               <Select
                 allowClear
                 placeholder="Danh mục"
@@ -1367,10 +1346,10 @@ export default function QuestionsPage() {
                 optionFilterProp="label"
               />
             </Col>
-            <Col xs={24} sm={12} md={8} lg={5}>
+            <Col xs={12} sm={12} md={8} lg={5}>
               <Select
                 allowClear
-                placeholder={filterCategoryId ? 'Chủ đề' : 'Chọn danh mục trước'}
+                placeholder={filterCategoryId ? 'Chủ đề' : 'Chọn DM trước'}
                 style={{ width: '100%' }}
                 options={topicOptionsForFilter}
                 value={filterTopicId}
@@ -1380,7 +1359,7 @@ export default function QuestionsPage() {
                 optionFilterProp="label"
               />
             </Col>
-            <Col xs={24} sm={12} md={8} lg={5}>
+            <Col xs={12} sm={12} md={8} lg={5}>
               <Select
                 allowClear
                 placeholder="Loại câu"
@@ -1393,7 +1372,7 @@ export default function QuestionsPage() {
                 }))}
               />
             </Col>
-            <Col xs={24} sm={12} md={8} lg={4}>
+            <Col xs={12} sm={12} md={8} lg={4}>
               <Select
                 allowClear
                 placeholder="Độ khó"

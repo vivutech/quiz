@@ -938,28 +938,93 @@ body {
    QUESTION BANK — stat pills & filter chips
 ══════════════════════════════════════════════════════════════════════════ */
 
+/* ── Hero row: icon + title + actions ─────────────────────────────────────── */
+
+.qb-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.qb-hero-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.qb-hero-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: linear-gradient(73deg, rgb(29, 143, 207) 32.85%, rgb(46, 171, 226) 82.8%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 20px;
+  box-shadow: 0 4px 12px rgba(29, 143, 207, 0.35);
+  flex-shrink: 0;
+}
+
+.qb-hero-text {
+  min-width: 0;
+}
+
+.qb-description {
+  display: block;
+  margin-top: 1px;
+}
+
+.qb-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.qb-actions-secondary {
+  display: inline-flex;
+}
+
+@media (max-width: 640px) {
+  .qb-description {
+    display: none;
+  }
+  /* On mobile: hide everything except the primary CTA */
+  .qb-actions-secondary {
+    display: none;
+  }
+}
+
+/* ── Stat row ─────────────────────────────────────────────────────────────── */
+
 .qb-statrow {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
-  row-gap: 10px;
+  gap: 8px 12px;
+  flex-wrap: wrap;
 }
 
 .qb-statgroup {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
 }
 
 .qb-statgroup-label {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.07em;
-  color: rgba(0, 0, 0, 0.40);
-  margin-right: 4px;
+  color: rgba(0, 0, 0, 0.38);
+  margin-right: 3px;
+  white-space: nowrap;
 }
 
 .qb-statgroup-total {
@@ -971,8 +1036,31 @@ body {
 .qb-statgroup-sep {
   display: inline-block;
   width: 1px;
-  height: 20px;
+  height: 18px;
   background: rgba(0, 0, 0, 0.08);
+}
+
+/* Mobile: horizontal scroll, no wrap */
+@media (max-width: 640px) {
+  .qb-statrow {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    gap: 8px;
+    padding-bottom: 2px;
+    /* Fade on the right to hint scrollability */
+    -webkit-mask-image: linear-gradient(to right, black 80%, transparent 100%);
+    mask-image: linear-gradient(to right, black 80%, transparent 100%);
+  }
+  .qb-statrow::-webkit-scrollbar { display: none; }
+  .qb-statgroup {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+  }
+  .qb-statgroup-sep {
+    flex-shrink: 0;
+  }
 }
 
 .qb-statpill {
