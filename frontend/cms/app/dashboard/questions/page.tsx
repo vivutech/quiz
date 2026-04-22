@@ -69,6 +69,50 @@ type QuestionDetail = QuestionRow & {
   explanation?: string;
 };
 
+// ── Duplicate-detection response types ────────────────────────────────────────
+
+type DupPreviewItem = {
+  id: string;
+  sourceQuestionId: string | null;
+  preview: string;
+  createdAt?: string;
+};
+
+/** Group returned by `duplicateById` (same sourceQuestionId on multiple rows). */
+type DupIdGroup = {
+  sourceQuestionId: string | null;
+  count: number;
+  items: DupPreviewItem[];
+};
+
+/** Group returned by `duplicateByFingerprint` (identical content/options hash). */
+type DupFingerprintGroup = {
+  fingerprint: string;
+  count: number;
+  items: DupPreviewItem[];
+};
+
+type DupFuzzyPair = {
+  a: { id: string; sourceQuestionId: string | null; preview: string };
+  b: { id: string; sourceQuestionId: string | null; preview: string };
+  similarity: number;
+};
+
+type DupCheckResult = {
+  meta: {
+    mode: string;
+    topicId: string | null;
+    threshold: number;
+    scanned: number;
+    truncated: boolean;
+    maxN: number;
+    maxPairs: number;
+  };
+  duplicateById: DupIdGroup[];
+  duplicateByFingerprint: DupFingerprintGroup[];
+  fuzzyPairs: DupFuzzyPair[];
+};
+
 function parseDecimalToPercent(v: number | string | null | undefined): number | null {
   if (v === null || v === undefined || v === '') return null;
   const n = typeof v === 'string' ? Number(v) : v;
@@ -314,13 +358,13 @@ export default function QuestionsPage() {
   const [dupLoading, setDupLoading] = useState(false);
   const [dupThreshold, setDupThreshold] = useState(0.85);
   const [dupMode, setDupMode] = useState<'all' | 'id' | 'fingerprint' | 'fuzzy'>('all');
-  const [dupResult, setDupResult] = useState<any | null>(null);
+  const [dupResult, setDupResult] = useState<DupCheckResult | null>(null);
   const [dupCategoryId, setDupCategoryId] = useState<string | undefined>(undefined);
   const [dupTopicId, setDupTopicId] = useState<string | undefined>(undefined);
   const [dupResolveOpen, setDupResolveOpen] = useState(false);
   const [dupResolving, setDupResolving] = useState(false);
   const [dupResolveStrategy, setDupResolveStrategy] = useState<'null' | 'suffix'>('null');
-  const [dupResolveGroup, setDupResolveGroup] = useState<any | null>(null);
+  const [dupResolveGroup, setDupResolveGroup] = useState<DupIdGroup | null>(null);
   const [dupResolveCanonicalId, setDupResolveCanonicalId] = useState<string | null>(null);
   const [dupResolveProgress, setDupResolveProgress] = useState({ done: 0, total: 0 });
   const { hasPerms } = useSessionPermissions();
@@ -533,7 +577,7 @@ export default function QuestionsPage() {
       qs.set('threshold', String(dupThreshold));
       qs.set('maxN', '600');
       qs.set('maxPairs', '250');
-      const res = await apiFetch(`/questions/duplicates?${qs.toString()}`);
+      const res = await apiFetch<DupCheckResult>(`/questions/duplicates?${qs.toString()}`);
       setDupResult(res);
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Không quét được trùng lặp');
@@ -543,7 +587,7 @@ export default function QuestionsPage() {
     }
   };
 
-  const openResolveDupId = (group: any) => {
+  const openResolveDupId = (group: DupIdGroup) => {
     setDupResolveGroup(group);
     const firstId = (group?.items?.[0]?.id as string | undefined) || null;
     setDupResolveCanonicalId(firstId);
@@ -769,7 +813,7 @@ export default function QuestionsPage() {
     return 'Câu hỏi đang được dùng trong đề và đề đang trong thời gian làm bài, không thể cập nhật hoặc xóa';
   };
 
-  const renderDuplicateQuestionCell = (item: any) => {
+  const renderDuplicateQuestionCell = (item: DupPreviewItem) => {
     const row = rowById.get(item.id);
     const raw = row?.content ?? item.preview ?? item.id;
     const plain = stripHtmlLite(raw);
@@ -3043,7 +3087,7 @@ export default function QuestionsPage() {
                 children: (
                   <Table
                     size="small"
-                    rowKey={(r: any) => r.fingerprint}
+                    rowKey={(r: DupFingerprintGroup) => r.fingerprint}
                     dataSource={dupResult?.duplicateByFingerprint || []}
                     pagination={{ pageSize: 8, showSizeChanger: false }}
                     columns={[
@@ -3051,28 +3095,28 @@ export default function QuestionsPage() {
                         title: 'STT',
                         key: 'stt',
                         width: 70,
-                        render: (_: unknown, __: any, index: number) => index + 1,
+                        render: (_: unknown, __: DupFingerprintGroup, index: number) => index + 1,
                       },
                       {
                         title: 'Danh sách câu hỏi trùng',
                         key: 'questions',
-                        render: (_: unknown, r: any) => (
+                        render: (_: unknown, r: DupFingerprintGroup) => (
                           <Table
                             size="small"
                             pagination={false}
-                            rowKey={(it: any) => it.id}
+                            rowKey={(it: DupPreviewItem) => it.id}
                             dataSource={r.items || []}
                             columns={[
                               {
                                 title: 'STT',
                                 key: 'stt',
                                 width: 70,
-                                render: (_: unknown, __: any, index: number) => index + 1,
+                                render: (_: unknown, __: DupPreviewItem, index: number) => index + 1,
                               },
                               {
                                 title: 'Nội dung',
                                 key: 'content',
-                                render: (_: unknown, it: any) => renderDuplicateQuestionCell(it),
+                                render: (_: unknown, it: DupPreviewItem) => renderDuplicateQuestionCell(it),
                               },
                               ...(canWrite || canDelete
                                 ? [
@@ -3080,7 +3124,7 @@ export default function QuestionsPage() {
                                     title: 'Xử lý',
                                     key: 'actions',
                                     width: 120,
-                                    render: (_: unknown, it: any) => {
+                                    render: (_: unknown, it: DupPreviewItem) => {
                                       const locked = !!rowById.get(it.id)?.isLockedNow;
                                       const tip = locked
                                         ? 'Câu hỏi đang được dùng trong đề và đề đang trong thời gian làm bài, không thể cập nhật hoặc xóa'
@@ -3141,25 +3185,25 @@ export default function QuestionsPage() {
                       {
                         title: 'Danh sách câu hỏi gần đúng',
                         key: 'questions',
-                        render: (_: unknown, r: any) => {
+                        render: (_: unknown, r: DupFuzzyPair) => {
                           const items = [r.a, r.b].filter(Boolean);
                           return (
                             <Table
                               size="small"
                               pagination={false}
-                              rowKey={(it: any) => it.id}
+                              rowKey={(it: DupPreviewItem) => it.id}
                               dataSource={items}
                               columns={[
                                 {
                                   title: 'STT',
                                   key: 'stt',
                                   width: 70,
-                                  render: (_: unknown, __: any, index: number) => index + 1,
+                                  render: (_: unknown, __: DupPreviewItem, index: number) => index + 1,
                                 },
                                 {
                                   title: 'Nội dung',
                                   key: 'content',
-                                  render: (_2: unknown, it: any) => renderDuplicateQuestionCell(it),
+                                  render: (_2: unknown, it: DupPreviewItem) => renderDuplicateQuestionCell(it),
                                 },
                                 ...(canWrite || canDelete
                                   ? [
@@ -3167,7 +3211,7 @@ export default function QuestionsPage() {
                                       title: 'Xử lý',
                                       key: 'actions',
                                       width: 120,
-                                      render: (_2: unknown, it: any) => {
+                                      render: (_2: unknown, it: DupPreviewItem) => {
                                         const locked = !!rowById.get(it.id)?.isLockedNow;
                                         const tip = locked
                                           ? 'Câu hỏi đang được dùng trong đề và đề đang trong thời gian làm bài, không thể cập nhật hoặc xóa'
@@ -3265,7 +3309,7 @@ export default function QuestionsPage() {
                 disabled={dupResolving}
               >
                 <Space direction="vertical" style={{ width: '100%' }}>
-                  {(dupResolveGroup.items || []).map((it: any) => (
+                  {(dupResolveGroup.items || []).map((it: DupPreviewItem) => (
                     <Radio key={it.id} value={it.id}>
                       <Space direction="vertical" size={0}>
                         <Typography.Text style={{ fontSize: 12 }}>{it.preview || it.id}</Typography.Text>
