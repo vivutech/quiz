@@ -190,28 +190,30 @@ export class ExamsService {
       data.availableUntil = dto.availableUntil ? new Date(dto.availableUntil) : null;
     }
 
-    const updated = await this.prisma.exam.update({
-      where: { id },
-      data,
-    });
+    // Run exam update and department replacement atomically so a partial
+    // failure (e.g. an invalid departmentId) never leaves the exam in an
+    // inconsistent state.
+    const { isDynamic: isDynamicAfter } = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.exam.update({ where: { id }, data });
 
-    if (dto.departmentIds !== undefined) {
-      const deptIds = [...new Set(dto.departmentIds)];
-      await this.prisma.$transaction(async (tx) => {
+      if (dto.departmentIds !== undefined) {
+        const deptIds = [...new Set(dto.departmentIds)];
         await tx.examDepartment.deleteMany({ where: { examId: id } });
         if (deptIds.length) {
           await tx.examDepartment.createMany({
             data: deptIds.map((departmentId) => ({ examId: id, departmentId })),
           });
         }
-      });
-    }
+      }
+
+      return updated;
+    });
 
     if (turningOffDynamic) {
       await this.deleteAutoDynamicSections(id);
     }
 
-    if (updated.isDynamic) {
+    if (isDynamicAfter) {
       const n = await this.prisma.examSection.count({ where: { examId: id } });
       if (n === 0) {
         await this.ensureDefaultDynamicSection(id);

@@ -16,24 +16,43 @@ export class MediaService {
     else where.parentId = parentId ?? null;
     if (q) where.name = { contains: q, mode: 'insensitive' };
 
-    const folders = await this.prisma.mediaFolder.findMany({ where, orderBy: { name: 'asc' } });
-    const rootCount = await this.prisma.media.count();
+    const [folders, rootCount] = await Promise.all([
+      this.prisma.mediaFolder.findMany({ where, orderBy: { name: 'asc' } }),
+      this.prisma.media.count(),
+    ]);
 
-    const foldersWithCount = await Promise.all(
-      folders.map(async (f) => {
-        const cnt = await this.prisma.media.count({ where: { folderId: f.id } });
-        const parts: string[] = [f.name];
-        let cur = f;
-        while (cur.parentId) {
-          const p = await this.prisma.mediaFolder.findUnique({ where: { id: cur.parentId } });
-          if (!p) break;
-          parts.unshift(p.name);
-          cur = p;
-        }
-        const path = parts.join('/');
-        return { ...f, count: cnt, path };
-      }),
-    );
+    if (folders.length === 0) return { rootCount, folders: [] };
+
+    // Batch-fetch file counts for all returned folders in one query (avoids N+1).
+    const countRows = await this.prisma.media.groupBy({
+      by: ['folderId'],
+      where: { folderId: { in: folders.map((f) => f.id) } },
+      _count: { id: true },
+    });
+    const countMap = new Map(countRows.map((r) => [r.folderId, r._count.id]));
+
+    // Collect all unique parent IDs across the result set, then load them in one query.
+    const parentIds = [...new Set(folders.map((f) => f.parentId).filter((id): id is string => !!id))];
+    const parentMap = new Map<string, { id: string; name: string; parentId: string | null }>();
+    if (parentIds.length > 0) {
+      const parents = await this.prisma.mediaFolder.findMany({
+        where: { id: { in: parentIds } },
+        select: { id: true, name: true, parentId: true },
+      });
+      for (const p of parents) parentMap.set(p.id, p);
+    }
+
+    const foldersWithCount = folders.map((f) => {
+      const parts: string[] = [f.name];
+      let curParentId = f.parentId;
+      while (curParentId) {
+        const p = parentMap.get(curParentId);
+        if (!p) break;
+        parts.unshift(p.name);
+        curParentId = p.parentId;
+      }
+      return { ...f, count: countMap.get(f.id) ?? 0, path: parts.join('/') };
+    });
 
     return { rootCount, folders: foldersWithCount };
   }
