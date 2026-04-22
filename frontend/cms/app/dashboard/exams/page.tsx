@@ -157,9 +157,13 @@ export default function ExamsPage() {
       okType: 'danger',
       cancelText: 'Hủy',
       onOk: async () => {
-        await apiFetch(`/exams/${exam.id}`, { method: 'DELETE' });
-        message.success('Đã xóa đề');
-        load();
+        try {
+          await apiFetch(`/exams/${exam.id}`, { method: 'DELETE' });
+          message.success('Đã xóa đề');
+          load();
+        } catch (e) {
+          message.error(e instanceof Error ? e.message : 'Không xóa được đề');
+        }
       },
     });
   };

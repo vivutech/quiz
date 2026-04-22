@@ -78,7 +78,7 @@ export default function FeedbacksPage() {
             title: 'Người gửi',
             width: 240,
             ellipsis: true,
-            render: (_, r) => `${r.user.fullName} (${r.user.email})`,
+            render: (_, r) => r.user ? `${r.user.fullName} (${r.user.email})` : '(người dùng đã bị xóa)',
           },
           { title: 'Nội dung', dataIndex: 'content', ellipsis: true },
           {

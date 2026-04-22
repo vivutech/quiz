@@ -554,6 +554,10 @@ export class ExamAttemptsService {
   }
 
   async submit(attemptId: string, userId: string) {
+    // Apply expiry first (same as saveAnswers) so a student can't nộp bài
+    // after the time limit by calling this endpoint directly.
+    await this.applyAttemptExpiryIfOverdue(attemptId);
+
     const att = await this.prisma.examAttempt.findUnique({
       where: { id: attemptId },
       include: {
@@ -562,6 +566,9 @@ export class ExamAttemptsService {
     });
     if (!att) throw new NotFoundException();
     if (att.userId !== userId) throw new ForbiddenException();
+    if (att.status === ExamAttemptStatus.EXPIRED) {
+      throw new BadRequestException('Lượt thi đã hết giờ, không thể nộp bài');
+    }
     if (att.status !== ExamAttemptStatus.IN_PROGRESS) {
       throw new BadRequestException('Đã nộp bài hoặc đã kết thúc');
     }

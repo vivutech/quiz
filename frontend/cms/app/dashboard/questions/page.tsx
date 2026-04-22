@@ -434,14 +434,18 @@ export default function QuestionsPage() {
   }, [open, editingId, form, message]);
 
   const loadMeta = useCallback(async () => {
-    const [c, t, g] = await Promise.all([
-      apiFetch<CategoryRow[]>('/categories'),
-      apiFetch<TopicOption[]>('/topics'),
-      apiFetch<TagRow[]>('/tags'),
-    ]);
-    setCategories(c);
-    setTopics(t);
-    setTags(g);
+    try {
+      const [c, t, g] = await Promise.all([
+        apiFetch<CategoryRow[]>('/categories'),
+        apiFetch<TopicOption[]>('/topics'),
+        apiFetch<TagRow[]>('/tags'),
+      ]);
+      setCategories(c);
+      setTopics(t);
+      setTags(g);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không tải được danh mục/chủ đề/tags');
+    }
   }, [message]);
 
   const load = useCallback(async () => {
@@ -457,7 +461,7 @@ export default function QuestionsPage() {
   }, [message]);
 
   useEffect(() => {
-    loadMeta().catch(() => undefined);
+    void loadMeta();
   }, [loadMeta]);
 
   /** Khi dupTopicId thay đổi (chọn chủ đề hoặc mở từ bộ lọc), đồng bộ danh mục theo chủ đề. */
@@ -465,7 +469,7 @@ export default function QuestionsPage() {
     if (!dupTopicId || !topics.length) return;
     const cat = topics.find((t) => t.id === dupTopicId)?.category?.id;
     if (cat) setDupCategoryId(cat);
-  }, [dupTopicId, topics.length]);
+  }, [dupTopicId, topics]);
 
   useEffect(() => {
     load();

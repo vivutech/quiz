@@ -69,7 +69,7 @@ export default function SystemLogsPage() {
           {
             title: 'Người dùng',
             ellipsis: true,
-            render: (_, r) => `${r.user.fullName} (${r.user.email})`,
+            render: (_, r) => r.user ? `${r.user.fullName} (${r.user.email})` : '(người dùng đã bị xóa)',
           },
           { title: 'Hành động', dataIndex: 'action', width: 110 },
           { title: 'Endpoint', dataIndex: 'endpoint', ellipsis: true },

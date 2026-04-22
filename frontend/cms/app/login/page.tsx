@@ -3,10 +3,11 @@
 import { LockOutlined, SafetyCertificateOutlined, UserOutlined } from '@ant-design/icons';
 import { App, Button, Card, Form, Input, Typography } from 'antd';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { login, setSessionUser, setToken } from '@/lib/api';
 
-export default function LoginPage() {
+/** Inner component — must be wrapped in <Suspense> because it calls useSearchParams(). */
+function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [loading, setLoading] = useState(false);
@@ -126,5 +127,14 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Page default export — wraps LoginContent in Suspense to satisfy Next.js static rendering. */
+export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginContent />
+    </Suspense>
   );
 }
