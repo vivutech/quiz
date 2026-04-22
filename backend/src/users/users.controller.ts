@@ -4,8 +4,10 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { CreateUserDto } from './dto/create-user.dto';
 import { SetPasswordDto } from './dto/set-password.dto';
+import { UpdateMeDto } from './dto/update-me.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UsersService } from './users.service';
 
@@ -20,6 +22,18 @@ export class UsersController {
   @ApiOperation({ summary: 'Thông tin tài khoản hiện tại' })
   me(@CurrentUser('id') userId: string) {
     return this.users.findMe(userId);
+  }
+
+  @Patch('me')
+  @ApiOperation({ summary: 'Cập nhật hồ sơ cá nhân' })
+  updateMe(@CurrentUser('id') userId: string, @Body() dto: UpdateMeDto) {
+    return this.users.updateMe(userId, dto);
+  }
+
+  @Post('me/password')
+  @ApiOperation({ summary: 'Đổi mật khẩu (yêu cầu mật khẩu hiện tại)' })
+  changePassword(@CurrentUser('id') userId: string, @Body() dto: ChangePasswordDto) {
+    return this.users.changePassword(userId, dto);
   }
 
   @Get()

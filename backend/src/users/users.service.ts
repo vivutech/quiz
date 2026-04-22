@@ -1,7 +1,9 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { CreateUserDto } from './dto/create-user.dto';
+import { UpdateMeDto } from './dto/update-me.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 
 const publicSelect = {
@@ -27,6 +29,37 @@ export class UsersService {
       where: { id: userId },
       select: publicSelect,
     });
+  }
+
+  /** Self-service: update own profile (fullName / email / phone only). */
+  async updateMe(userId: string, dto: UpdateMeDto) {
+    const u = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    if (dto.email && dto.email.trim().toLowerCase() !== u.email) {
+      const clash = await this.prisma.user.findUnique({ where: { email: dto.email.trim().toLowerCase() } });
+      if (clash) throw new ConflictException('Email đã tồn tại');
+    }
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        fullName: dto.fullName,
+        email: dto.email?.trim().toLowerCase(),
+        phone: dto.phone,
+      },
+      select: publicSelect,
+    });
+  }
+
+  /** Self-service: change own password (requires current password). */
+  async changePassword(userId: string, dto: ChangePasswordDto) {
+    const u = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { id: true, passwordHash: true },
+    });
+    const valid = await bcrypt.compare(dto.currentPassword, u.passwordHash ?? '');
+    if (!valid) throw new BadRequestException('Mật khẩu hiện tại không đúng');
+    const passwordHash = await bcrypt.hash(dto.newPassword, 10);
+    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+    return { ok: true };
   }
 
   findAll() {

@@ -5,6 +5,10 @@ export type CmsPermission = string;
 export const ROUTE_PERMISSIONS: Record<string, CmsPermission[]> = {
   '/dashboard': [],
 
+  // Self-service: accessible by any authenticated CMS user (no special permission needed)
+  '/dashboard/profile': [],
+  '/dashboard/change-password': [],
+
   '/dashboard/categories': ['categories:read'],
   '/dashboard/topics': ['topics:read'],
   '/dashboard/tags': ['tags:read'],

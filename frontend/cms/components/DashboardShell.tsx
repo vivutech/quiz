@@ -11,6 +11,7 @@ import {
   FileSearchOutlined,
   FileTextOutlined,
   HomeOutlined,
+  KeyOutlined,
   LogoutOutlined,
   MenuOutlined,
   MenuFoldOutlined,
@@ -263,6 +264,8 @@ const PAGE_META: Record<string, PageMeta> = {
   '/dashboard/users': { title: 'Người dùng', parent: 'Quản trị & hỗ trợ' },
   '/dashboard/roles': { title: 'Roles & Permissions', parent: 'Quản trị & hỗ trợ' },
   '/dashboard/system-logs': { title: 'Nhật ký đăng nhập', parent: 'Quản trị & hỗ trợ' },
+  '/dashboard/profile': { title: 'Thông tin cá nhân', parent: 'Tài khoản' },
+  '/dashboard/change-password': { title: 'Đổi mật khẩu', parent: 'Tài khoản' },
 };
 
 function resolvePageMeta(pathname: string): PageMeta {
@@ -404,6 +407,19 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         </div>
       ),
       disabled: true,
+    },
+    { type: 'divider' as const },
+    {
+      key: 'profile',
+      icon: <UserOutlined />,
+      label: 'Thông tin cá nhân',
+      onClick: () => router.push('/dashboard/profile'),
+    },
+    {
+      key: 'change-password',
+      icon: <KeyOutlined />,
+      label: 'Đổi mật khẩu',
+      onClick: () => router.push('/dashboard/change-password'),
     },
     { type: 'divider' as const },
     {
