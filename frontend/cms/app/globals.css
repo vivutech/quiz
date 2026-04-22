@@ -282,18 +282,21 @@ body {
   color: #fff !important;
 }
 
-/* Collapsed mode: center icons */
-.cms-sider.is-collapsed .cms-sider-menu.ant-menu-dark.ant-menu-inline-collapsed {
-  padding: 10px 8px;
+/* Collapsed mode — let antd's inlineCollapsed handle icon centering;
+   only tune padding and icon colour. */
+.cms-sider-menu.ant-menu-dark.ant-menu-inline-collapsed {
+  padding: 10px 6px !important;
 }
-.cms-sider.is-collapsed .cms-sider-menu .ant-menu-item {
-  padding-inline: 0 !important;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+
+.cms-sider-menu.ant-menu-dark.ant-menu-inline-collapsed .ant-menu-item {
+  border-radius: 9px !important;
+  margin: 2px 0 !important;
+  padding-inline: calc(50% - 12px) !important; /* center the 24px icon */
 }
-.cms-sider.is-collapsed .cms-sider-menu .ant-menu-item-group-title {
-  display: none !important;
+
+.cms-sider-menu.ant-menu-dark.ant-menu-inline-collapsed .ant-menu-item-selected {
+  background: var(--cms-gradient) !important;
+  box-shadow: 0 4px 12px rgba(29, 143, 207, 0.35);
 }
 
 /* ── Sidebar Footer ───────────────────────────────────────────────────────── */

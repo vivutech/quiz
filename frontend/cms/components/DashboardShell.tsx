@@ -345,6 +345,29 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   );
   const selectedKeys = useMemo(() => [findSelectedKey(pathname, items)], [pathname, items]);
 
+  /**
+   * Flat icon-only menu for collapsed desktop sidebar.
+   * antd's `type:'group'` does NOT support inlineCollapsed — items inside
+   * groups are hidden instead of showing as icon-only with tooltips.
+   * Solution: extract leaf route items into a flat list; antd renders them
+   * correctly in collapsed mode with tooltip labels on hover.
+   */
+  const collapsedItems = useMemo((): MenuProps['items'] => {
+    const flat: NonNullable<MenuProps['items']> = [];
+    const walk = (nodes: MenuProps['items']) => {
+      if (!nodes) return;
+      for (const n of nodes) {
+        if (!n || typeof n !== 'object') continue;
+        const item = n as { key?: string; children?: MenuProps['items']; type?: string };
+        if (item.type === 'divider') continue;
+        if (item.children) { walk(item.children); continue; }
+        if (item.key && String(item.key).startsWith('/dashboard')) flat.push(n);
+      }
+    };
+    walk(items);
+    return flat;
+  }, [items]);
+
   const pageMeta = resolvePageMeta(pathname);
 
   if (!ready) {
@@ -417,7 +440,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         mode="inline"
         inlineCollapsed={collapsed && !forDrawer}
         selectedKeys={selectedKeys}
-        items={items}
+        items={collapsed && !forDrawer ? collapsedItems : items}
       />
 
       <div className={`cms-sider-footer ${collapsed && !forDrawer ? 'is-collapsed' : ''}`}>
