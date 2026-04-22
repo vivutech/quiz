@@ -41,7 +41,7 @@ import type { UploadFile } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { parseTsktExcel, type TsktParseResult } from '@/lib/excel-tskt-import';
-import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
+import { createSttColumnStatic } from '@/lib/table-stt';
 
 const { Text, Title, Paragraph } = Typography;
 
@@ -383,8 +383,8 @@ export default function ImportPage() {
       : 0
     : 0;
 
-  const columns = [
-    createSttColumn(),
+  const columns: import('antd/es/table').ColumnsType<ImportJob> = [
+    createSttColumnStatic<ImportJob>(),
     {
       title: 'Nguồn',
       dataIndex: 'source',
@@ -751,12 +751,17 @@ export default function ImportPage() {
           )
         }
       >
-        <Table
+        <Table<ImportJob>
           rowKey="id"
           columns={columns}
           dataSource={jobs}
           size="small"
-          {...bindAntTablePagination(jobs.length)}
+          pagination={{
+            pageSize: 10,
+            showSizeChanger: false,
+            hideOnSinglePage: true,
+            total: jobs.length,
+          }}
           onRow={(r) => ({
             style: { cursor: 'pointer' },
             onClick: () => setActiveJob(r),

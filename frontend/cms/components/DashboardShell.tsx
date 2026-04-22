@@ -3,22 +3,29 @@
 import {
   AppstoreOutlined,
   AuditOutlined,
+  BellOutlined,
   BookOutlined,
   CloudUploadOutlined,
   CommentOutlined,
+  DownOutlined,
   FileSearchOutlined,
   FileTextOutlined,
   HomeOutlined,
-  PictureOutlined,
   LogoutOutlined,
+  MenuOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  PictureOutlined,
   QuestionCircleOutlined,
+  RightOutlined,
+  SearchOutlined,
   SettingOutlined,
   TagsOutlined,
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
-import { App, Avatar, Dropdown, Layout, Menu, Typography } from 'antd';
+import { App, Avatar, Badge, Drawer, Dropdown, Grid, Input, Layout, Menu, Tooltip, Typography } from 'antd';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
@@ -27,6 +34,7 @@ import { canAccessPath } from '@/lib/permissions';
 
 const { Header, Sider, Content } = Layout;
 
+/** Walk the menu tree to find the deepest matching route key for the current pathname. */
 function findSelectedKey(pathname: string, items: MenuProps['items']): string {
   const paths: string[] = [];
   const walk = (nodes: MenuProps['items']) => {
@@ -145,9 +153,6 @@ function buildMenuItems(): MenuProps['items'] {
         </Link>
       ),
     },
-  ];
-
-  system.push(
     {
       key: '/dashboard/users',
       icon: <UserOutlined />,
@@ -175,7 +180,7 @@ function buildMenuItems(): MenuProps['items'] {
         </Link>
       ),
     },
-  );
+  ];
 
   return [
     {
@@ -187,37 +192,23 @@ function buildMenuItems(): MenuProps['items'] {
         </Link>
       ),
     },
+    { type: 'divider' },
     {
-      type: 'divider',
-    },
-    {
-      key: 'flow-bank',
-      icon: <BookOutlined />,
-      label: (
-        <span title="Luồng ngân hàng: danh mục → chủ đề → câu">
-          Ngân hàng câu
-        </span>
-      ),
+      key: 'group-bank',
+      type: 'group',
+      label: 'Ngân hàng câu hỏi',
       children: bank,
     },
     {
-      key: 'flow-exam',
-      icon: <FileTextOutlined />,
-      label: (
-        <span title="Luồng đề thi: soạn đề → học viên làm → chấm">
-          Đề thi &amp; chấm điểm
-        </span>
-      ),
+      key: 'group-exam',
+      type: 'group',
+      label: 'Đề thi & chấm điểm',
       children: exam,
     },
     {
-      key: 'flow-sys',
-      icon: <SettingOutlined />,
-      label: (
-        <span title="Đơn vị, phản hồi, tài khoản (ADMIN)">
-          Quản trị &amp; hỗ trợ
-        </span>
-      ),
+      key: 'group-sys',
+      type: 'group',
+      label: 'Quản trị & hỗ trợ',
       children: system,
     },
   ];
@@ -241,6 +232,7 @@ function filterMenuByAccess(perms: string[] | undefined, items: MenuProps['items
       if (!ok) continue;
       if (children && Array.isArray(children)) {
         const cleaned = children.filter(Boolean);
+        // For group/submenu nodes: drop entirely when no children remain.
         if (item.children && cleaned.length === 0 && !isRouteKey) {
           continue;
         }
@@ -254,31 +246,75 @@ function filterMenuByAccess(perms: string[] | undefined, items: MenuProps['items
   return walk(items);
 }
 
-const PAGE_TITLES: Record<string, string> = {
-  '/dashboard': 'Tổng quan',
-  '/dashboard/categories': '① Danh mục',
-  '/dashboard/topics': '② Chủ đề',
-  '/dashboard/tags': 'Tags',
-  '/dashboard/questions': 'Câu hỏi',
-  '/dashboard/import': 'Import câu (JSON)',
-  '/dashboard/exams': 'Đề thi',
-  '/dashboard/grading': 'Chấm bài',
-  '/dashboard/departments': 'Đơn vị',
-  '/dashboard/media': 'Thư viện Media',
-  '/dashboard/feedbacks': 'Phản hồi học viên',
-  '/dashboard/users': 'Người dùng',
-  '/dashboard/roles': 'Roles & Permissions',
-  '/dashboard/system-logs': 'Nhật ký đăng nhập',
+type PageMeta = { title: string; parent?: string; parentTitle?: string };
+
+const PAGE_META: Record<string, PageMeta> = {
+  '/dashboard': { title: 'Tổng quan' },
+  '/dashboard/categories': { title: '① Danh mục', parent: 'Ngân hàng câu hỏi' },
+  '/dashboard/topics': { title: '② Chủ đề', parent: 'Ngân hàng câu hỏi' },
+  '/dashboard/tags': { title: 'Tags', parent: 'Ngân hàng câu hỏi' },
+  '/dashboard/questions': { title: 'Câu hỏi', parent: 'Ngân hàng câu hỏi' },
+  '/dashboard/import': { title: 'Import câu (JSON)', parent: 'Ngân hàng câu hỏi' },
+  '/dashboard/exams': { title: 'Đề thi', parent: 'Đề thi & chấm điểm' },
+  '/dashboard/grading': { title: 'Chấm bài', parent: 'Đề thi & chấm điểm' },
+  '/dashboard/departments': { title: 'Đơn vị', parent: 'Quản trị & hỗ trợ' },
+  '/dashboard/media': { title: 'Thư viện Media', parent: 'Quản trị & hỗ trợ' },
+  '/dashboard/feedbacks': { title: 'Phản hồi học viên', parent: 'Quản trị & hỗ trợ' },
+  '/dashboard/users': { title: 'Người dùng', parent: 'Quản trị & hỗ trợ' },
+  '/dashboard/roles': { title: 'Roles & Permissions', parent: 'Quản trị & hỗ trợ' },
+  '/dashboard/system-logs': { title: 'Nhật ký đăng nhập', parent: 'Quản trị & hỗ trợ' },
 };
+
+function resolvePageMeta(pathname: string): PageMeta {
+  if (PAGE_META[pathname]) return PAGE_META[pathname];
+  const key = Object.keys(PAGE_META)
+    .filter((k) => pathname.startsWith(k + '/'))
+    .sort((a, b) => b.length - a.length)[0];
+  return key ? PAGE_META[key] : { title: 'sQUIZ CMS' };
+}
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { message } = App.useApp();
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.lg;
+
   const [ready, setReady] = useState(false);
   const [permissions, setPermissions] = useState<string[]>([]);
+  const [sessionUser, setSessionUserState] = useState<{
+    fullName?: string;
+    email?: string;
+    role?: string;
+  } | null>(null);
 
-  const [sessionUser, setSessionUserState] = useState<{ fullName?: string; email?: string; role?: string } | null>(null);
+  // Collapsed state persists across reloads on desktop.
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = localStorage.getItem('cms:sider-collapsed');
+      if (saved === '1') setCollapsed(true);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.setItem('cms:sider-collapsed', collapsed ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }, [collapsed]);
+
+  // Close mobile drawer on navigation.
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
 
   useEffect(() => {
     if (!getToken()) {
@@ -303,48 +339,20 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   // Build the full menu tree once — icons, labels, and hrefs are static. Only
   // the permission filter re-runs when `permissions` changes.
   const staticItems = useMemo(() => buildMenuItems(), []);
-  const items = useMemo(() => filterMenuByAccess(permissions, staticItems), [permissions, staticItems]);
+  const items = useMemo(
+    () => filterMenuByAccess(permissions, staticItems),
+    [permissions, staticItems],
+  );
   const selectedKeys = useMemo(() => [findSelectedKey(pathname, items)], [pathname, items]);
 
-  const autoOpenKeys = useMemo(() => {
-    const k = selectedKeys[0];
-    if (!k || !k.startsWith('/dashboard')) return [];
-    if (
-      k.startsWith('/dashboard/categories') ||
-      k.startsWith('/dashboard/topics') ||
-      k.startsWith('/dashboard/tags') ||
-      k.startsWith('/dashboard/questions') ||
-      k.startsWith('/dashboard/import')
-    ) {
-      return ['flow-bank'];
-    }
-    if (k.startsWith('/dashboard/exams') || k.startsWith('/dashboard/grading')) {
-      return ['flow-exam'];
-    }
-    if (
-      k.startsWith('/dashboard/departments') ||
-      k.startsWith('/dashboard/media') ||
-      k.startsWith('/dashboard/feedbacks') ||
-      k.startsWith('/dashboard/roles') ||
-      k.startsWith('/dashboard/users') ||
-      k.startsWith('/dashboard/system-logs')
-    ) {
-      return ['flow-sys'];
-    }
-    return [];
-  }, [selectedKeys]);
-  const [openKeys, setOpenKeys] = useState<string[]>(autoOpenKeys);
-
-  useEffect(() => {
-    // Khi đổi route, tự bung đúng 1 nhóm liên quan (không bung tất cả submenu mặc định).
-    setOpenKeys(autoOpenKeys);
-  }, [autoOpenKeys]);
+  const pageMeta = resolvePageMeta(pathname);
 
   if (!ready) {
     return (
       <div className="cms-loading-screen">
         <div className="cms-loading-inner">
           <div className="cms-loading-logo">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/logo.jpeg" alt="sQUIZ" width={40} height={40} />
           </div>
           <Typography.Text className="cms-loading-text">Đang tải…</Typography.Text>
@@ -354,144 +362,212 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   }
 
   const initials = sessionUser?.fullName
-    ? sessionUser.fullName.split(' ').map((w) => w[0]).slice(-2).join('').toUpperCase()
+    ? sessionUser.fullName
+        .split(' ')
+        .map((w) => w[0])
+        .slice(-2)
+        .join('')
+        .toUpperCase()
     : null;
 
-  return (
-    <Layout className="cms-root-layout">
-      {/* ── Sidebar ── */}
-      <Sider
-        breakpoint="lg"
-        collapsedWidth={0}
-        width={248}
-        className="cms-sider"
-      >
-        {/* Logo */}
-        <div className="cms-sider-logo">
-          <div className="cms-sider-logo-mark">
-            <img src="/logo.jpeg" alt="sQUIZ" width={32} height={32} />
-          </div>
+  const userMenu: MenuProps['items'] = [
+    {
+      key: 'info',
+      label: (
+        <div className="cms-user-info-popover">
+          <div className="cms-user-info-name">{sessionUser?.fullName || 'Quản trị viên'}</div>
+          <div className="cms-user-info-email">{sessionUser?.email}</div>
+          {sessionUser?.role && <span className="cms-role-badge">{sessionUser.role}</span>}
+        </div>
+      ),
+      disabled: true,
+    },
+    { type: 'divider' as const },
+    {
+      key: 'out',
+      icon: <LogoutOutlined />,
+      label: 'Đăng xuất',
+      danger: true,
+      onClick: () => {
+        clearToken();
+        router.replace('/login');
+      },
+    },
+  ];
+
+  /** Shared sidebar content — reused between desktop <Sider> and mobile <Drawer>. */
+  const renderSidebarBody = (forDrawer: boolean) => (
+    <>
+      <div className={`cms-sider-logo ${collapsed && !forDrawer ? 'is-collapsed' : ''}`}>
+        <div className="cms-sider-logo-mark">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.jpeg" alt="sQUIZ" width={32} height={32} />
+        </div>
+        {(!collapsed || forDrawer) && (
           <div className="cms-sider-logo-text">
             <span className="cms-sider-product">sQUIZ CMS</span>
             <span className="cms-sider-tagline">Quản lý luyện thi</span>
           </div>
-        </div>
+        )}
+      </div>
 
-        {/* Nav */}
-        <Menu
-          className="cms-sider-menu"
-          theme="dark"
-          mode="inline"
-          openKeys={openKeys}
-          onOpenChange={(keys) => setOpenKeys(keys.map(String))}
-          selectedKeys={selectedKeys}
-          items={items}
-        />
+      <Menu
+        className="cms-sider-menu"
+        theme="dark"
+        mode="inline"
+        inlineCollapsed={collapsed && !forDrawer}
+        selectedKeys={selectedKeys}
+        items={items}
+      />
 
-        {/* User footer inside sidebar */}
-        <div className="cms-sider-footer">
-          <Avatar size={28} className="cms-sider-avatar">
-            {initials ?? <UserOutlined />}
-          </Avatar>
-          <div className="cms-sider-user-info">
-            <span className="cms-sider-user-name">{sessionUser?.fullName || 'Quản trị'}</span>
-            {sessionUser?.role && (
-              <span className="cms-sider-user-role">{sessionUser.role}</span>
+      <div className={`cms-sider-footer ${collapsed && !forDrawer ? 'is-collapsed' : ''}`}>
+        <Dropdown
+          trigger={['click']}
+          placement="topLeft"
+          menu={{ items: userMenu }}
+        >
+          <button className="cms-sider-user-btn" type="button" aria-label="Tài khoản">
+            <Avatar size={30} className="cms-sider-avatar">
+              {initials ?? <UserOutlined />}
+            </Avatar>
+            {(!collapsed || forDrawer) && (
+              <>
+                <div className="cms-sider-user-info">
+                  <span className="cms-sider-user-name">
+                    {sessionUser?.fullName || 'Quản trị'}
+                  </span>
+                  {sessionUser?.role && (
+                    <span className="cms-sider-user-role">{sessionUser.role}</span>
+                  )}
+                </div>
+                <DownOutlined className="cms-sider-user-chev" />
+              </>
             )}
-          </div>
-          <Dropdown
-            trigger={['click']}
-            placement="topRight"
-            menu={{
-              items: [
-                {
-                  key: 'info',
-                  label: (
-                    <div style={{ padding: '4px 0', minWidth: 180 }}>
-                      <div style={{ fontWeight: 600, fontSize: 13 }}>{sessionUser?.fullName}</div>
-                      <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.45)', marginTop: 2 }}>{sessionUser?.email}</div>
-                    </div>
-                  ),
-                  disabled: true,
-                },
-                { type: 'divider' as const },
-                {
-                  key: 'out',
-                  icon: <LogoutOutlined />,
-                  label: 'Đăng xuất',
-                  danger: true,
-                  onClick: () => { clearToken(); router.replace('/login'); },
-                },
-              ],
-            }}
-          >
-            <button className="cms-sider-footer-btn" aria-label="Tài khoản" type="button">
-              <SettingOutlined />
-            </button>
-          </Dropdown>
-        </div>
-      </Sider>
+          </button>
+        </Dropdown>
+      </div>
+    </>
+  );
+
+  return (
+    <Layout className="cms-root-layout">
+      {/* ── Desktop Sidebar ── */}
+      {!isMobile && (
+        <Sider
+          collapsible
+          collapsed={collapsed}
+          onCollapse={setCollapsed}
+          trigger={null}
+          width={248}
+          collapsedWidth={72}
+          className={`cms-sider ${collapsed ? 'is-collapsed' : ''}`}
+        >
+          {renderSidebarBody(false)}
+        </Sider>
+      )}
+
+      {/* ── Mobile Drawer ── */}
+      <Drawer
+        placement="left"
+        open={isMobile && mobileOpen}
+        onClose={() => setMobileOpen(false)}
+        width={280}
+        closeIcon={null}
+        styles={{
+          body: { padding: 0, background: 'var(--cms-sidebar-bg)', display: 'flex', flexDirection: 'column' },
+          header: { display: 'none' },
+          wrapper: { boxShadow: '0 0 40px rgba(0,0,0,0.35)' },
+        }}
+        rootClassName="cms-mobile-drawer"
+      >
+        {renderSidebarBody(true)}
+      </Drawer>
 
       {/* ── Main column ── */}
       <Layout className="cms-main-col">
-        {/* Topbar */}
         <Header className="cms-topbar">
           <div className="cms-topbar-left">
-            {/* Page title derived from pathname */}
-            <span className="cms-topbar-title">
-              {PAGE_TITLES[pathname] ?? PAGE_TITLES[
-                Object.keys(PAGE_TITLES).find((k) => pathname.startsWith(k + '/')) ?? ''
-              ] ?? 'sQUIZ CMS'}
-            </span>
+            {isMobile ? (
+              <button
+                type="button"
+                className="cms-topbar-iconbtn"
+                aria-label="Mở menu"
+                onClick={() => setMobileOpen(true)}
+              >
+                <MenuOutlined />
+              </button>
+            ) : (
+              <Tooltip title={collapsed ? 'Mở rộng' : 'Thu gọn'} mouseEnterDelay={0.4}>
+                <button
+                  type="button"
+                  className="cms-topbar-iconbtn"
+                  aria-label={collapsed ? 'Mở rộng sidebar' : 'Thu gọn sidebar'}
+                  onClick={() => setCollapsed((v) => !v)}
+                >
+                  {collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+                </button>
+              </Tooltip>
+            )}
+
+            <div className="cms-topbar-titleblock">
+              {pageMeta.parent && !isMobile && (
+                <span className="cms-topbar-crumbs">
+                  <span className="cms-topbar-crumb-parent">{pageMeta.parent}</span>
+                  <RightOutlined className="cms-topbar-crumb-sep" />
+                </span>
+              )}
+              <span className="cms-topbar-title">{pageMeta.title}</span>
+            </div>
           </div>
+
           <div className="cms-topbar-right">
+            {!isMobile && (
+              <Input
+                prefix={<SearchOutlined />}
+                placeholder="Tìm nhanh (câu hỏi, đề, người dùng)…"
+                className="cms-topbar-search"
+                allowClear
+                disabled
+              />
+            )}
+
+            <Tooltip title="Thông báo" mouseEnterDelay={0.4}>
+              <button type="button" className="cms-topbar-iconbtn" aria-label="Thông báo">
+                <Badge dot offset={[-2, 2]}>
+                  <BellOutlined />
+                </Badge>
+              </button>
+            </Tooltip>
+
+            <span className="cms-topbar-divider" aria-hidden />
+
             <Dropdown
               trigger={['click']}
               placement="bottomRight"
-              menu={{
-                items: [
-                  {
-                    key: 'info',
-                    label: (
-                      <div style={{ padding: '6px 4px', minWidth: 200 }}>
-                        <div style={{ fontWeight: 700, fontSize: 13 }}>{sessionUser?.fullName || 'Quản trị viên'}</div>
-                        <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.45)', marginTop: 2 }}>{sessionUser?.email}</div>
-                        {sessionUser?.role && (
-                          <span className="cms-role-badge">{sessionUser.role}</span>
-                        )}
-                      </div>
-                    ),
-                    disabled: true,
-                  },
-                  { type: 'divider' as const },
-                  {
-                    key: 'out',
-                    icon: <LogoutOutlined />,
-                    label: 'Đăng xuất',
-                    danger: true,
-                    onClick: () => { clearToken(); router.replace('/login'); },
-                  },
-                ],
-              }}
+              menu={{ items: userMenu }}
             >
               <button className="cms-topbar-user" type="button" aria-label="Tài khoản">
                 <Avatar size={32} className="cms-topbar-avatar">
                   {initials ?? <UserOutlined />}
                 </Avatar>
-                <div className="cms-topbar-user-info">
-                  <span className="cms-topbar-user-name">{sessionUser?.fullName || 'Quản trị'}</span>
-                  {sessionUser?.role && (
-                    <span className="cms-topbar-user-role">{sessionUser.role}</span>
-                  )}
-                </div>
+                {!isMobile && (
+                  <div className="cms-topbar-user-info">
+                    <span className="cms-topbar-user-name">
+                      {sessionUser?.fullName || 'Quản trị'}
+                    </span>
+                    {sessionUser?.role && (
+                      <span className="cms-topbar-user-role">{sessionUser.role}</span>
+                    )}
+                  </div>
+                )}
+                {!isMobile && <DownOutlined className="cms-topbar-user-chev" />}
               </button>
             </Dropdown>
           </div>
         </Header>
 
-        {/* Content */}
         <Content className="cms-page-content">
-          {children}
+          <div className="cms-page-content-inner">{children}</div>
         </Content>
       </Layout>
     </Layout>
