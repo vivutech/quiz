@@ -873,7 +873,7 @@ export default function DashboardPage() {
                     percent={s.students.attemptedRate != null ? Math.round(s.students.attemptedRate * 100) : 0}
                     strokeColor={{ '0%': C.blue, '100%': C.blueSoft }}
                     trailColor="rgba(0,0,0,0.06)"
-                    strokeWidth={10}
+                    size={{ height: 10 }}
                     showInfo={false}
                   />
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6 }}>

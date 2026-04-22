@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   App, Button, Card, Empty, Input, List, Breadcrumb,
-  Modal, Upload, Space, Typography, Checkbox, Dropdown, Menu, Tooltip, Drawer, Avatar
+  Modal, Upload, Space, Typography, Checkbox, Dropdown, Tooltip, Drawer, Avatar
 } from 'antd';
 import {
   AppstoreOutlined,
@@ -233,7 +233,11 @@ export default function MediaPage() {
     });
   };
 
-  async function handleCustomRequest({ file, onError, onSuccess }: any) {
+  async function handleCustomRequest({ file, onError, onSuccess }: {
+    file: File | string | Blob;
+    onError?: (error: Error) => void;
+    onSuccess?: (response: unknown) => void;
+  }) {
     try {
       if (!canWrite) {
         message.error('Bạn không có quyền upload media.');
@@ -244,6 +248,12 @@ export default function MediaPage() {
       if (f.size > 50 * MB) {
         message.error(`Tệp quá lớn! Giới hạn 50MB`);
         return onError?.(new Error('Too large'));
+      }
+      // Block SVG uploads — inline scripts in SVG cause XSS when rendered
+      // back via <img src=...>. PDFs and raster images are safe here.
+      if (f.type === 'image/svg+xml' || /\.svg$/i.test(f.name)) {
+        message.error('Không hỗ trợ file SVG (lý do: bảo mật). Hãy dùng PNG/JPG/WebP.');
+        return onError?.(new Error('SVG rejected'));
       }
 
       const user = getSessionUser();
@@ -326,12 +336,16 @@ export default function MediaPage() {
           </div>
           <div className="folder-actions-wrapper">
              <span className="folder-count">{folder.count ?? 0}</span>
-             <Dropdown trigger={['click']} overlay={
-               <Menu onClick={({ key, domEvent }) => handleMenuClick(key as string, { domEvent })}>
-                 <Menu.Item key="r" icon={<EditOutlined style={{ fontSize: 14 }} />}>Đổi tên</Menu.Item>
-                 <Menu.Item key="d" danger icon={<DeleteOutlined style={{ fontSize: 14 }} />}>Xóa</Menu.Item>
-               </Menu>
-             }>
+             <Dropdown
+               trigger={['click']}
+               menu={{
+                 items: [
+                   { key: 'r', icon: <EditOutlined style={{ fontSize: 14 }} />, label: 'Đổi tên' },
+                   { key: 'd', danger: true, icon: <DeleteOutlined style={{ fontSize: 14 }} />, label: 'Xóa' },
+                 ],
+                 onClick: ({ key, domEvent }) => handleMenuClick(key, { domEvent }),
+               }}
+             >
                <Button type="text" icon={<MoreOutlined style={{ fontSize: 14 }} />} onClick={e => e.stopPropagation()} />
              </Dropdown>
           </div>
@@ -393,12 +407,13 @@ export default function MediaPage() {
               <Input.Search placeholder="Tìm file..." style={{ width: 180 }} value={q} onChange={e => setQ(e.target.value)} />
 
               <Dropdown
-                overlay={(
-                  <Menu onClick={({ key }) => setSortOrder(key === 'oldest' ? 'oldest' : 'newest')}>
-                    <Menu.Item key="newest">Mới nhất</Menu.Item>
-                    <Menu.Item key="oldest">Cũ nhất</Menu.Item>
-                  </Menu>
-                )}
+                menu={{
+                  items: [
+                    { key: 'newest', label: 'Mới nhất' },
+                    { key: 'oldest', label: 'Cũ nhất' },
+                  ],
+                  onClick: ({ key }) => setSortOrder(key === 'oldest' ? 'oldest' : 'newest'),
+                }}
                 trigger={["click"]}
               >
                 <Button style={{ marginLeft: 8 }}>
@@ -406,28 +421,43 @@ export default function MediaPage() {
                 </Button>
               </Dropdown>
 
-              <Button.Group>
+              <Space.Compact>
                 <Button icon={<AppstoreOutlined style={{ fontSize: 14 }} />} onClick={() => setViewMode('grid')} type={viewMode === 'grid' ? 'primary' : 'default'} />
                 <Button icon={<UnorderedListOutlined style={{ fontSize: 14 }} />} onClick={() => setViewMode('list')} type={viewMode === 'list' ? 'primary' : 'default'} />
-              </Button.Group>
+              </Space.Compact>
             </Space>
           </div>
 
           <div className="breadcrumb-bar">
-             <Breadcrumb separator={<RightOutlined style={{ fontSize: 12, color: '#bfbfbf', marginTop: 4 }} />}>
-                <Breadcrumb.Item className="breadcrumb-link" onClick={() => setSelectedFolder(null)}>
-                   <Space size={4}><HomeOutlined style={{ fontSize: 14 }} /> <span>Gốc</span></Space>
-                </Breadcrumb.Item>
-                {breadcrumbs.map((bc, i) => (
-                   <Breadcrumb.Item
-                      key={i}
-                      className={bc.isLast ? '' : 'breadcrumb-link'}
-                      onClick={() => !bc.isLast && handleBreadcrumbClick(bc.path)}
-                   >
-                      {bc.name}
-                   </Breadcrumb.Item>
-                ))}
-             </Breadcrumb>
+             <Breadcrumb
+               separator={<RightOutlined style={{ fontSize: 12, color: '#bfbfbf', marginTop: 4 }} />}
+               items={[
+                 {
+                   title: (
+                     <span
+                       className="breadcrumb-link"
+                       onClick={() => setSelectedFolder(null)}
+                       style={{ cursor: 'pointer' }}
+                     >
+                       <Space size={4}><HomeOutlined style={{ fontSize: 14 }} /> <span>Gốc</span></Space>
+                     </span>
+                   ),
+                 },
+                 ...breadcrumbs.map((bc) => ({
+                   title: bc.isLast ? (
+                     <span>{bc.name}</span>
+                   ) : (
+                     <span
+                       className="breadcrumb-link"
+                       onClick={() => handleBreadcrumbClick(bc.path)}
+                       style={{ cursor: 'pointer' }}
+                     >
+                       {bc.name}
+                     </span>
+                   ),
+                 })),
+               ]}
+             />
           </div>
 
           <div className="file-display-area">

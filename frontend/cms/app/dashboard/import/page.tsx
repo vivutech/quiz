@@ -87,8 +87,29 @@ function loadJobs(): ImportJob[] {
   }
 }
 
+/**
+ * Persist job history. We cap both the number of jobs and the per-job error
+ * list so a pathological import (e.g. 5000 failing rows) cannot blow past the
+ * ~5MB localStorage quota and throw QuotaExceededError.
+ */
 function saveJobs(jobs: ImportJob[]) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(jobs.slice(0, 50)));
+  const MAX_JOBS = 50;
+  const MAX_ERRORS_PER_JOB = 100;
+  const trimmed = jobs.slice(0, MAX_JOBS).map((j) =>
+    j.errors.length > MAX_ERRORS_PER_JOB
+      ? { ...j, errors: [...j.errors.slice(0, MAX_ERRORS_PER_JOB), `… ${j.errors.length - MAX_ERRORS_PER_JOB} lỗi khác đã bị cắt bớt`] }
+      : j,
+  );
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Quota exceeded or private-mode storage disabled — drop oldest jobs and retry once.
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed.slice(0, 10)));
+    } catch {
+      /* give up silently; in-memory state is still authoritative */
+    }
+  }
 }
 
 function genId() {
@@ -125,6 +146,10 @@ export default function ImportPage() {
   const [creating, setCreating] = useState(false);
   const [activeJob, setActiveJob] = useState<ImportJob | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  // Guard setState calls inside long-running import loops so we don't warn
+  // "Can't perform a React state update on an unmounted component" if the
+  // user navigates away mid-import.
+  const mountedRef = useRef(true);
 
   // Load jobs + topics on mount
   useEffect(() => {
@@ -139,6 +164,11 @@ export default function ImportPage() {
         ),
       )
       .catch(() => {});
+
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+    };
   }, []);
 
   const upsertJob = useCallback((job: ImportJob) => {
@@ -169,10 +199,27 @@ export default function ImportPage() {
     abortRef.current = abort;
 
     try {
-      const resp = await fetch(url, { signal: abort.signal });
+      // Validate URL: only http(s). Rejects `file:`, `javascript:`, `data:` etc.
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(url);
+      } catch {
+        throw new Error('URL không hợp lệ.');
+      }
+      if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+        throw new Error('URL phải dùng giao thức http:// hoặc https://');
+      }
+
+      const resp = await fetch(parsedUrl.toString(), { signal: abort.signal });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data: JsonQuestion[] = await resp.json();
       if (!Array.isArray(data)) throw new Error('File JSON phải là mảng các object câu hỏi.');
+      // Bound the import size. 5000 is a sanity cap — legitimate bulk imports
+      // of larger files should go through the Excel flow with paging.
+      const MAX_ROWS = 5000;
+      if (data.length > MAX_ROWS) {
+        throw new Error(`File quá lớn (${data.length} câu). Giới hạn ${MAX_ROWS} câu/lần.`);
+      }
 
       job.total = data.length;
 
@@ -215,6 +262,7 @@ export default function ImportPage() {
       }
     }
 
+    if (!mountedRef.current) return;
     upsertJob({ ...job });
     setActiveJob({ ...job });
     setCreating(false);
@@ -279,6 +327,7 @@ export default function ImportPage() {
       job.errors.push(e instanceof Error ? e.message : String(e));
     }
 
+    if (!mountedRef.current) return;
     upsertJob({ ...job });
     setActiveJob({ ...job });
     setCreating(false);

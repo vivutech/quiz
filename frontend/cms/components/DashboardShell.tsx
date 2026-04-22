@@ -300,7 +300,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     }
   }, [ready, permissions, pathname, router, message]);
 
-  const items = useMemo(() => filterMenuByAccess(permissions, buildMenuItems()), [permissions]);
+  // Build the full menu tree once — icons, labels, and hrefs are static. Only
+  // the permission filter re-runs when `permissions` changes.
+  const staticItems = useMemo(() => buildMenuItems(), []);
+  const items = useMemo(() => filterMenuByAccess(permissions, staticItems), [permissions, staticItems]);
   const selectedKeys = useMemo(() => [findSelectedKey(pathname, items)], [pathname, items]);
 
   const autoOpenKeys = useMemo(() => {

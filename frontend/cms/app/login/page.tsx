@@ -35,25 +35,43 @@ export default function LoginPage() {
     if (searchParams.get('_auto') !== '1') return;
     if (autoRan.current) return;
     autoRan.current = true;
-    let attempts = 0;
-    const tryLogin = async () => {
+
+    const email = process.env.NEXT_PUBLIC_DEV_AUTOLOGIN_EMAIL;
+    const password = process.env.NEXT_PUBLIC_DEV_AUTOLOGIN_PASSWORD;
+    if (!email || !password) {
+      // Credential not configured — do nothing and let the user log in manually.
+      return;
+    }
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const tryLogin = async (attempt: number) => {
+      if (cancelled) return;
       try {
-        const res = await login('admin@squiz.local', 'Admin@123');
+        const res = await login(email, password);
+        if (cancelled) return;
         setToken(res.accessToken);
         setSessionUser(res.user);
         router.replace('/dashboard');
       } catch {
-        if (attempts < 8) {
-          attempts++;
-          setTimeout(tryLogin, 1000);
+        if (cancelled) return;
+        if (attempt < 8) {
+          timer = setTimeout(() => tryLogin(attempt + 1), 1000);
         } else {
           message.error('API chưa sẵn sàng — hãy đăng nhập thủ công.');
           setLoading(false);
         }
       }
     };
+
     setLoading(true);
-    tryLogin();
+    tryLogin(0);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 

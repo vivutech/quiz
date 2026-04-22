@@ -30,11 +30,17 @@ export function hasPerms(perms: string[] | undefined, required: CmsPermission[])
 }
 
 export function canAccessPath(perms: string[] | undefined, pathname: string): boolean {
+  // Public routes (e.g. /login) bypass the permission check.
+  if (!pathname.startsWith('/dashboard')) return true;
+
   const hit = Object.entries(ROUTE_PERMISSIONS)
     .filter(([base]) => pathname === base || pathname.startsWith(base + '/'))
     .sort((a, b) => b[0].length - a[0].length)[0];
-  if (!hit) return true;
-  const required = hit[1];
-  return hasPerms(perms, required);
+
+  // Unknown `/dashboard/*` routes are denied by default. This prevents a new
+  // page from inheriting the permissive `/dashboard: []` rule until it is
+  // explicitly listed above with the correct permission(s).
+  if (!hit) return false;
+  return hasPerms(perms, hit[1]);
 }
 
