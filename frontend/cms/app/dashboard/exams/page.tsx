@@ -3,11 +3,13 @@
 import {
   AppstoreTwoTone,
   CalendarTwoTone,
+  CheckSquareOutlined,
   ClockCircleTwoTone,
   DeleteOutlined,
   EditOutlined,
   EyeOutlined,
   FileTextTwoTone,
+  FilterOutlined,
   FormOutlined,
   NumberOutlined,
   PlusOutlined,
@@ -15,12 +17,13 @@ import {
   RocketOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
-import { App, Button, Card, Col, DatePicker, Divider, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { App, Badge, Button, Card, Col, DatePicker, Divider, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { DashboardActionBar } from '@/components/DashboardActionBar';
 import { DashboardListShell } from '@/components/DashboardListShell';
 import { apiFetch } from '@/lib/api';
@@ -54,6 +57,62 @@ function statusTagStyle(status: string): { color?: string; bg: string; border: s
   };
 }
 
+// ── Stat cell (shared with users page pattern) ────────────────────────────────
+function StatCell({
+  icon,
+  value,
+  label,
+  color,
+}: {
+  icon: ReactNode;
+  value: number;
+  label: string;
+  color: string;
+}) {
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        padding: '10px 14px',
+        background: `${color}0d`,
+        borderRadius: 10,
+        border: `1px solid ${color}22`,
+        height: '100%',
+        minWidth: 0,
+      }}
+    >
+      <div
+        style={{
+          width: 42,
+          height: 42,
+          borderRadius: 10,
+          background: `${color}18`,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color,
+          fontSize: 20,
+          flexShrink: 0,
+        }}
+      >
+        {icon}
+      </div>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 20, fontWeight: 700, lineHeight: 1.2, color: '#111' }}>
+          {value.toLocaleString('vi-VN')}
+        </div>
+        <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.5)', marginTop: 2, whiteSpace: 'nowrap' }}>
+          {label}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Page ───────────────────────────────────────────────────────────────────────
+
 export default function ExamsPage() {
   const router = useRouter();
   const { message } = App.useApp();
@@ -62,6 +121,20 @@ export default function ExamsPage() {
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
   const [open, setOpen] = useState(false);
   const [departments, setDepartments] = useState<Dept[]>([]);
+
+  // ── Search & filter ────────────────────────────────────────────────────────
+  const [searchText, setSearchText] = useState('');
+  const [filterStatus, setFilterStatus] = useState<string | undefined>(undefined);
+  const [filterDept, setFilterDept] = useState<string | undefined>(undefined);
+  const [filterOpen, setFilterOpen] = useState(false);
+
+  const activeFilterCount = [filterStatus, filterDept].filter(Boolean).length;
+
+  const resetFilters = () => {
+    setSearchText('');
+    setFilterStatus(undefined);
+    setFilterDept(undefined);
+  };
   const [form] = Form.useForm<{
     title: string;
     instruction?: string;
@@ -104,6 +177,31 @@ export default function ExamsPage() {
   useEffect(() => {
     loadDepartments();
   }, [loadDepartments]);
+
+  // ── Derived data ──────────────────────────────────────────────────────────
+  const stats = useMemo(
+    () => ({
+      total: rows.length,
+      published: rows.filter((r) => r.status === 'PUBLISHED').length,
+      draft: rows.filter((r) => r.status === 'DRAFT').length,
+      totalAttempts: rows.reduce((s, r) => s + (r._count?.attempts ?? 0), 0),
+    }),
+    [rows],
+  );
+
+  const filteredRows = useMemo(() => {
+    let result = rows;
+    if (searchText.trim()) {
+      const q = searchText.trim().toLowerCase();
+      result = result.filter((r) => r.title.toLowerCase().includes(q));
+    }
+    if (filterStatus) result = result.filter((r) => r.status === filterStatus);
+    if (filterDept)
+      result = result.filter((r) =>
+        r.examDepartments?.some((x) => x.department.id === filterDept),
+      );
+    return result;
+  }, [rows, searchText, filterStatus, filterDept]);
 
   const onCreate = async () => {
     try {
@@ -168,12 +266,125 @@ export default function ExamsPage() {
     });
   };
 
+  // ── Filter panel ──────────────────────────────────────────────────────────
+  const filterPanel = (
+    <div>
+      {/* Stats row */}
+      <Row gutter={[10, 10]} style={{ marginBottom: 14 }}>
+        <Col xs={12} sm={6}>
+          <StatCell
+            icon={<FileTextTwoTone twoToneColor={C.primary} />}
+            value={stats.total}
+            label="Tổng đề thi"
+            color={C.primary}
+          />
+        </Col>
+        <Col xs={12} sm={6}>
+          <StatCell
+            icon={<CheckSquareOutlined />}
+            value={stats.published}
+            label="Đã xuất bản"
+            color="#52c41a"
+          />
+        </Col>
+        <Col xs={12} sm={6}>
+          <StatCell
+            icon={<FormOutlined />}
+            value={stats.draft}
+            label="Bản nháp"
+            color="#fa8c16"
+          />
+        </Col>
+        <Col xs={12} sm={6}>
+          <StatCell
+            icon={<TeamOutlined />}
+            value={stats.totalAttempts}
+            label="Tổng lượt thi"
+            color="#722ed1"
+          />
+        </Col>
+      </Row>
+
+      {/* Search + toggle */}
+      <div style={{ display: 'flex', gap: 8 }}>
+        <Input
+          prefix={<span style={{ color: 'rgba(0,0,0,0.35)', marginRight: 4 }}>🔍</span>}
+          placeholder="Tìm theo tiêu đề đề thi..."
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
+          allowClear
+          style={{ flex: 1 }}
+        />
+        <Badge count={activeFilterCount} offset={[-4, 4]} size="small">
+          <Button
+            icon={<FilterOutlined />}
+            onClick={() => setFilterOpen((v) => !v)}
+            type={filterOpen || activeFilterCount > 0 ? 'primary' : 'default'}
+            ghost={!filterOpen && activeFilterCount > 0}
+          >
+            Bộ lọc{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+          </Button>
+        </Badge>
+      </div>
+
+      {/* Collapsible filter panel */}
+      {filterOpen && (
+        <div
+          style={{
+            marginTop: 10,
+            padding: '12px 14px',
+            background: 'rgba(0,0,0,0.02)',
+            borderRadius: 8,
+            border: '1px solid rgba(0,0,0,0.06)',
+          }}
+        >
+          <Row gutter={[10, 10]} align="middle">
+            <Col xs={24} sm={8} md={6}>
+              <Select
+                placeholder="Trạng thái"
+                allowClear
+                style={{ width: '100%' }}
+                value={filterStatus}
+                onChange={setFilterStatus}
+                options={[
+                  { value: 'PUBLISHED', label: 'Đã xuất bản' },
+                  { value: 'DRAFT', label: 'Bản nháp' },
+                  { value: 'ARCHIVED', label: 'Đã lưu trữ' },
+                ]}
+              />
+            </Col>
+            <Col xs={24} sm={8} md={8}>
+              <Select
+                placeholder="Đơn vị"
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                style={{ width: '100%' }}
+                value={filterDept}
+                onChange={setFilterDept}
+                options={departments.map((d) => ({ value: d.id, label: d.name }))}
+              />
+            </Col>
+            {activeFilterCount > 0 && (
+              <Col xs={24} sm={8} md={4}>
+                <Button block onClick={resetFilters} size="small">
+                  Xóa bộ lọc
+                </Button>
+              </Col>
+            )}
+          </Row>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <>
       <DashboardListShell
         icon={<FileTextTwoTone twoToneColor={C.primary} />}
         title="Đề thi"
         description="Tạo đề, gắn câu hỏi hoặc pool, xuất bản. Học viên chỉ thấy đề PUBLISHED và theo đơn vị (để trống = mọi đơn vị)."
+        filters={filterPanel}
         headerExtra={
           <Space size={10} wrap>
             <Button
@@ -212,19 +423,24 @@ export default function ExamsPage() {
         <Table<ExamRow>
           rowKey="id"
           loading={loading}
-          dataSource={rows}
+          dataSource={filteredRows}
           size="middle"
           scroll={{ x: 980 }}
           pagination={bindAntTablePagination(tablePg, setTablePg, {
             showSizeChanger: true,
             pageSizeOptions: ['10', '20', '40'],
-            showTotal: (total) => `${total} đề`,
+            showTotal: (total) =>
+              total !== rows.length ? `${total} / ${rows.length} đề` : `${total} đề`,
           })}
           locale={{
             emptyText: (
               <Empty
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description="Chưa có đề thi — nhấn Tạo đề để bắt đầu."
+                description={
+                  searchText || activeFilterCount > 0
+                    ? 'Không tìm thấy đề phù hợp.'
+                    : 'Chưa có đề thi — nhấn Tạo đề để bắt đầu.'
+                }
               />
             ),
           }}
