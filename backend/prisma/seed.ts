@@ -6,9 +6,12 @@ import {
   UserRole,
   UserStatus,
   ExamStatus,
+  ExamType,
   ExamDisplayMode,
   ExamAttemptStatus,
   FeedbackStatus,
+  ContestStatus,
+  ContestRankCriteria,
 } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import {
@@ -36,6 +39,18 @@ async function resetSeedBankAndExams() {
   const seedExamIds = seedExams.map((x) => x.id);
 
   await prisma.$transaction(async (tx) => {
+    // Xoá contest seed + internal exam của chúng (ExamAttempt.exam = Restrict nên phải xoá attempt trước).
+    const seedContestExams = await tx.exam.findMany({
+      where: { contest: { title: { startsWith: SEED_TAG } } },
+      select: { id: true },
+    });
+    if (seedContestExams.length) {
+      await tx.examAttempt.deleteMany({
+        where: { examId: { in: seedContestExams.map((x) => x.id) } },
+      });
+    }
+    await tx.contest.deleteMany({ where: { title: { startsWith: SEED_TAG } } });
+
     // Attempts liên quan seed exam (cascade xuống attempt_details, exam_attempt_questions, submission_files)
     if (seedExamIds.length) {
       await tx.examAttempt.deleteMany({ where: { examId: { in: seedExamIds } } });
@@ -62,8 +77,6 @@ async function resetSeedBankAndExams() {
       await tx.submissionFile.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
       await tx.attemptDetail.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
       await tx.examAttemptQuestion.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
-    }
-
 
       // Xoá câu hỏi seed
       await tx.question.deleteMany({ where: { id: { in: seedQuestionIds } } });
@@ -140,6 +153,7 @@ async function main() {
     { name: 'Ngô Bảo Châu', email: 'chau.ngo@squiz.local' },
   ];
 
+  const namedTeacherIds: string[] = [];
   let teacher;
   for (const data of teachersData) {
     teacher = await prisma.user.upsert({
@@ -154,6 +168,7 @@ async function main() {
         status: UserStatus.ACTIVE,
       },
     });
+    namedTeacherIds.push(teacher.id);
   }
 
   // --- 4. TẠO STUDENTS ---
@@ -170,6 +185,8 @@ async function main() {
     { name: 'Nguyễn Khánh Huyền', email: 'huyen.nguyen@squiz.local' },
   ];
 
+  // Collect all named student IDs so we can assign role links for them later.
+  const namedStudentIds: string[] = [];
   let student;
   for (const data of studentsData) {
     student = await prisma.user.upsert({
@@ -184,6 +201,7 @@ async function main() {
         status: UserStatus.ACTIVE,
       },
     });
+    namedStudentIds.push(student.id);
   }
 
   // Tạo lại các tài khoản mẫu cũ để đảm bảo các seed/test khác vẫn chạy được (nếu có xoá ở trên).
@@ -280,6 +298,11 @@ async function main() {
     { key: 'attempts:start', name: 'Lượt thi - start' },
     { key: 'attempts:write', name: 'Lượt thi - lưu bài' },
     { key: 'attempts:submit', name: 'Lượt thi - nộp bài' },
+    { key: 'contests:view', name: 'Cuộc thi - xem' },
+    { key: 'contests:create', name: 'Cuộc thi - tạo' },
+    { key: 'contests:update', name: 'Cuộc thi - sửa' },
+    { key: 'contests:delete', name: 'Cuộc thi - xoá' },
+    { key: 'contests:publish', name: 'Cuộc thi - publish/archive' },
   ] as const;
 
   for (const p of perms) {
@@ -341,6 +364,10 @@ async function main() {
       'grading:read',
       'grading:write',
       'attempts:read',
+      'contests:view',
+      'contests:create',
+      'contests:update',
+      'contests:publish',
     ],
   );
   const roleStudent = await upsertRole(
@@ -349,18 +376,23 @@ async function main() {
     ['storage:presign', 'attempts:start', 'attempts:write', 'attempts:submit'],
   );
 
-  // Gán role mặc định cho các user seed.
-  // Xoá các liên kết role cũ (idempotent) cho các user seed chính
-  await prisma.userRoleLink.deleteMany({ where: { userId: { in: [adminMain.id, adminLeNam.id, teacher.id, student.id] } } });
-  await prisma.userRoleLink.createMany({
-    data: [
-      { userId: adminMain.id, roleId: roleAdmin.id },
-      { userId: adminLeNam.id, roleId: roleAdmin.id },
-      { userId: teacher.id, roleId: roleTeacher.id },
-      { userId: student.id, roleId: roleStudent.id },
-    ],
-    skipDuplicates: true,
-  });
+  // Gán role mặc định cho TẤT CẢ các user seed (bao gồm named teachers và named students).
+  const allSeedUserIds = [
+    adminMain.id, adminLeNam.id,
+    teacher.id,   ...namedTeacherIds,
+    student.id,   ...namedStudentIds,
+  ];
+  await prisma.userRoleLink.deleteMany({ where: { userId: { in: allSeedUserIds } } });
+
+  const roleLinkData: { userId: string; roleId: string }[] = [
+    { userId: adminMain.id,  roleId: roleAdmin.id },
+    { userId: adminLeNam.id, roleId: roleAdmin.id },
+    { userId: teacher.id,    roleId: roleTeacher.id },
+    { userId: student.id,    roleId: roleStudent.id },
+    ...namedTeacherIds.map((id) => ({ userId: id, roleId: roleTeacher.id })),
+    ...namedStudentIds.map((id) => ({ userId: id, roleId: roleStudent.id })),
+  ];
+  await prisma.userRoleLink.createMany({ data: roleLinkData, skipDuplicates: true });
 
   // Default CMS roles/permissions (có thể chỉnh trong CMS và lưu vào DB).
   await prisma.appSetting.upsert({
@@ -2087,57 +2119,7 @@ async function main() {
     });
   }
 
-  const job = await prisma.importJob.findFirst({
-    where: { sourceFileUrl: { contains: 'seed-import-demo' } },
-  });
-  if (!job) {
-    await prisma.importJob.create({
-      data: {
-        createdById: adminMain.id,
-        status: ImportJobStatus.PENDING,
-        sourceFileUrl: 'https://example.com/seed-import-demo.xlsx',
-        resultSummary: { rows: 0, message: `${SEED_TAG} chờ xử lý` },
-      },
-    });
-  }
-
-  const jobDone = await prisma.importJob.findFirst({
-    where: { sourceFileUrl: { contains: 'seed-import-done' } },
-  });
-  if (!jobDone) {
-    await prisma.importJob.create({
-      data: {
-        createdById: teacher.id,
-        status: ImportJobStatus.DONE,
-        sourceFileUrl: 'https://example.com/seed-import-done.xlsx',
-        resultSummary: {
-          rows: 42,
-          inserted: 40,
-          skipped: 2,
-          message: `${SEED_TAG} import hoàn tất`,
-        },
-      },
-    });
-  }
-
-  const jobFail = await prisma.importJob.findFirst({
-    where: { sourceFileUrl: { contains: 'seed-import-fail' } },
-  });
-  if (!jobFail) {
-    await prisma.importJob.create({
-      data: {
-        createdById: teacher.id,
-        status: ImportJobStatus.FAILED,
-        sourceFileUrl: 'https://example.com/seed-import-fail.xlsx',
-        resultSummary: { rows: 0 },
-        errorReport: {
-          code: 'PARSE_ERROR',
-          message: 'Cột "Đáp án" thiếu ở dòng 3',
-          lines: [3, 7],
-        },
-      },
-    });
-  }
+  // NOTE: importJob model removed from schema — seed calls omitted.
 
   const seedLog = await prisma.systemLog.findFirst({ where: { action: 'SEED_INITIAL' } });
   if (!seedLog) {
@@ -2150,110 +2132,752 @@ async function main() {
     });
   }
 
-  // -----------------------
-  // Thêm một số đề mẫu khác để test đa dạng hơn (cấu hình cố định, không thay đổi theo lượt thi như đề động).
-  // -----------------------
-  const extraExamDefs: { suffix: string; qKeys: string[] }[] = [
-    { suffix: 'Đề kiểm tra Tiếng Anh — Ngữ pháp & Đọc hiểu', qKeys: ['SC1', 'MC1', 'ESS1'] },
-    { suffix: 'Đề kiểm tra Tiếng Anh — Từ vựng & Viết', qKeys: ['SC2', 'MC1', 'SEC2'] },
-    { suffix: 'Đề kiểm tra Mạng máy tính — Kiến thức cơ bản', qKeys: ['NET1', 'NET2', 'ESS1'] },
-    { suffix: 'Đề kiểm tra Cơ sở dữ liệu — SQL cơ bản', qKeys: ['DB1', 'DB2', 'ESS1'] },
-    { suffix: 'Đề kiểm tra Tin học văn phòng — Excel cơ bản', qKeys: ['OFF1', 'OFF2', 'ESS1'] },
-    { suffix: 'Đề kiểm tra Tin học văn phòng — Word & Excel', qKeys: ['WORD1', 'SC1', 'ESS1'] },
-    { suffix: 'Đề kiểm tra Bảo hiểm — Sản phẩm & Quy định', qKeys: ['BH_P01', 'BH_P02', 'BH_L03'] },
-    { suffix: 'Đề kiểm tra Bảo hiểm — Tuân thủ & Chăm sóc khách', qKeys: ['BH_L01', 'BH_L02', 'BH_C01'] },
-    { suffix: 'Đề kiểm tra Tổng hợp — Kiến thức cơ bản', qKeys: ['LEGACY1', 'SC2', 'ESS1'] },
-    { suffix: 'Đề kiểm tra Nghe & Từ vựng', qKeys: ['LIST1', 'MC1', 'ESS1'] },
-  ];
+  // ═══════════════════════════════════════════════════════════
+  // 10 ĐỀ THI THỬ MẪU — đa chủ đề, đa dạng cấu trúc
+  // ═══════════════════════════════════════════════════════════
 
-  const extraExamTitles: string[] = [];
-
-  for (const def of extraExamDefs) {
-    const title = `${SEED_TAG} ${def.suffix}`;
+  /** Helper tạo đề nhanh nếu chưa tồn tại */
+  async function mkMockExam(opts: {
+    suffix: string;
+    instruction: string;
+    type: ExamType;
+    timeLimitMins: number;
+    maxAttemptsPerUser?: number;
+    displayMode?: ExamDisplayMode;
+    deptIds?: string[];
+    sections: {
+      code: string;
+      title: string;
+      instruction?: string;
+      timeLimitMins?: number | null;
+      maxScore: number;
+      questions: { key: string; points: number }[];
+    }[];
+  }) {
+    const title = `${SEED_TAG} ${opts.suffix}`;
     let ex = await prisma.exam.findFirst({ where: { title } });
     if (!ex) {
       ex = await prisma.exam.create({
         data: {
           title,
-          instruction: 'Đề thi mẫu gồm câu trắc nghiệm (1 hoặc nhiều đáp án) và câu tự luận.',
-          timeLimitMins: 20,
+          instruction: opts.instruction,
+          type: opts.type,
+          timeLimitMins: opts.timeLimitMins,
+          maxAttemptsPerUser: opts.maxAttemptsPerUser ?? null,
           isDynamic: false,
-          displayMode: ExamDisplayMode.ONE_BY_ONE,
+          displayMode: opts.displayMode ?? ExamDisplayMode.ONE_BY_ONE,
           status: ExamStatus.PUBLISHED,
           createdById: teacher.id,
+          ...(opts.deptIds?.length
+            ? { examDepartments: { create: opts.deptIds.map((id) => ({ departmentId: id })) } }
+            : {}),
         },
       });
-
-      // Lấy thông tin type của câu hỏi để phân section trắc nghiệm vs tự luận
-      const qEntries: { id: string; key: string; type?: QuestionType }[] = [];
-      for (const k of def.qKeys) {
-        const qid = pickQ(k);
-        if (!qid) continue;
-        const qrec = await prisma.question.findUnique({ where: { id: qid }, select: { type: true } });
-        qEntries.push({ id: qid, key: k, type: qrec?.type });
-      }
-
-      const nonEssay = qEntries.filter((e) => e.type !== QuestionType.ESSAY);
-      const essays = qEntries.filter((e) => e.type === QuestionType.ESSAY);
-
-      // Tạo section cho trắc nghiệm (nếu có)
-      let secIndex = 0;
-      if (nonEssay.length) {
-        const s1 = await prisma.examSection.create({
+      for (let si = 0; si < opts.sections.length; si++) {
+        const sec = opts.sections[si];
+        const dbSec = await prisma.examSection.create({
           data: {
             examId: ex.id,
-            orderIndex: secIndex++,
-            code: 'TN',
-            title: 'Phần I — Trắc nghiệm',
-            instruction: 'Trắc nghiệm (1 hoặc nhiều đáp án).',
-            timeLimitMins: 15,
-            maxScore: d(nonEssay.length),
+            orderIndex: si,
+            code: sec.code,
+            title: sec.title,
+            instruction: sec.instruction ?? null,
+            timeLimitMins: sec.timeLimitMins ?? null,
+            maxScore: d(sec.maxScore),
           },
         });
         let oi = 0;
-        for (const e of nonEssay) {
+        for (const q of sec.questions) {
+          const qid = pickQ(q.key);
+          if (!qid) continue;
           await prisma.examQuestion.create({
             data: {
               examId: ex.id,
-              sectionId: s1.id,
-              questionId: e.id,
+              sectionId: dbSec.id,
+              questionId: qid,
               orderIndex: oi++,
-              points: d(1),
-            },
-          });
-        }
-      }
-
-      // Tạo section cho tự luận (nếu có)
-      if (essays.length) {
-        const s2 = await prisma.examSection.create({
-          data: {
-            examId: ex.id,
-            orderIndex: secIndex++,
-            code: 'TL',
-            title: 'Phần II — Tự luận',
-            instruction: 'Tự luận ngắn.',
-            timeLimitMins: null,
-            maxScore: d(essays.length * 5),
-          },
-        });
-        let ei = 0;
-        for (const e of essays) {
-          await prisma.examQuestion.create({
-            data: {
-              examId: ex.id,
-              sectionId: s2.id,
-              questionId: e.id,
-              orderIndex: ei++,
-              points: d(5),
+              points: d(q.points),
             },
           });
         }
       }
     }
-
-    extraExamTitles.push(title);
+    return title;
   }
+
+  const extraExamTitles: string[] = [];
+
+  // ── ĐỀ 1: Tiếng Anh — Ngữ pháp & Từ vựng ──────────────────
+  extraExamTitles.push(await mkMockExam({
+    suffix: 'Tiếng Anh — Ngữ pháp & Từ vựng (15 phút)',
+    instruction:
+      'Đề thi thử kỹ năng Tiếng Anh cơ bản: ngữ pháp, từ vựng và nhận dạng lỗi sai. ' +
+      'Trắc nghiệm một đáp án, chọn phương án đúng nhất.',
+    type: ExamType.MOCK,
+    timeLimitMins: 15,
+    maxAttemptsPerUser: 3,
+    displayMode: ExamDisplayMode.ONE_BY_ONE,
+    deptIds: [deptIt.id],
+    sections: [
+      {
+        code: 'TN',
+        title: 'Phần I — Trắc nghiệm',
+        instruction: 'Chọn đáp án đúng nhất cho mỗi câu.',
+        timeLimitMins: 15,
+        maxScore: 5,
+        questions: [
+          { key: 'SC1',   points: 1 },
+          { key: 'SC2',   points: 1 },
+          { key: 'ERR1',  points: 1 },
+          { key: 'READ1', points: 1 },
+          { key: 'LIST1', points: 1 },
+        ],
+      },
+    ],
+  }));
+
+  // ── ĐỀ 2: Tiếng Anh — Đọc hiểu & Viết ─────────────────────
+  extraExamTitles.push(await mkMockExam({
+    suffix: 'Tiếng Anh — Đọc hiểu & Viết (20 phút)',
+    instruction:
+      'Đề thi thử tổng hợp kỹ năng Tiếng Anh: đọc hiểu, nghe, chọn nhiều đáp án và viết đoạn ngắn. ' +
+      'Phần tự luận chấm bởi giáo viên.',
+    type: ExamType.MOCK,
+    timeLimitMins: 20,
+    maxAttemptsPerUser: 3,
+    displayMode: ExamDisplayMode.ONE_BY_ONE,
+    deptIds: [deptIt.id],
+    sections: [
+      {
+        code: 'TN',
+        title: 'Phần I — Trắc nghiệm',
+        instruction: 'Trắc nghiệm đọc hiểu và nghe (có câu chọn nhiều đáp án, đánh dấu tất cả đúng).',
+        timeLimitMins: 13,
+        maxScore: 5,
+        questions: [
+          { key: 'READ1', points: 1 },
+          { key: 'LIST1', points: 1 },
+          { key: 'MC1',   points: 2 },
+          { key: 'SC2',   points: 1 },
+        ],
+      },
+      {
+        code: 'TL',
+        title: 'Phần II — Viết đoạn ngắn',
+        instruction: 'Viết đoạn văn tối thiểu 50 từ theo chủ đề đã cho.',
+        timeLimitMins: null,
+        maxScore: 5,
+        questions: [
+          { key: 'ESS1', points: 5 },
+        ],
+      },
+    ],
+  }));
+
+  // ── ĐỀ 3: Tiếng Anh tổng hợp đầy đủ ───────────────────────
+  extraExamTitles.push(await mkMockExam({
+    suffix: 'Tiếng Anh — Tổng hợp toàn diện (25 phút)',
+    instruction:
+      'Đề thi thử toàn diện Tiếng Anh: ngữ pháp, từ vựng, đọc hiểu, nghe, đa đáp án và tự luận. ' +
+      'Bao quát đầy đủ các kỹ năng cơ bản.',
+    type: ExamType.MOCK,
+    timeLimitMins: 25,
+    maxAttemptsPerUser: 5,
+    displayMode: ExamDisplayMode.ALL_IN_ONE,
+    deptIds: [deptIt.id],
+    sections: [
+      {
+        code: 'TN',
+        title: 'Phần I — Trắc nghiệm tổng hợp',
+        instruction: 'Đọc kỹ từng câu; câu đa đáp án ghi rõ "Chọn tất cả đúng".',
+        timeLimitMins: 18,
+        maxScore: 8,
+        questions: [
+          { key: 'SC1',   points: 1 },
+          { key: 'SC2',   points: 1 },
+          { key: 'ERR1',  points: 1 },
+          { key: 'READ1', points: 1 },
+          { key: 'LIST1', points: 1 },
+          { key: 'MC1',   points: 2 },
+        ],
+      },
+      {
+        code: 'TL',
+        title: 'Phần II — Tự luận',
+        instruction: 'Viết đoạn văn (50–80 từ). Đánh giá theo nội dung, ngữ pháp và từ vựng.',
+        timeLimitMins: null,
+        maxScore: 5,
+        questions: [
+          { key: 'ESS1', points: 5 },
+        ],
+      },
+    ],
+  }));
+
+  // ── ĐỀ 4: Tin học VP — Excel & Word ────────────────────────
+  extraExamTitles.push(await mkMockExam({
+    suffix: 'Tin học VP — Excel & Word cơ bản (10 phút)',
+    instruction:
+      'Đề luyện tập kỹ năng tin học văn phòng: hàm Excel, phím tắt và định dạng Word. ' +
+      'Mỗi câu chọn một đáp án đúng nhất.',
+    type: ExamType.PRACTICE,
+    timeLimitMins: 10,
+    displayMode: ExamDisplayMode.ALL_IN_ONE,
+    sections: [
+      {
+        code: 'TN',
+        title: 'Trắc nghiệm — Office',
+        instruction: 'Chọn đáp án đúng.',
+        timeLimitMins: 10,
+        maxScore: 3,
+        questions: [
+          { key: 'OFF1',  points: 1 },
+          { key: 'OFF2',  points: 1 },
+          { key: 'WORD1', points: 1 },
+        ],
+      },
+    ],
+  }));
+
+  // ── ĐỀ 5: Mạng máy tính ─────────────────────────────────────
+  extraExamTitles.push(await mkMockExam({
+    suffix: 'CNTT — Mạng máy tính (20 phút)',
+    instruction:
+      'Đề thi thử kiến thức mạng máy tính: tầng Transport, địa chỉ IP và khái niệm bảo mật nền tảng. ' +
+      'Có câu đa đáp án — chọn tất cả phương án đúng.',
+    type: ExamType.MOCK,
+    timeLimitMins: 20,
+    maxAttemptsPerUser: 3,
+    displayMode: ExamDisplayMode.ONE_BY_ONE,
+    deptIds: [deptIt.id],
+    sections: [
+      {
+        code: 'TN',
+        title: 'Phần I — Trắc nghiệm Mạng',
+        instruction: 'Câu đơn: chọn một đáp án. Câu đa đáp án: chọn tất cả đúng.',
+        timeLimitMins: 15,
+        maxScore: 5,
+        questions: [
+          { key: 'NET1', points: 1 },
+          { key: 'NET2', points: 2 },
+          { key: 'DB1',  points: 1 },
+          { key: 'SEC1', points: 1 },
+        ],
+      },
+    ],
+  }));
+
+  // ── ĐỀ 6: An toàn thông tin ─────────────────────────────────
+  extraExamTitles.push(await mkMockExam({
+    suffix: 'CNTT — An toàn thông tin (20 phút)',
+    instruction:
+      'Đề thi thử an toàn thông tin: nhận diện phát biểu sai, biện pháp bảo vệ tài khoản. ' +
+      'Gồm cả câu nhận dạng lỗi và câu tự luận ngắn.',
+    type: ExamType.MOCK,
+    timeLimitMins: 20,
+    maxAttemptsPerUser: 3,
+    displayMode: ExamDisplayMode.ONE_BY_ONE,
+    deptIds: [deptIt.id],
+    sections: [
+      {
+        code: 'TN',
+        title: 'Phần I — Trắc nghiệm ATTT',
+        instruction: 'Nhận diện phát biểu sai và chọn đáp án đúng.',
+        timeLimitMins: 12,
+        maxScore: 3,
+        questions: [
+          { key: 'SEC1', points: 1 },
+          { key: 'NET1', points: 1 },
+          { key: 'DB1',  points: 1 },
+        ],
+      },
+      {
+        code: 'TL',
+        title: 'Phần II — Tự luận ATTT',
+        instruction: 'Trả lời ngắn gọn, nêu đủ ý, có ví dụ thực tế.',
+        timeLimitMins: null,
+        maxScore: 5,
+        questions: [
+          { key: 'SEC2', points: 5 },
+        ],
+      },
+    ],
+  }));
+
+  // ── ĐỀ 7: Cơ sở dữ liệu ────────────────────────────────────
+  extraExamTitles.push(await mkMockExam({
+    suffix: 'CNTT — Cơ sở dữ liệu & SQL (20 phút)',
+    instruction:
+      'Đề thi thử kiến thức cơ sở dữ liệu: mệnh đề SQL, khóa chính và kết hợp kiến thức mạng cơ bản. ' +
+      'Có câu đa đáp án về thuộc tính khóa chính.',
+    type: ExamType.MOCK,
+    timeLimitMins: 20,
+    maxAttemptsPerUser: 3,
+    displayMode: ExamDisplayMode.ONE_BY_ONE,
+    deptIds: [deptIt.id],
+    sections: [
+      {
+        code: 'TN',
+        title: 'Phần I — Trắc nghiệm CSDL & Mạng',
+        instruction: 'Câu đơn chọn một đáp án; câu đa đáp án chọn tất cả đúng.',
+        timeLimitMins: 18,
+        maxScore: 6,
+        questions: [
+          { key: 'DB1',  points: 1 },
+          { key: 'DB2',  points: 2 },
+          { key: 'NET1', points: 1 },
+          { key: 'NET2', points: 2 },
+        ],
+      },
+    ],
+  }));
+
+  // ── ĐỀ 8: CNTT tổng hợp ────────────────────────────────────
+  extraExamTitles.push(await mkMockExam({
+    suffix: 'CNTT — Tổng hợp toàn diện (30 phút)',
+    instruction:
+      'Đề thi thử tổng hợp CNTT: mạng máy tính, an toàn thông tin, cơ sở dữ liệu và tin học văn phòng. ' +
+      'Kết hợp câu đơn, đa đáp án và tự luận.',
+    type: ExamType.MOCK,
+    timeLimitMins: 30,
+    maxAttemptsPerUser: 3,
+    displayMode: ExamDisplayMode.ONE_BY_ONE,
+    deptIds: [deptIt.id],
+    sections: [
+      {
+        code: 'TN',
+        title: 'Phần I — Trắc nghiệm CNTT',
+        instruction: 'Đọc kỹ câu hỏi; với câu đa đáp án hãy chọn tất cả phương án đúng.',
+        timeLimitMins: 22,
+        maxScore: 8,
+        questions: [
+          { key: 'NET1', points: 1 },
+          { key: 'NET2', points: 2 },
+          { key: 'DB1',  points: 1 },
+          { key: 'DB2',  points: 2 },
+          { key: 'SEC1', points: 1 },
+          { key: 'OFF1', points: 1 },
+        ],
+      },
+      {
+        code: 'TL',
+        title: 'Phần II — Tự luận ATTT',
+        instruction: 'Nêu ít nhất 3 biện pháp cụ thể; đánh giá theo tính đúng và thực tế.',
+        timeLimitMins: null,
+        maxScore: 5,
+        questions: [
+          { key: 'SEC2', points: 5 },
+        ],
+      },
+    ],
+  }));
+
+  // ── ĐỀ 9: BH — Sản phẩm & Nghiệp vụ ──────────────────────
+  extraExamTitles.push(await mkMockExam({
+    suffix: 'BH — Sản phẩm, Pháp lý & Nghiệp vụ (25 phút)',
+    instruction:
+      'Đề thi thử bảo hiểm: sản phẩm bảo hiểm nhân thọ, quy định pháp lý, tuân thủ và nghiệp vụ hợp đồng. ' +
+      'Có câu đơn, đa đáp án, nhận dạng sai và tự luận. Chấm theo đúng nghiệp vụ.',
+    type: ExamType.MOCK,
+    timeLimitMins: 25,
+    maxAttemptsPerUser: 3,
+    displayMode: ExamDisplayMode.ONE_BY_ONE,
+    sections: [
+      {
+        code: 'BH1',
+        title: 'Phần I — Kiến thức trắc nghiệm',
+        instruction: 'Trắc nghiệm đơn và đa đáp án. Câu nhận dạng sai: chọn phát biểu sai.',
+        timeLimitMins: 18,
+        maxScore: 10,
+        questions: [
+          { key: 'BH_P01',  points: 1 },
+          { key: 'BH_P02',  points: 2 },
+          { key: 'BH_P03',  points: 2 },
+          { key: 'BH_L01',  points: 1 },
+          { key: 'BH_L02',  points: 2 },
+          { key: 'BH_OP01', points: 1 },
+          { key: 'BH_OP02', points: 1 },
+        ],
+      },
+      {
+        code: 'BH2',
+        title: 'Phần II — Tự luận',
+        instruction: 'Trả lời ngắn, trọng tâm, đúng nghiệp vụ (4–8 câu).',
+        timeLimitMins: null,
+        maxScore: 5,
+        questions: [
+          { key: 'BH_L03', points: 5 },
+        ],
+      },
+    ],
+  }));
+
+  // ── ĐỀ 10: BH — Chứng chỉ đại lý toàn diện ────────────────
+  extraExamTitles.push(await mkMockExam({
+    suffix: 'BH — Thi thử Chứng chỉ Đại lý Bảo hiểm (45 phút)',
+    instruction:
+      'Đề thi thử toàn diện cho kỳ thi chứng chỉ đại lý bảo hiểm: bao phủ sản phẩm, pháp lý, ' +
+      'nghiệp vụ hợp đồng, tuân thủ, quy trình bán hàng và chăm sóc khách hàng sau bán. ' +
+      'Làm bài trung thực; câu tự luận chấm theo rubric nghiệp vụ.',
+    type: ExamType.MOCK,
+    timeLimitMins: 45,
+    maxAttemptsPerUser: 5,
+    displayMode: ExamDisplayMode.ONE_BY_ONE,
+    sections: [
+      {
+        code: 'BH1',
+        title: 'Phần I — Kiến thức trắc nghiệm (10 câu)',
+        instruction: 'Câu đơn chọn một đáp án đúng; câu đa đáp án chọn tất cả đúng; câu nhận dạng sai chọn phát biểu sai.',
+        timeLimitMins: 30,
+        maxScore: 15,
+        questions: [
+          { key: 'BH_P01',  points: 1 },
+          { key: 'BH_P02',  points: 2 },
+          { key: 'BH_P03',  points: 2 },
+          { key: 'BH_L01',  points: 1 },
+          { key: 'BH_L02',  points: 2 },
+          { key: 'BH_OP01', points: 1 },
+          { key: 'BH_OP02', points: 2 },
+          { key: 'BH_OP03', points: 2 },
+          { key: 'BH_S01',  points: 1 },
+          { key: 'BH_S02',  points: 1 },
+        ],
+      },
+      {
+        code: 'BH2',
+        title: 'Phần II — Tự luận nghiệp vụ (2 câu)',
+        instruction: 'Trả lời ngắn, trọng tâm, đúng nghiệp vụ. Mỗi câu tối thiểu 4 ý/câu.',
+        timeLimitMins: null,
+        maxScore: 10,
+        questions: [
+          { key: 'BH_L03', points: 5 },
+          { key: 'BH_C01', points: 5 },
+        ],
+      },
+    ],
+  }));
+
+  // ═══════════════════════════════════════════════════════════
+  // 5 CUỘC THI MẪU — đa chủ đề, đa dạng cấu hình
+  // ═══════════════════════════════════════════════════════════
+
+  /**
+   * Helper tạo 1 cuộc thi seed với internal exam nếu chưa tồn tại.
+   * - Tạo Contest record
+   * - Tạo internal Exam (type=CONTEST, contestId liên kết) + sections + slots câu hỏi
+   * - Publish cả hai (status PUBLISHED)
+   */
+  async function mkContest(opts: {
+    suffix: string;
+    shortDesc: string;
+    description?: string;
+    startAt: Date;
+    endAt: Date;
+    timeLimitMins: number;
+    displayMode?: ExamDisplayMode;
+    maxAttemptsPerUser?: number;
+    featured?: boolean;
+    announceAfterEnd?: boolean;
+    leaderboardEnabled?: boolean;
+    rankCriteria?: ContestRankCriteria;
+    topN?: number;
+    sections: {
+      code: string;
+      title: string;
+      instruction?: string;
+      timeLimitMins?: number | null;
+      maxScore: number;
+      questions: { key: string; points: number }[];
+    }[];
+  }) {
+    const title = `${SEED_TAG} ${opts.suffix}`;
+    const existing = await prisma.contest.findFirst({ where: { title } });
+    if (existing) return title;
+
+    // 1. Tạo Contest
+    const contest = await prisma.contest.create({
+      data: {
+        title,
+        shortDesc: opts.shortDesc,
+        description: opts.description ?? null,
+        startAt: opts.startAt,
+        endAt: opts.endAt,
+        timeLimitMins: opts.timeLimitMins,
+        displayMode: opts.displayMode ?? ExamDisplayMode.ONE_BY_ONE,
+        maxAttemptsPerUser: opts.maxAttemptsPerUser ?? null,
+        featured: opts.featured ?? false,
+        announceAfterEnd: opts.announceAfterEnd ?? false,
+        leaderboardEnabled: opts.leaderboardEnabled ?? true,
+        rankCriteria: opts.rankCriteria ?? ContestRankCriteria.SCORE,
+        topN: opts.topN ?? 10,
+        showOnHome: true,
+        showCountdown: true,
+        pickMode: 'FIXED',
+        status: ContestStatus.PUBLISHED,
+        createdById: adminMain.id,
+      },
+    });
+
+    // 2. Tạo internal Exam liên kết với contest (status PUBLISHED ngay)
+    const internalExam = await prisma.exam.create({
+      data: {
+        title: `[CONTEST] ${title}`,
+        type: ExamType.CONTEST,
+        status: ExamStatus.PUBLISHED,
+        timeLimitMins: opts.timeLimitMins,
+        displayMode: opts.displayMode ?? ExamDisplayMode.ONE_BY_ONE,
+        maxAttemptsPerUser: opts.maxAttemptsPerUser ?? null,
+        isDynamic: false,
+        contestId: contest.id,
+        createdById: adminMain.id,
+      },
+    });
+
+    // 3. Tạo sections + question slots
+    for (let si = 0; si < opts.sections.length; si++) {
+      const sec = opts.sections[si];
+      const dbSec = await prisma.examSection.create({
+        data: {
+          examId: internalExam.id,
+          orderIndex: si,
+          code: sec.code,
+          title: sec.title,
+          instruction: sec.instruction ?? null,
+          timeLimitMins: sec.timeLimitMins ?? null,
+          maxScore: d(sec.maxScore),
+        },
+      });
+      let oi = 0;
+      for (const q of sec.questions) {
+        const qid = pickQ(q.key);
+        if (!qid) continue;
+        await prisma.examQuestion.create({
+          data: {
+            examId: internalExam.id,
+            sectionId: dbSec.id,
+            questionId: qid,
+            orderIndex: oi++,
+            points: d(q.points),
+          },
+        });
+      }
+    }
+
+    return title;
+  }
+
+  const contestTitles: string[] = [];
+
+  // ── CUỘC THI 1: English Sprint — Đang diễn ra ──────────────
+  contestTitles.push(await mkContest({
+    suffix: 'English Sprint — Tháng 4/2026',
+    shortDesc: 'Cuộc thi tiếng Anh tốc độ dành cho toàn thể học viên — cơ hội lên bảng xếp hạng!',
+    description:
+      'Kiểm tra ngữ pháp, từ vựng, đọc hiểu và kỹ năng nghe cơ bản trong 20 phút. ' +
+      'Điểm cao nhất trong số các lượt thi hợp lệ được tính vào bảng xếp hạng. ' +
+      'Kết quả công bố ngay khi nộp bài.',
+    startAt: new Date('2026-04-20T00:00:00+07:00'),
+    endAt: new Date('2026-04-30T23:59:59+07:00'),
+    timeLimitMins: 20,
+    displayMode: ExamDisplayMode.ONE_BY_ONE,
+    maxAttemptsPerUser: 3,
+    featured: false,
+    announceAfterEnd: false,
+    leaderboardEnabled: true,
+    rankCriteria: ContestRankCriteria.SCORE,
+    topN: 10,
+    sections: [
+      {
+        code: 'EN',
+        title: 'Tiếng Anh — Trắc nghiệm tổng hợp',
+        instruction: 'Câu đơn chọn 1 đáp án; câu đa đáp án chọn tất cả đúng; câu nhận dạng lỗi chọn phát biểu sai.',
+        timeLimitMins: 20,
+        maxScore: 9,
+        questions: [
+          { key: 'SC1',   points: 1 },
+          { key: 'SC2',   points: 1 },
+          { key: 'ERR1',  points: 2 },
+          { key: 'READ1', points: 1 },
+          { key: 'LIST1', points: 1 },
+          { key: 'MC1',   points: 3 },
+        ],
+      },
+    ],
+  }));
+
+  // ── CUỘC THI 2: Olympic Tin học VP — Sắp diễn ra ───────────
+  contestTitles.push(await mkContest({
+    suffix: 'Olympic Tin học Văn phòng — Kỳ 1/2026',
+    shortDesc: 'Kiểm tra kỹ năng Excel & Word thực tế qua 20 câu hỏi ứng dụng.',
+    description:
+      'Cuộc thi dành cho học viên muốn chứng minh thành thạo bộ ứng dụng Office. ' +
+      'Câu hỏi bám sát các thao tác thực tế: hàm Excel, định dạng Word, phím tắt. ' +
+      'Top 5 điểm cao nhất được cấp chứng nhận hoàn thành.',
+    startAt: new Date('2026-04-26T08:00:00+07:00'),
+    endAt: new Date('2026-05-10T23:59:59+07:00'),
+    timeLimitMins: 15,
+    displayMode: ExamDisplayMode.ALL_IN_ONE,
+    maxAttemptsPerUser: 3,
+    featured: false,
+    announceAfterEnd: false,
+    leaderboardEnabled: true,
+    rankCriteria: ContestRankCriteria.SCORE,
+    topN: 5,
+    sections: [
+      {
+        code: 'OFFICE',
+        title: 'Tin học Văn phòng — Excel & Word',
+        instruction: 'Chọn đáp án đúng nhất cho mỗi câu hỏi.',
+        timeLimitMins: null,
+        maxScore: 6,
+        questions: [
+          { key: 'OFF1',  points: 2 },
+          { key: 'OFF2',  points: 2 },
+          { key: 'WORD1', points: 2 },
+        ],
+      },
+    ],
+  }));
+
+  // ── CUỘC THI 3: BH Chứng chỉ Đại lý — Featured, Sắp diễn ra ─
+  contestTitles.push(await mkContest({
+    suffix: 'Giải đấu Bảo hiểm — Chứng chỉ Đại lý Q2/2026',
+    shortDesc: 'Thi thử chứng chỉ đại lý bảo hiểm — bao phủ sản phẩm, pháp lý, nghiệp vụ & quy trình bán hàng.',
+    description:
+      'Cuộc thi đánh giá toàn diện kiến thức dành cho nhân viên kinh doanh bảo hiểm chuẩn bị ' +
+      'thi chứng chỉ đại lý. Đề gồm 10 câu trắc nghiệm và 2 câu tự luận nghiệp vụ (giám khảo chấm thủ công). ' +
+      'Thời gian làm bài 30 phút. Kết quả bảng xếp hạng công bố sau khi kỳ thi kết thúc. ' +
+      'Mỗi học viên chỉ được tham gia 1 lần — hãy chuẩn bị kỹ trước khi bắt đầu!',
+    startAt: new Date('2026-05-01T08:00:00+07:00'),
+    endAt: new Date('2026-05-20T17:00:00+07:00'),
+    timeLimitMins: 30,
+    displayMode: ExamDisplayMode.ONE_BY_ONE,
+    maxAttemptsPerUser: 1,
+    featured: true,
+    announceAfterEnd: true,
+    leaderboardEnabled: true,
+    rankCriteria: ContestRankCriteria.SCORE,
+    topN: 10,
+    sections: [
+      {
+        code: 'BH_TN',
+        title: 'Phần I — Trắc nghiệm Bảo hiểm (10 câu)',
+        instruction: 'Câu đơn chọn 1 đáp án đúng; câu đa đáp án chọn tất cả đúng; câu nhận dạng sai chọn phát biểu sai.',
+        timeLimitMins: 20,
+        maxScore: 15,
+        questions: [
+          { key: 'BH_P01',  points: 1 },
+          { key: 'BH_P02',  points: 2 },
+          { key: 'BH_P03',  points: 2 },
+          { key: 'BH_L01',  points: 1 },
+          { key: 'BH_L02',  points: 2 },
+          { key: 'BH_OP01', points: 1 },
+          { key: 'BH_OP02', points: 2 },
+          { key: 'BH_OP03', points: 2 },
+          { key: 'BH_S01',  points: 1 },
+          { key: 'BH_S02',  points: 1 },
+        ],
+      },
+      {
+        code: 'BH_TL',
+        title: 'Phần II — Tự luận Nghiệp vụ (2 câu)',
+        instruction: 'Trả lời ngắn, trọng tâm, đúng nghiệp vụ. Mỗi câu tối thiểu 4 ý. Giám khảo chấm thủ công.',
+        timeLimitMins: null,
+        maxScore: 10,
+        questions: [
+          { key: 'BH_L03', points: 5 },
+          { key: 'BH_C01', points: 5 },
+        ],
+      },
+    ],
+  }));
+
+  // ── CUỘC THI 4: CNTT Sprint — Đang diễn ra ─────────────────
+  contestTitles.push(await mkContest({
+    suffix: 'CNTT Sprint — Mạng & An toàn thông tin',
+    shortDesc: 'Đua top về mạng máy tính, an toàn thông tin và cơ sở dữ liệu — dành cho sinh viên CNTT.',
+    description:
+      'Cuộc thi ngắn gọn 25 phút dành cho sinh viên ngành CNTT. ' +
+      'Câu hỏi bao gồm: giao thức mạng, địa chỉ IP, bảo mật tài khoản, mệnh đề SQL và khóa chính. ' +
+      'Xếp hạng theo điểm số — điểm bằng nhau thì ai nộp sớm hơn xếp trước.',
+    startAt: new Date('2026-04-22T00:00:00+07:00'),
+    endAt: new Date('2026-05-08T23:59:59+07:00'),
+    timeLimitMins: 25,
+    displayMode: ExamDisplayMode.ONE_BY_ONE,
+    maxAttemptsPerUser: 2,
+    featured: false,
+    announceAfterEnd: false,
+    leaderboardEnabled: true,
+    rankCriteria: ContestRankCriteria.EARLIEST,
+    topN: 10,
+    sections: [
+      {
+        code: 'IT',
+        title: 'CNTT — Mạng, Bảo mật & Cơ sở dữ liệu',
+        instruction: 'Câu đơn chọn 1 đáp án; câu đa đáp án chọn tất cả đúng; câu nhận dạng sai chọn phát biểu sai.',
+        timeLimitMins: 25,
+        maxScore: 8,
+        questions: [
+          { key: 'NET1', points: 1 },
+          { key: 'NET2', points: 2 },
+          { key: 'SEC1', points: 2 },
+          { key: 'DB1',  points: 1 },
+          { key: 'DB2',  points: 2 },
+        ],
+      },
+    ],
+  }));
+
+  // ── CUỘC THI 5: Đại hội Kiến thức Tổng hợp — Featured ──────
+  contestTitles.push(await mkContest({
+    suffix: 'Đại hội Kiến thức Tổng hợp — Tháng 5/2026',
+    shortDesc: 'Cuộc thi lớn xuyên chủ đề: Tiếng Anh · CNTT · Bảo hiểm — Ai xuất sắc nhất toàn hệ thống?',
+    description:
+      'Kỳ thi tổng hợp hàng tháng, mở rộng cho toàn bộ học viên. Đề thi gồm 2 phần: ' +
+      '4 câu tiếng Anh và 6 câu CNTT + Bảo hiểm (tổng 10 câu, 30 phút). ' +
+      'Top 5 học viên xuất sắc được vinh danh và nhận phần thưởng từ nhà trường. ' +
+      'Mỗi học viên thi tối đa 2 lần — điểm cao nhất được tính.',
+    startAt: new Date('2026-05-05T08:00:00+07:00'),
+    endAt: new Date('2026-05-25T17:00:00+07:00'),
+    timeLimitMins: 30,
+    displayMode: ExamDisplayMode.ONE_BY_ONE,
+    maxAttemptsPerUser: 2,
+    featured: true,
+    announceAfterEnd: false,
+    leaderboardEnabled: true,
+    rankCriteria: ContestRankCriteria.SCORE,
+    topN: 5,
+    sections: [
+      {
+        code: 'EN',
+        title: 'Phần I — Tiếng Anh (4 câu)',
+        instruction: 'Chọn đáp án đúng. Câu đa đáp án chọn tất cả đúng.',
+        timeLimitMins: 10,
+        maxScore: 6,
+        questions: [
+          { key: 'SC1',   points: 1 },
+          { key: 'SC2',   points: 1 },
+          { key: 'ERR1',  points: 2 },
+          { key: 'READ1', points: 2 },
+        ],
+      },
+      {
+        code: 'CNTT_BH',
+        title: 'Phần II — CNTT & Bảo hiểm (6 câu)',
+        instruction: 'Câu đơn chọn 1 đáp án; câu đa đáp án chọn tất cả đúng; câu nhận dạng sai chọn phát biểu sai.',
+        timeLimitMins: 20,
+        maxScore: 9,
+        questions: [
+          { key: 'NET1',   points: 1 },
+          { key: 'DB1',    points: 1 },
+          { key: 'SEC1',   points: 2 },
+          { key: 'BH_P01', points: 2 },
+          { key: 'BH_L01', points: 1 },
+          { key: 'BH_OP01',points: 2 },
+        ],
+      },
+    ],
+  }));
 
   const flowLogs: [string, string, string][] = [
     [adminMain.id, 'SEED_FLOW_LOGIN', 'POST /api/auth/login'],
@@ -2297,6 +2921,7 @@ async function main() {
       demoOpenWindowMax2: openWindowAllTitle,
       extraExams: extraExamTitles,
     },
+    contests: contestTitles,
     docs: 'docs/flows/12-de-theo-don-vi-va-cua-so-thoi-gian.md',
   });
 }

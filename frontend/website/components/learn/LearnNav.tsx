@@ -2,29 +2,33 @@ import type { MenuProps } from 'antd';
 import { Menu } from 'antd';
 import Link from 'next/link';
 import {
+  BarChartOutlined,
+  BellOutlined,
   ClockCircleOutlined,
+  CustomerServiceOutlined,
+  FileTextOutlined,
   FormOutlined,
+  HomeOutlined,
   IdcardOutlined,
-  UnorderedListOutlined,
+  LineChartOutlined,
+  ReadOutlined,
+  SaveOutlined,
+  TrophyOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
 
-/** Luồng học viên: chọn đề → làm bài → xem lịch sử → hồ sơ / phản hồi */
+/** Luồng học viên */
 export const learnMenuItems: MenuProps['items'] = [
   {
-    key: 'flow-do',
-    label: <span>Làm bài &amp; kết quả</span>,
+    key: 'flow-main',
+    label: <span>Điều hướng chính</span>,
     icon: <FormOutlined />,
     children: [
-      {
-        key: '/learn',
-        icon: <UnorderedListOutlined />,
-        label: <Link href="/learn">Danh sách đề</Link>,
-      },
-      {
-        key: '/learn/history',
-        icon: <ClockCircleOutlined />,
-        label: <Link href="/learn/history">Lịch sử &amp; điểm</Link>,
-      },
+      { key: '/learn',             icon: <HomeOutlined />,     label: <Link href="/learn">Trang chủ</Link> },
+      { key: '/learn/practice',    icon: <ReadOutlined />,     label: <Link href="/learn/practice">Ôn luyện</Link> },
+      { key: '/learn/exams',       icon: <FileTextOutlined />, label: <Link href="/learn/exams">Thi thử</Link> },
+      { key: '/learn/contest',     icon: <TrophyOutlined />,   label: <Link href="/learn/contest">Cuộc thi</Link> },
+      { key: '/learn/leaderboard', icon: <BarChartOutlined />, label: <Link href="/learn/leaderboard">Bảng xếp hạng</Link> },
     ],
   },
   {
@@ -32,11 +36,12 @@ export const learnMenuItems: MenuProps['items'] = [
     label: <span>Tài khoản</span>,
     icon: <IdcardOutlined />,
     children: [
-      {
-        key: '/learn/profile',
-        icon: <IdcardOutlined />,
-        label: <Link href="/learn/profile">Hồ sơ &amp; phản hồi</Link>,
-      },
+      { key: '/learn/profile',       icon: <UserOutlined />,            label: <Link href="/learn/profile">Hồ sơ cá nhân</Link> },
+      { key: '/learn/results',       icon: <LineChartOutlined />,       label: <Link href="/learn/results">Kết quả học tập</Link> },
+      { key: '/learn/history',       icon: <ClockCircleOutlined />,     label: <Link href="/learn/history">Lịch sử làm bài</Link> },
+      { key: '/learn/saved',         icon: <SaveOutlined />,            label: <Link href="/learn/saved">Đề đã lưu</Link> },
+      { key: '/learn/notifications', icon: <BellOutlined />,            label: <Link href="/learn/notifications">Thông báo</Link> },
+      { key: '/learn/support',       icon: <CustomerServiceOutlined />, label: <Link href="/learn/support">Hỗ trợ</Link> },
     ],
   },
 ];
@@ -74,10 +79,9 @@ export function LearnNav({
     <Menu
       mode={mode}
       selectedKeys={selectedKeys}
-      defaultOpenKeys={['flow-do', 'flow-me']}
+      defaultOpenKeys={['flow-main', 'flow-me']}
       items={learnMenuItems}
       onClick={() => onNavigate?.()}
     />
   );
 }
-

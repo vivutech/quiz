@@ -23,6 +23,7 @@ import {
   SettingOutlined,
   TagsOutlined,
   TeamOutlined,
+  TrophyOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
@@ -112,6 +113,15 @@ function buildMenuItems(): MenuProps['items'] {
       label: (
         <Link href="/dashboard/exams" title="Tạo đề, phần thi, pool, matrix, xuất bản">
           Đề thi (tạo & xuất bản)
+        </Link>
+      ),
+    },
+    {
+      key: '/dashboard/contests',
+      icon: <TrophyOutlined />,
+      label: (
+        <Link href="/dashboard/contests" title="Tổ chức cuộc thi — chọn đề, thời gian, điều kiện">
+          Cuộc thi
         </Link>
       ),
     },
@@ -257,6 +267,7 @@ const PAGE_META: Record<string, PageMeta> = {
   '/dashboard/questions': { title: 'Câu hỏi', parent: 'Ngân hàng câu hỏi' },
   '/dashboard/import': { title: 'Import câu (JSON)', parent: 'Ngân hàng câu hỏi' },
   '/dashboard/exams': { title: 'Đề thi', parent: 'Đề thi & chấm điểm' },
+  '/dashboard/contests': { title: 'Cuộc thi', parent: 'Đề thi & chấm điểm' },
   '/dashboard/grading': { title: 'Chấm bài', parent: 'Đề thi & chấm điểm' },
   '/dashboard/departments': { title: 'Đơn vị', parent: 'Quản trị & hỗ trợ' },
   '/dashboard/media': { title: 'Thư viện Media', parent: 'Quản trị & hỗ trợ' },

@@ -1,8 +1,9 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { ExamStatus, Prisma } from '@prisma/client';
+import { ExamStatus, ExamType, Prisma } from '@prisma/client';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { userCanAccessExamByDepartments } from '../common/utils/exam-access.util';
 import { parseMatrixRows } from '../common/utils/matrix-config.util';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AddExamQuestionDto } from './dto/add-exam-question.dto';
 import { CreateExamDto } from './dto/create-exam.dto';
@@ -14,7 +15,10 @@ import { UpdateExamSectionDto } from './dto/update-section.dto';
 
 @Injectable()
 export class ExamsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   private async assertDepartmentIdsExist(ids: string[]) {
     if (!ids.length) return;
@@ -23,8 +27,11 @@ export class ExamsService {
     if (n !== uniq.length) throw new BadRequestException('Một hoặc nhiều đơn vị không tồn tại');
   }
 
-  async findAllForUser(user: AuthUser, status?: ExamStatus) {
+  async findAllForUser(user: AuthUser, status?: ExamStatus, type?: ExamType) {
     const where: Prisma.ExamWhereInput = {};
+    // Exam nào sở hữu bởi Contest là *internal exam* — chỉ truy cập qua
+    // module Cuộc thi, KHÔNG bao giờ xuất hiện ở danh sách "Đề thi".
+    where.contestId = null;
     if (user.role === 'STUDENT') {
       where.status = ExamStatus.PUBLISHED;
       if (user.departmentId) {
@@ -35,8 +42,17 @@ export class ExamsService {
       } else {
         where.examDepartments = { none: {} };
       }
+      // Học viên chỉ xem được PRACTICE + MOCK. CONTEST-type exams giờ là
+      // internal (đã bị filter ở contestId=null phía trên), nên nhánh này
+      // chỉ còn là lớp bảo vệ thừa.
+      if (!type) {
+        where.type = { in: [ExamType.PRACTICE, ExamType.MOCK] };
+      }
     } else if (status) {
       where.status = status;
+    }
+    if (type) {
+      where.type = type;
     }
     return this.prisma.exam.findMany({
       where,
@@ -44,6 +60,7 @@ export class ExamsService {
       select: {
         id: true,
         title: true,
+        type: true,
         status: true,
         timeLimitMins: true,
         maxAttemptsPerUser: true,
@@ -111,6 +128,7 @@ export class ExamsService {
     return this.prisma.exam.create({
       data: {
         title: dto.title,
+        type: dto.type ?? ExamType.PRACTICE,
         instruction: dto.instruction,
         timeLimitMins: dto.timeLimitMins ?? null,
         maxAttemptsPerUser: dto.maxAttemptsPerUser ?? null,
@@ -171,6 +189,7 @@ export class ExamsService {
 
     const data: Prisma.ExamUpdateInput = {
       title: dto.title,
+      type: dto.type,
       instruction: dto.instruction,
       timeLimitMins: dto.timeLimitMins,
       isDynamic: dto.isDynamic,
@@ -280,10 +299,39 @@ export class ExamsService {
         'Cần ít nhất một slot câu trong đề, hoặc đề động có matrix_config.rows và ít nhất một phần thi',
       );
     }
-    return this.prisma.exam.update({
+    const published = await this.prisma.exam.update({
       where: { id: exam.id },
       data: { status: ExamStatus.PUBLISHED },
+      include: {
+        examDepartments: { select: { departmentId: true } },
+      },
     });
+
+    // Fan-out thông báo tới học viên được quyền thấy đề này.
+    // Nếu không gán đơn vị nào → mọi học viên; có gán → chỉ các đơn vị đó.
+    const deptIds = published.examDepartments.map((x) => x.departmentId);
+    const recipients = await this.prisma.user.findMany({
+      where: {
+        role: 'STUDENT',
+        status: 'ACTIVE',
+        ...(deptIds.length > 0 ? { departmentId: { in: deptIds } } : {}),
+      },
+      select: { id: true },
+    });
+    const link = published.type === 'MOCK' ? '/learn/exams' : '/learn/practice';
+    const typeLabel = published.type === 'MOCK' ? 'Thi thử' : 'Đề luyện tập';
+    await this.notifications.tryCreateMany(
+      recipients.map((r) => r.id),
+      {
+        type: 'EXAM_PUBLISHED',
+        title: `${typeLabel} mới: ${published.title}`,
+        body: 'Đề vừa được xuất bản. Nhấn để bắt đầu làm bài.',
+        link,
+        data: { examId: published.id, examType: published.type },
+      },
+    );
+
+    return published;
   }
 
   async addSection(examId: string, dto: CreateExamSectionDto) {

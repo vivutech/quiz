@@ -1,8 +1,12 @@
 export type Dept = { id: string; name: string };
 
+/** Phân loại đề thi theo mục đích sử dụng (khớp enum backend). */
+export type ExamType = 'PRACTICE' | 'MOCK' | 'CONTEST';
+
 export type ExamRow = {
   id: string;
   title: string;
+  type: ExamType;
   status: string;
   timeLimitMins: number | null;
   displayMode: string;
