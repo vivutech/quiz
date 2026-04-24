@@ -844,10 +844,11 @@ body {
   z-index: 1;
 }
 
-/* Addon wrapper: overflow hidden để không lộ góc thừa */
+/* Addon wrapper: KHÔNG dùng overflow:hidden — nó clip mất border-right của button.
+   Button đã tự có border-radius riêng nên không cần addon clip góc. */
 .ant-input-search .ant-input-group-addon {
   border-radius: 0 8px 8px 0 !important;
-  overflow: hidden;
+  overflow: visible !important;
   padding: 0 !important;
 }
 
@@ -869,6 +870,7 @@ body {
 }
 .ant-input-search-small .ant-input-group-addon {
   border-radius: 0 6px 6px 0 !important;
+  overflow: visible !important;
 }
 .ant-input-search-small .ant-input-search-button.ant-btn {
   border-radius: 0 6px 6px 0 !important;
@@ -881,6 +883,7 @@ body {
 }
 .ant-input-search-large .ant-input-group-addon {
   border-radius: 0 10px 10px 0 !important;
+  overflow: visible !important;
 }
 .ant-input-search-large .ant-input-search-button.ant-btn {
   border-radius: 0 10px 10px 0 !important;
