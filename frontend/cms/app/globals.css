@@ -827,6 +827,65 @@ body {
 /* Tags */
 .ant-tag { border-radius: 6px !important; }
 
+/* ──────────────────────────────────────────────────────────────
+   Input.Search — unified control: input + button cùng bo góc
+   Vấn đề gốc: AntD v5 để affix-wrapper và search-button tự bo
+   góc riêng → nhìn như 2 element tách rời thay vì 1 group.
+   ────────────────────────────────────────────────────────────── */
+
+/* Input portion: chỉ bo góc TRÁI */
+.ant-input-search .ant-input-affix-wrapper {
+  border-radius: 8px 0 0 8px !important;
+  border-inline-end: none !important;
+}
+.ant-input-search .ant-input-affix-wrapper:hover,
+.ant-input-search .ant-input-affix-wrapper:focus-within {
+  border-inline-end: none !important;
+  z-index: 1;
+}
+
+/* Addon wrapper: overflow hidden để không lộ góc thừa */
+.ant-input-search .ant-input-group-addon {
+  border-radius: 0 8px 8px 0 !important;
+  overflow: hidden;
+  padding: 0 !important;
+}
+
+/* Search button: chỉ bo góc PHẢI, khớp chiều cao button chung */
+.ant-input-search .ant-input-search-button.ant-btn {
+  border-radius: 0 8px 8px 0 !important;
+  height: 34px !important;
+  border-inline-start: none !important;
+  box-shadow: none !important;
+}
+.ant-input-search .ant-input-search-button.ant-btn:hover {
+  border-inline-start: none !important;
+}
+
+/* size="small" variant */
+.ant-input-search-small .ant-input-affix-wrapper {
+  border-radius: 6px 0 0 6px !important;
+}
+.ant-input-search-small .ant-input-group-addon {
+  border-radius: 0 6px 6px 0 !important;
+}
+.ant-input-search-small .ant-input-search-button.ant-btn {
+  border-radius: 0 6px 6px 0 !important;
+  height: 28px !important;
+}
+
+/* size="large" variant */
+.ant-input-search-large .ant-input-affix-wrapper {
+  border-radius: 10px 0 0 10px !important;
+}
+.ant-input-search-large .ant-input-group-addon {
+  border-radius: 0 10px 10px 0 !important;
+}
+.ant-input-search-large .ant-input-search-button.ant-btn {
+  border-radius: 0 10px 10px 0 !important;
+  height: 42px !important;
+}
+
 /* Modal / Drawer */
 .ant-modal-content  { border-radius: var(--cms-radius-lg) !important; overflow: hidden; }
 .ant-drawer-content { border-radius: var(--cms-radius-lg) 0 0 var(--cms-radius-lg) !important; }
@@ -1193,6 +1252,42 @@ body {
   }
   .qb-statrow {
     gap: 6px 10px;
+  }
+}
+
+/* ── qb: compact icon-only secondary buttons at mid-width ────────────────── */
+@media (max-width: 900px) {
+  /* Hide button text labels, keep icons — saves horizontal space */
+  .qb-actions-secondary .ant-btn > span:not(.ant-btn-icon) {
+    display: none;
+  }
+  .qb-actions-secondary .ant-btn {
+    padding-inline: 9px !important;
+    min-width: 36px !important;
+  }
+}
+
+/* ── qb: stat groups stack vertically at mid-width ───────────────────────── */
+@media (min-width: 641px) and (max-width: 900px) {
+  .qb-statrow {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .qb-statgroup {
+    display: flex;      /* switch from inline-flex so width: 100% works */
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+  }
+  .qb-statgroup:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+  .qb-statgroup-sep {
+    display: none;
   }
 }
 

@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  AuditOutlined,
   CloudUploadOutlined,
   DeleteOutlined,
   EditOutlined,
@@ -1228,6 +1229,7 @@ export default function QuestionsPage() {
               <span className="qb-actions-secondary">
                 <Button
                   type="dashed"
+                  icon={<AuditOutlined />}
                   onClick={() => {
                     setDupCategoryId(filterCategoryId);
                     setDupTopicId(filterTopicId);
