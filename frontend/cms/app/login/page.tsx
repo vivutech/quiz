@@ -96,7 +96,7 @@ function LoginContent() {
             layout="vertical"
             requiredMark={false}
             onFinish={onFinish}
-            initialValues={{ email: 'admin@squiz.local' }}
+            initialValues={process.env.NODE_ENV === 'development' ? { email: 'admin@squiz.local' } : undefined}
             size="large"
           >
             <Form.Item

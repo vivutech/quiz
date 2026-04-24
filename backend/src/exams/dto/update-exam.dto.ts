@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { ExamDisplayMode, ExamStatus } from '@prisma/client';
+import { ExamDisplayMode, ExamStatus, ExamType } from '@prisma/client';
 import {
   IsArray,
   IsBoolean,
@@ -22,6 +22,11 @@ export class UpdateExamDto {
   @MinLength(1)
   @MaxLength(500)
   title?: string;
+
+  @ApiPropertyOptional({ enum: ExamType })
+  @IsOptional()
+  @IsEnum(ExamType)
+  type?: ExamType;
 
   @ApiPropertyOptional()
   @IsOptional()

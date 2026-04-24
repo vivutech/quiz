@@ -99,6 +99,7 @@ export default function AttemptPage() {
   const [loading, setLoading] = useState(true);
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [tick, setTick] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [lastSaveOk, setLastSaveOk] = useState<Date | null>(null);
   const [wsState, setWsState] = useState<'idle' | 'connected' | 'disconnected'>('idle');
@@ -443,6 +444,8 @@ export default function AttemptPage() {
   };
 
   const submit = async () => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       await flushSave(values, { silent: true });
       await apiFetch(`/attempts/${attemptId}/submit`, { method: 'POST' });
@@ -450,6 +453,8 @@ export default function AttemptPage() {
       await load();
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Lỗi nộp');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -1195,13 +1200,11 @@ export default function AttemptPage() {
                     </Space>
 
                     <Typography.Text style={{ fontSize: 16, fontWeight: 800 }}>
-                      Question {activeIndex + 1}: {active.eaq.snapshot?.content || ''}
+                      Câu {activeIndex + 1}: {active.eaq.snapshot?.content || ''}
                     </Typography.Text>
                   </Space>
 
                   {!done ? renderQOneByOne(active.eaq) : null}
-
-                  {null}
 
                   {done ? (
                     <Card type="inner" size="small" title="Kết quả câu này" styles={{ body: { padding: 12 } }}>
@@ -1242,7 +1245,7 @@ export default function AttemptPage() {
                         if (prev) setCurrentEaq(prev.eaq.id, 'prev');
                       }}
                     >
-                      Back
+                      Trước
                     </Button>
                     <Space>
                       <Button
@@ -1262,7 +1265,7 @@ export default function AttemptPage() {
                           boxShadow: '0 10px 26px rgba(29,143,207,0.30)',
                         }}
                       >
-                        NEXT
+                        Tiếp theo
                       </Button>
                     </Space>
                   </Space>
@@ -1273,6 +1276,8 @@ export default function AttemptPage() {
                         size="large"
                         type="primary"
                         icon={<SendOutlined />}
+                        loading={submitting}
+                        disabled={submitting}
                         onClick={submit}
                         style={{
                           borderRadius: 999,

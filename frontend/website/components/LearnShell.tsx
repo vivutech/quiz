@@ -1,25 +1,20 @@
 'use client';
 
-import { Button, Drawer, Layout, Space, theme, Typography } from 'antd';
+import { Drawer, Layout, Typography } from 'antd';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { clearToken, getSessionUser, getToken, type SessionUser } from '@/lib/api';
+import { apiFetch, clearToken, getSessionUser, getToken, type SessionUser } from '@/lib/api';
 import { LearnHeader } from '@/components/learn/LearnHeader';
 import { LearnNav } from '@/components/learn/LearnNav';
 import { LearnFooter } from '@/components/learn/LearnFooter';
-import { MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/icons';
 
 export function LearnShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? '/learn';
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
-  const [siderCollapsed, setSiderCollapsed] = useState(false);
-  const [isDesktop, setIsDesktop] = useState(false);
   const [sessionUser, setSessionUser] = useState<SessionUser | null>(null);
-  const {
-    token: { colorBgContainer, borderRadiusLG },
-  } = theme.useToken();
+  const [completedCount, setCompletedCount] = useState(0);
 
   useEffect(() => {
     if (!getToken()) {
@@ -28,23 +23,12 @@ export function LearnShell({ children }: { children: React.ReactNode }) {
     }
     setReady(true);
     setSessionUser(getSessionUser());
-  }, [router]);
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const mql = window.matchMedia('(min-width: 992px)');
-    const apply = () => setIsDesktop(mql.matches);
-    apply();
-    try {
-      mql.addEventListener('change', apply);
-      return () => mql.removeEventListener('change', apply);
-    } catch {
-      // Safari fallback
-      (mql as unknown as { addListener: (fn: () => void) => void; removeListener: (fn: () => void) => void }).addListener(apply);
-      return () =>
-        (mql as unknown as { addListener: (fn: () => void) => void; removeListener: (fn: () => void) => void }).removeListener(apply);
-    }
-  }, []);
+    // Fetch completed attempts count for Lv. badge (fire-and-forget)
+    apiFetch<{ id: string; status: string }[]>('/attempts/me')
+      .then(data => setCompletedCount(data.filter(a => a.status === 'COMPLETED').length))
+      .catch(() => { /* silently ignore */ });
+  }, [router]);
 
   if (!ready) {
     return (
@@ -64,10 +48,11 @@ export function LearnShell({ children }: { children: React.ReactNode }) {
 
   return (
     <Layout className="learnShell">
-      <Layout.Header className="learnHeader" style={{ background: colorBgContainer }}>
+      <Layout.Header className="learnHeader" style={{ background: '#ffffff' }}>
         <LearnHeader
           user={sessionUser}
-          showDrawerButton={!isDesktop}
+          pathname={pathname}
+          completedCount={completedCount}
           onOpenDrawer={() => setNavOpen(true)}
           onLogout={() => {
             clearToken();
@@ -77,42 +62,8 @@ export function LearnShell({ children }: { children: React.ReactNode }) {
       </Layout.Header>
 
       <Layout className="learnMain">
-        <Layout.Sider
-          className="learnSider"
-          width={260}
-          breakpoint="lg"
-          collapsed={siderCollapsed}
-          collapsedWidth={80}
-          trigger={null}
-          theme="light"
-        >
-          <div className="learnSiderInner">
-            <Space style={{ width: '100%', justifyContent: 'space-between' }} align="center">
-              {!siderCollapsed ? (
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  Điều hướng
-                </Typography.Text>
-              ) : (
-                <span />
-              )}
-              <Button
-                aria-label={siderCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
-                icon={siderCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-                type="text"
-                className="learnSiderToggle"
-                onClick={() => setSiderCollapsed((v) => !v)}
-              />
-            </Space>
-            <div style={{ marginTop: 8 }}>
-              <LearnNav pathname={pathname} />
-            </div>
-          </div>
-        </Layout.Sider>
-
         <Layout.Content className="learnContent">
-          <div className="learnSurface" style={{ borderRadius: borderRadiusLG }}>
-            <div className="learnSurfaceInner">{children}</div>
-          </div>
+          {children}
           <LearnFooter />
         </Layout.Content>
       </Layout>
@@ -123,7 +74,7 @@ export function LearnShell({ children }: { children: React.ReactNode }) {
         open={navOpen}
         onClose={() => setNavOpen(false)}
         styles={{ body: { padding: 0 } }}
-        width={320}
+        width={280}
       >
         <LearnNav pathname={pathname} onNavigate={() => setNavOpen(false)} />
       </Drawer>

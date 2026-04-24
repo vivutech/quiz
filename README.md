@@ -45,7 +45,17 @@ Hoặc: `npm install` ở root, rồi `npm install` trong `backend/`, `frontend/
 
 ## Setup database (migrate Prisma + seed mẫu)
 
-Cần file `.env` ở **thư mục gốc** (đã copy từ `env.example`).
+### Một lệnh (khuyến nghị)
+
+```bash
+bash scripts/setup-dev.sh
+```
+
+Script tự động: kiểm tra Node.js 20+, tạo `.env` từ `env.example` nếu chưa có, cài npm dependencies, chạy Prisma migrate, áp patch legacy, seed dữ liệu mẫu và in tóm tắt tài khoản khi xong.
+
+### Thủ công
+
+Cần file `.env` ở **thư mục gốc** (copy từ `env.example`):
 
 ```bash
 npm run setup
@@ -53,32 +63,65 @@ npm run setup
 
 Lệnh này chạy: `prisma generate` → `prisma db push` → `prisma db seed`.
 
-**Tài khoản seed (đăng nhập thử):**
+Để dùng migration tracking (thay vì db push):
 
-| Email | Mật khẩu | Vai trò |
-|--------|-----------|---------|
-| `admin@squiz.local` | `Admin@123` | ADMIN |
-| `le.nam@squiz.local` | `Admin@123` | ADMIN |
-| `teacher@squiz.local` | `Teacher@123` | TEACHER |
-| `chau.ngo@squiz.local` | `Teacher@123` | TEACHER |
-| `duc.nguyen@squiz.local` | `Teacher@123` | TEACHER |
-| `hanh.tran@squiz.local` | `Teacher@123` | TEACHER |
-| `tuan.dang@squiz.local` | `Teacher@123` | TEACHER |
-| `thao.pham@squiz.local` | `Teacher@123` | TEACHER |
-| `student@squiz.local` | `Student@123` | STUDENT |
-| `student2@squiz.local` | `Student@123` | STUDENT |
-| `anh.ho@squiz.local` | `Student@123` | STUDENT |
-| `anh.trinh@squiz.local` | `Student@123` | STUDENT |
-| `dung.dinh@squiz.local` | `Student@123` | STUDENT |
-| `han.ly@squiz.local` | `Student@123` | STUDENT |
-| `huyen.nguyen@squiz.local` | `Student@123` | STUDENT |
-| `linh.do@squiz.local` | `Student@123` | STUDENT |
-| `long.vu@squiz.local` | `Student@123` | STUDENT |
-| `mai.phan@squiz.local` | `Student@123` | STUDENT |
-| `quang.bui@squiz.local` | `Student@123` | STUDENT |
-| `thai.duong@squiz.local` | `Student@123` | STUDENT |
+```bash
+cd backend
+npx prisma migrate deploy
+npx prisma db seed
+```
 
-**Dữ liệu mẫu:** phòng ban, danh mục/chủ đề, tag, nhiều câu hỏi (trắc nghiệm một/một đa đáp, tự luận, tin học VP…), một **đề thi đã publish**, lượt làm bài mẫu, feedback, job import demo. Chạy lại `npm run setup` an toàn (seed idempotent theo tiền tố `SEED:`).
+### Tài khoản seed
+
+| Email | Mật khẩu | Vai trò | Ghi chú |
+|--------|-----------|---------|---------|
+| `admin@squiz.local` | `Admin@123` | ADMIN | Tài khoản quản trị chính |
+| `le.nam@squiz.local` | `Admin@123` | ADMIN | Admin thứ hai |
+| `teacher@squiz.local` | `Teacher@123` | TEACHER | |
+| `chau.ngo@squiz.local` | `Teacher@123` | TEACHER | |
+| `duc.nguyen@squiz.local` | `Teacher@123` | TEACHER | |
+| `hanh.tran@squiz.local` | `Teacher@123` | TEACHER | |
+| `tuan.dang@squiz.local` | `Teacher@123` | TEACHER | |
+| `thao.pham@squiz.local` | `Teacher@123` | TEACHER | |
+| `student@squiz.local` | `Student@123` | STUDENT | Có lượt thi COMPLETED |
+| `student2@squiz.local` | `Student@123` | STUDENT | Có lượt thi PENDING_GRADING |
+| `anh.ho@squiz.local` | `Student@123` | STUDENT | |
+| `anh.trinh@squiz.local` | `Student@123` | STUDENT | |
+| `dung.dinh@squiz.local` | `Student@123` | STUDENT | |
+| `han.ly@squiz.local` | `Student@123` | STUDENT | |
+| `huyen.nguyen@squiz.local` | `Student@123` | STUDENT | |
+| `linh.do@squiz.local` | `Student@123` | STUDENT | |
+| `long.vu@squiz.local` | `Student@123` | STUDENT | |
+| `mai.phan@squiz.local` | `Student@123` | STUDENT | |
+| `quang.bui@squiz.local` | `Student@123` | STUDENT | |
+| `thai.duong@squiz.local` | `Student@123` | STUDENT | |
+
+### Dữ liệu mẫu sau khi seed
+
+| Loại | Số lượng | Chi tiết |
+|------|---------|---------|
+| Phòng ban | 3 | Phòng Đào tạo, Khoa CNTT, Khoa Kinh tế |
+| RBAC | 35 permissions, 3 roles | ADMIN / TEACHER / STUDENT |
+| Câu hỏi | 30+ | Trắc nghiệm đơn/đa, tự luận, lỗi sai, đọc hiểu, nghe, tin học VP, bảo hiểm |
+| Đề thi (PRACTICE/MOCK) | 10 | Tiếng Anh (3), CNTT (3), BH (2), bảo hiểm pool/động (2) |
+| Đề thi nội bộ | 6+ | Tổng hợp, pool, động (matrix), draft, demo cửa sổ thời gian |
+| **Cuộc thi** | **6** | Xem chi tiết bên dưới |
+| Lượt thi mẫu | 4 | COMPLETED + PENDING_GRADING (student / student2) |
+| Ghi danh cuộc thi | 5 | 5 học viên đã ghi danh vào cuộc thi demo |
+| Feedback | 2 | PENDING + RESOLVED |
+
+**Cuộc thi mẫu:**
+
+| # | Tên | Trạng thái | Ghi chú |
+|---|-----|-----------|---------|
+| 1 | English Sprint — Tháng 4/2026 | **Đang diễn ra** | 20/4–30/4/2026, bảng XH điểm |
+| 2 | CNTT Sprint — Mạng & An toàn thông tin | **Đang diễn ra** | 22/4–8/5/2026, XH theo thời gian |
+| 3 | Olympic Tin học VP — Kỳ 1/2026 | **Sắp mở** (26/4) | Mở ghi danh, top 5 |
+| 4 | BH Chứng chỉ Đại lý Q2/2026 | **Sắp mở** (1/5), Featured | Mở ghi danh, 1 lượt, có tự luận |
+| 5 | Đại hội Kiến thức Tổng hợp — 5/2026 | **Sắp mở** (5/5), Featured | Tiếng Anh + CNTT + BH |
+| 6 | Demo Ghi danh & Nhắc giờ | **Bắt đầu sau ~24h** (seed) | 5 học viên đã ghi danh sẵn |
+
+Seed idempotent — chạy lại `npm run setup` / `bash scripts/setup-dev.sh` nhiều lần an toàn (tiền tố `SEED:`).
 
 ## Chạy toàn bộ dự án (API + CMS + Website)
 

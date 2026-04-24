@@ -217,7 +217,7 @@ export default function LandingPage() {
               },
             ].map((f) => (
               <Col xs={24} sm={12} lg={6} key={f.title}>
-                <Card className="landingFeatureCard" bordered>
+                <Card className="landingFeatureCard" variant="outlined">
                   <Space direction="vertical" size="small">
                     {f.icon}
                     <Typography.Title level={5} style={{ margin: 0 }}>

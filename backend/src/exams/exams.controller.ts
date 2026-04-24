@@ -11,7 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { ExamStatus } from '@prisma/client';
+import { ExamStatus, ExamType } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
@@ -38,8 +38,12 @@ export class ExamsController {
   @ApiOperation({
     summary: 'Danh sách đề (STUDENT: PUBLISHED + theo đơn vị; để trống đơn vị trên đề = mọi đơn vị)',
   })
-  findAll(@CurrentUser() user: AuthUser, @Query('status') status?: ExamStatus) {
-    return this.exams.findAllForUser(user, status);
+  findAll(
+    @CurrentUser() user: AuthUser,
+    @Query('status') status?: ExamStatus,
+    @Query('type') type?: ExamType,
+  ) {
+    return this.exams.findAllForUser(user, status, type);
   }
 
   @Get(':id')

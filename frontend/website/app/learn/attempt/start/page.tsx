@@ -1,73 +1,460 @@
 'use client';
 
-import { ArrowLeftOutlined } from '@ant-design/icons';
-import { Alert, Button, Space, Spin, Typography } from 'antd';
+import {
+  ArrowLeftOutlined,
+  BookOutlined,
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  ExclamationCircleOutlined,
+  FileTextOutlined,
+  InfoCircleOutlined,
+  PlayCircleOutlined,
+  WarningOutlined,
+} from '@ant-design/icons';
+import { Alert, Button, Spin, Tag, Typography } from 'antd';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 
+// ─── types ────────────────────────────────────────────────────────────────────
+
+type ExamSection = {
+  id: string;
+  code: string;
+  title: string;
+  instruction: string | null;
+  timeLimitMins: number | null;
+};
+
+type ExamQuestion = {
+  id: string;
+  questionId: string | null;
+  groupId: string | null;
+  group?: { id: string; code: string; pickCount: number } | null;
+  section?: { id: string; code: string; title: string } | null;
+};
+
+type ExamInfo = {
+  id: string;
+  title: string;
+  type: string;
+  status: string;
+  timeLimitMins: number | null;
+  maxAttemptsPerUser: number | null;
+  displayMode: string;
+  instruction: string | null;
+  contestId: string | null;
+  sections: ExamSection[];
+  examQuestions: ExamQuestion[];
+};
+
+type AttemptItem = {
+  id: string;
+  examId: string;
+  status: string;
+  startTime: string;
+  exam: { id: string; title: string };
+};
+
+// ─── helpers ──────────────────────────────────────────────────────────────────
+
+function examTypeLabel(type: string): string {
+  switch (type) {
+    case 'MOCK': return 'Thi thử';
+    case 'PRACTICE': return 'Ôn luyện';
+    case 'CONTEST': return 'Cuộc thi';
+    default: return type;
+  }
+}
+
+function examTypeColor(type: string): string {
+  switch (type) {
+    case 'MOCK': return 'blue';
+    case 'PRACTICE': return 'green';
+    case 'CONTEST': return 'orange';
+    default: return 'default';
+  }
+}
+
+function displayModeLabel(mode: string): string {
+  switch (mode) {
+    case 'ONE_BY_ONE': return 'Từng câu một';
+    case 'ALL_IN_ONE': return 'Toàn bộ bài';
+    default: return mode;
+  }
+}
+
+function countQuestionsForSection(
+  sectionId: string,
+  allQuestions: ExamQuestion[],
+): number {
+  return allQuestions
+    .filter((q) => q.section?.id === sectionId)
+    .reduce((acc, q) => acc + (q.questionId ? 1 : q.group?.pickCount ?? 0), 0);
+}
+
+function totalQuestions(exam: ExamInfo): number {
+  return exam.examQuestions.reduce(
+    (acc, q) => acc + (q.questionId ? 1 : q.group?.pickCount ?? 0),
+    0,
+  );
+}
+
+// ─── page ─────────────────────────────────────────────────────────────────────
+
+type PageState = 'loading' | 'ready' | 'starting' | 'error';
+
 function StartInner() {
   const sp = useSearchParams();
   const examId = sp?.get('examId') ?? null;
   const router = useRouter();
-  const [err, setErr] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+
+  const [pageState, setPageState]       = useState<PageState>('loading');
+  const [examInfo, setExamInfo]         = useState<ExamInfo | null>(null);
+  const [resumeId, setResumeId]         = useState<string | null>(null);   // IN_PROGRESS on THIS exam
+  const [activeOther, setActiveOther]   = useState<AttemptItem | null>(null); // IN_PROGRESS on DIFFERENT exam
+  const [loadError, setLoadError]       = useState<string | null>(null);
+  const [startError, setStartError]     = useState<string | null>(null);
 
   useEffect(() => {
     if (!examId) {
-      setErr('Thiếu mã đề (examId).');
-      setLoading(false);
+      setLoadError('Thiếu mã đề (examId).');
+      setPageState('error');
       return;
     }
     let cancelled = false;
     (async () => {
-      setLoading(true);
-      setErr(null);
+      setPageState('loading');
       try {
-        const att = await apiFetch<{ id: string }>(`/exams/${examId}/attempts/start`, { method: 'POST' });
-        if (!cancelled) router.replace(`/learn/attempt/${att.id}`);
+        const [exam, attempts] = await Promise.all([
+          apiFetch<ExamInfo>(`/exams/${examId}`),
+          apiFetch<AttemptItem[]>('/attempts/me'),
+        ]);
+        if (cancelled) return;
+
+        setExamInfo(exam);
+
+        const inProgress = attempts.filter((a) => a.status === 'IN_PROGRESS');
+        const same  = inProgress.find((a) => a.examId === examId);
+        const other = inProgress.find((a) => a.examId !== examId);
+
+        if (same)  setResumeId(same.id);
+        if (other) setActiveOther(other);
+
+        setPageState('ready');
       } catch (e) {
-        if (!cancelled) setErr(e instanceof Error ? e.message : 'Không bắt đầu được bài thi');
-      } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoadError(e instanceof Error ? e.message : 'Không tải được thông tin đề thi');
+          setPageState('error');
+        }
       }
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, [examId, router]);
+    return () => { cancelled = true; };
+  }, [examId]);
 
-  if (err) {
+  const handleStart = async () => {
+    if (!examId) return;
+    setPageState('starting');
+    setStartError(null);
+    try {
+      const att = await apiFetch<{ id: string }>(`/exams/${examId}/attempts/start`, { method: 'POST' });
+      router.replace(`/learn/attempt/${att.id}`);
+    } catch (e) {
+      setPageState('ready');
+      setStartError(e instanceof Error ? e.message : 'Không thể bắt đầu bài thi');
+    }
+  };
+
+  // ── contest exam guard ──
+  // Đề thuộc cuộc thi là internal exam — không cho học viên start trực
+  // tiếp, mà điều hướng sang trang Cuộc thi để gộp rule thời gian + BXH.
+  if (examInfo && (examInfo.contestId || examInfo.type === 'CONTEST')) {
     return (
-      <div style={{ maxWidth: 520, margin: '48px auto', padding: '0 16px' }}>
-        <Space direction="vertical" size="large" style={{ width: '100%' }}>
-          <Alert type="error" showIcon message="Không thể bắt đầu lượt thi" description={err} />
-          <Space wrap>
+      <div className="examWelcomeWrap">
+        <Link href="/learn" className="examWelcomeBack">
+          <ArrowLeftOutlined />
+          <span>Danh sách đề thi</span>
+        </Link>
+        <div className="examWelcomeCard">
+          <Alert
+            type="info"
+            showIcon
+            message="Đề này thuộc một cuộc thi"
+            description={
+              <>
+                Để tham gia, vui lòng mở trang{' '}
+                <strong>Cuộc thi</strong> — nơi hiển thị đầy đủ thời gian,
+                thể lệ và bảng xếp hạng.
+              </>
+            }
+            style={{ borderRadius: 10 }}
+          />
+          <div className="examWelcomeActions">
             <Link href="/learn">
-              <Button type="primary" icon={<ArrowLeftOutlined />}>
-                Về danh sách đề
+              <Button size="large" icon={<ArrowLeftOutlined />} className="examWelcomeBackBtn">
+                Quay lại
               </Button>
             </Link>
-            <Button onClick={() => router.refresh()}>Thử lại</Button>
-          </Space>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            Các lý do thường gặp: đề chưa đến giờ mở hoặc đã hết hạn, đã hết số lượt làm, hoặc đề không dành cho đơn vị
-            của tài khoản.
-          </Typography.Text>
-        </Space>
+            <Link href="/learn/contest">
+              <Button
+                type="primary"
+                size="large"
+                icon={<PlayCircleOutlined />}
+                className="examWelcomeStartBtn"
+              >
+                Vào trang Cuộc thi
+              </Button>
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }
 
-  return (
-    <div style={{ textAlign: 'center', padding: 48 }}>
-      <Space direction="vertical" size="middle">
+  // ── error state ──
+  if (pageState === 'error') {
+    return (
+      <div style={{ maxWidth: 520, margin: '60px auto', padding: '0 24px' }}>
+        <Alert
+          type="error"
+          showIcon
+          message="Không tải được thông tin đề thi"
+          description={loadError}
+          style={{ marginBottom: 16, borderRadius: 10 }}
+        />
+        <Link href="/learn">
+          <Button icon={<ArrowLeftOutlined />}>Về danh sách đề</Button>
+        </Link>
+      </div>
+    );
+  }
+
+  // ── loading state ──
+  if (pageState === 'loading' || !examInfo) {
+    return (
+      <div className="examWelcomeLoader">
         <Spin size="large" />
-        <Typography.Text type="secondary">
-          {loading ? 'Đang khởi tạo lượt thi…' : 'Đang chuyển trang…'}
-        </Typography.Text>
-      </Space>
+        <Typography.Text type="secondary">Đang tải thông tin bài thi…</Typography.Text>
+      </div>
+    );
+  }
+
+  // ── ready / starting ──
+  const qCount      = totalQuestions(examInfo);
+  const hasSections = examInfo.sections.length > 1;
+  const isStarting  = pageState === 'starting';
+  const blocked     = !!activeOther;
+
+  return (
+    <div className="examWelcomeWrap">
+
+      {/* ── back ── */}
+      <Link href="/learn" className="examWelcomeBack">
+        <ArrowLeftOutlined />
+        <span>Danh sách đề thi</span>
+      </Link>
+
+      <div className="examWelcomeCard">
+
+        {/* ── header ── */}
+        <div className="examWelcomeHeader">
+          <div className="examWelcomeBadges">
+            <Tag color={examTypeColor(examInfo.type)} style={{ borderRadius: 6, fontWeight: 600 }}>
+              {examTypeLabel(examInfo.type)}
+            </Tag>
+            <Tag color="default" style={{ borderRadius: 6 }}>
+              {displayModeLabel(examInfo.displayMode)}
+            </Tag>
+          </div>
+
+          <Typography.Title level={2} className="examWelcomeTitle">
+            {examInfo.title}
+          </Typography.Title>
+
+          {examInfo.instruction && (
+            <Typography.Paragraph className="examWelcomeInstruction">
+              {examInfo.instruction}
+            </Typography.Paragraph>
+          )}
+        </div>
+
+        {/* ── stats ── */}
+        <div className="examWelcomeStats">
+          <div className="examWelcomeStat examWelcomeStatQuestions">
+            <FileTextOutlined className="examWelcomeStatIcon" />
+            <div className="examWelcomeStatBody">
+              <span className="examWelcomeStatValue">{qCount}</span>
+              <span className="examWelcomeStatLabel">câu hỏi</span>
+            </div>
+          </div>
+
+          {examInfo.timeLimitMins ? (
+            <div className="examWelcomeStat examWelcomeStatTime">
+              <ClockCircleOutlined className="examWelcomeStatIcon" />
+              <div className="examWelcomeStatBody">
+                <span className="examWelcomeStatValue">{examInfo.timeLimitMins}</span>
+                <span className="examWelcomeStatLabel">phút</span>
+              </div>
+            </div>
+          ) : null}
+
+          {hasSections && (
+            <div className="examWelcomeStat examWelcomeStatSections">
+              <BookOutlined className="examWelcomeStatIcon" />
+              <div className="examWelcomeStatBody">
+                <span className="examWelcomeStatValue">{examInfo.sections.length}</span>
+                <span className="examWelcomeStatLabel">phần thi</span>
+              </div>
+            </div>
+          )}
+
+          {examInfo.maxAttemptsPerUser ? (
+            <div className="examWelcomeStat examWelcomeStatAttempts">
+              <CheckCircleOutlined className="examWelcomeStatIcon" />
+              <div className="examWelcomeStatBody">
+                <span className="examWelcomeStatValue">{examInfo.maxAttemptsPerUser}</span>
+                <span className="examWelcomeStatLabel">lượt thi</span>
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        {/* ── section breakdown ── */}
+        {hasSections && (
+          <div className="examWelcomeSections">
+            <div className="examWelcomeSectionsLabel">
+              <InfoCircleOutlined /> Cấu trúc bài thi
+            </div>
+            <div className="examWelcomeSectionList">
+              {examInfo.sections.map((sec, idx) => {
+                const n = countQuestionsForSection(sec.id, examInfo.examQuestions);
+                return (
+                  <div key={sec.id} className="examWelcomeSectionRow">
+                    <span className="examWelcomeSectionIdx">{idx + 1}</span>
+                    <div className="examWelcomeSectionBody">
+                      <span className="examWelcomeSectionName">{sec.title}</span>
+                      {sec.instruction && (
+                        <span className="examWelcomeSectionDesc">{sec.instruction}</span>
+                      )}
+                    </div>
+                    <div className="examWelcomeSectionMeta">
+                      {n > 0 && <span className="examWelcomeSectionQ">{n} câu</span>}
+                      {sec.timeLimitMins && (
+                        <span className="examWelcomeSectionTime">{sec.timeLimitMins} phút</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ── important notes ── */}
+        <div className="examWelcomeNotes">
+          <div className="examWelcomeNotesLabel">
+            <ExclamationCircleOutlined /> Lưu ý quan trọng
+          </div>
+          <ul className="examWelcomeNoteList">
+            <li>
+              Đồng hồ đếm ngược bắt đầu <strong>ngay khi bạn nhấn Bắt Đầu</strong>.
+            </li>
+            {examInfo.timeLimitMins && (
+              <li>
+                Hết <strong>{examInfo.timeLimitMins} phút</strong>, hệ thống tự động nộp bài.
+              </li>
+            )}
+            <li>Không mở thêm bài thi khác khi đang làm bài — hệ thống sẽ từ chối.</li>
+            <li>Câu trả lời được lưu tự động liên tục — không cần nhấn lưu thủ công.</li>
+            {examInfo.displayMode === 'ONE_BY_ONE' && (
+              <li>
+                Bài thi hiển thị <strong>từng câu</strong> — dùng thanh điều hướng để chuyển câu.
+              </li>
+            )}
+          </ul>
+        </div>
+
+        {/* ── alerts ── */}
+        {activeOther && (
+          <Alert
+            type="warning"
+            showIcon
+            icon={<WarningOutlined />}
+            message="Bạn đang có bài thi khác chưa hoàn thành"
+            description={
+              <span>
+                Bài <strong>"{activeOther.exam?.title ?? 'đang diễn ra'}"</strong> vẫn chưa nộp.{' '}
+                Vui lòng nộp bài đó trước khi bắt đầu bài mới.{' '}
+                <Button
+                  type="link"
+                  style={{ padding: 0, height: 'auto' }}
+                  onClick={() => router.push(`/learn/attempt/${activeOther.id}`)}
+                >
+                  Quay lại nộp bài →
+                </Button>
+              </span>
+            }
+            style={{ borderRadius: 10 }}
+          />
+        )}
+
+        {resumeId && (
+          <Alert
+            type="info"
+            showIcon
+            message="Bài thi đang tiếp tục"
+            description="Bạn đã mở bài thi này trước đó. Nhấn Tiếp Tục để quay lại làm bài."
+            style={{ borderRadius: 10 }}
+          />
+        )}
+
+        {startError && (
+          <Alert
+            type="error"
+            showIcon
+            closable
+            message="Không thể bắt đầu bài thi"
+            description={startError}
+            onClose={() => setStartError(null)}
+            style={{ borderRadius: 10 }}
+          />
+        )}
+
+        {/* ── actions ── */}
+        <div className="examWelcomeActions">
+          <Link href="/learn">
+            <Button size="large" icon={<ArrowLeftOutlined />} className="examWelcomeBackBtn">
+              Quay lại
+            </Button>
+          </Link>
+
+          {resumeId ? (
+            <Button
+              type="primary"
+              size="large"
+              icon={<PlayCircleOutlined />}
+              className="examWelcomeStartBtn"
+              onClick={() => router.push(`/learn/attempt/${resumeId}`)}
+            >
+              Tiếp Tục Bài Thi
+            </Button>
+          ) : (
+            <Button
+              type="primary"
+              size="large"
+              icon={<PlayCircleOutlined />}
+              className="examWelcomeStartBtn"
+              loading={isStarting}
+              disabled={blocked}
+              onClick={handleStart}
+            >
+              {isStarting ? 'Đang khởi tạo…' : 'Bắt Đầu Thi'}
+            </Button>
+          )}
+        </div>
+
+      </div>
     </div>
   );
 }
@@ -76,11 +463,9 @@ export default function StartAttemptPage() {
   return (
     <Suspense
       fallback={
-        <div style={{ textAlign: 'center', padding: 48 }}>
+        <div className="examWelcomeLoader">
           <Spin size="large" />
-          <div style={{ marginTop: 16 }}>
-            <Typography.Text type="secondary">Đang tải…</Typography.Text>
-          </div>
+          <Typography.Text type="secondary">Đang tải…</Typography.Text>
         </div>
       }
     >

@@ -14,6 +14,7 @@ import { TagsModule } from './tags/tags.module';
 import { TopicsModule } from './topics/topics.module';
 import { ExamsModule } from './exams/exams.module';
 import { ExamAttemptsModule } from './exam-attempts/exam-attempts.module';
+import { ContestsModule } from './contests/contests.module';
 import { FeedbacksModule } from './feedbacks/feedbacks.module';
 import { UsersModule } from './users/users.module';
 import { DepartmentsModule } from './departments/departments.module';
@@ -23,6 +24,7 @@ import { SettingsModule } from './settings/settings.module';
 import { RbacModule } from './rbac/rbac.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { LearningProfileModule } from './learning-profile/learning-profile.module';
+import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
   imports: [
@@ -47,6 +49,7 @@ import { LearningProfileModule } from './learning-profile/learning-profile.modul
     LearningProfileModule,
     ExamsModule,
     ExamAttemptsModule,
+    ContestsModule,
     FeedbacksModule,
     UsersModule,
     DepartmentsModule,
@@ -57,6 +60,7 @@ import { LearningProfileModule } from './learning-profile/learning-profile.modul
     MediaModule,
     RealtimeModule,
     QueueModule,
+    NotificationsModule,
   ],
 })
 export class AppModule {}

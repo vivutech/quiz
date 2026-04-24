@@ -29,8 +29,14 @@ import { DashboardListShell } from '@/components/DashboardListShell';
 import { apiFetch } from '@/lib/api';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
-import { examStatusLabel } from '@/lib/dashboard-labels';
-import type { Dept, ExamRow } from '@/models';
+import {
+  EXAM_TYPE_COLOR,
+  EXAM_TYPE_DESC_VI,
+  examStatusLabel,
+  examTypeLabel,
+  examTypeSelectableOptions,
+} from '@/lib/dashboard-labels';
+import type { Dept, ExamRow, ExamType } from '@/models';
 
 const C = {
   primary: '#1d8fcf',
@@ -125,18 +131,21 @@ export default function ExamsPage() {
   // ── Search & filter ────────────────────────────────────────────────────────
   const [searchText, setSearchText] = useState('');
   const [filterStatus, setFilterStatus] = useState<string | undefined>(undefined);
+  const [filterType, setFilterType] = useState<ExamType | undefined>(undefined);
   const [filterDept, setFilterDept] = useState<string | undefined>(undefined);
   const [filterOpen, setFilterOpen] = useState(false);
 
-  const activeFilterCount = [filterStatus, filterDept].filter(Boolean).length;
+  const activeFilterCount = [filterStatus, filterType, filterDept].filter(Boolean).length;
 
   const resetFilters = () => {
     setSearchText('');
     setFilterStatus(undefined);
+    setFilterType(undefined);
     setFilterDept(undefined);
   };
   const [form] = Form.useForm<{
     title: string;
+    type: ExamType;
     instruction?: string;
     timeLimitMins?: number;
     displayMode: string;
@@ -196,12 +205,13 @@ export default function ExamsPage() {
       result = result.filter((r) => r.title.toLowerCase().includes(q));
     }
     if (filterStatus) result = result.filter((r) => r.status === filterStatus);
+    if (filterType) result = result.filter((r) => r.type === filterType);
     if (filterDept)
       result = result.filter((r) =>
         r.examDepartments?.some((x) => x.department.id === filterDept),
       );
     return result;
-  }, [rows, searchText, filterStatus, filterDept]);
+  }, [rows, searchText, filterStatus, filterType, filterDept]);
 
   const onCreate = async () => {
     try {
@@ -211,6 +221,7 @@ export default function ExamsPage() {
         method: 'POST',
         body: JSON.stringify({
           title: v.title,
+          type: v.type || 'PRACTICE',
           instruction: v.instruction,
           timeLimitMins: v.timeLimitMins,
           displayMode: v.displayMode,
@@ -341,6 +352,16 @@ export default function ExamsPage() {
           <Row gutter={[10, 10]} align="middle">
             <Col xs={24} sm={8} md={6}>
               <Select
+                placeholder="Loại đề"
+                allowClear
+                style={{ width: '100%' }}
+                value={filterType}
+                onChange={(v) => setFilterType(v as ExamType | undefined)}
+                options={examTypeSelectableOptions()}
+              />
+            </Col>
+            <Col xs={24} sm={8} md={6}>
+              <Select
                 placeholder="Trạng thái"
                 allowClear
                 style={{ width: '100%' }}
@@ -468,6 +489,20 @@ export default function ExamsPage() {
                     </Typography.Text>
                   </Link>
                 </Space>
+              ),
+            },
+            {
+              title: 'Loại',
+              dataIndex: 'type',
+              width: 110,
+              align: 'center',
+              render: (t: ExamType) => (
+                <Tag
+                  color={EXAM_TYPE_COLOR[t] ?? 'default'}
+                  style={{ margin: 0, borderRadius: 999, padding: '2px 10px', fontWeight: 600 }}
+                >
+                  {examTypeLabel(t ?? 'PRACTICE')}
+                </Tag>
               ),
             },
             {
@@ -743,6 +778,38 @@ export default function ExamsPage() {
                   rules={[{ required: true, message: 'Nhập tiêu đề' }]}
                 >
                   <Input placeholder="Tên đề thi" style={{ borderRadius: 12 }} />
+                </Form.Item>
+
+                <Form.Item
+                  name="type"
+                  label={
+                    <Space size={8}>
+                      <AppstoreTwoTone twoToneColor={C.primary} />
+                      Loại đề
+                    </Space>
+                  }
+                  initialValue="PRACTICE"
+                  rules={[{ required: true, message: 'Chọn loại đề' }]}
+                >
+                  <Select
+                    style={{ borderRadius: 12 }}
+                    options={examTypeSelectableOptions().map((o) => ({
+                      value: o.value,
+                      label: (
+                        <Space size={8} align="center">
+                          <Tag
+                            color={EXAM_TYPE_COLOR[o.value] ?? 'default'}
+                            style={{ margin: 0, borderRadius: 999, fontWeight: 600 }}
+                          >
+                            {o.label}
+                          </Tag>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            {EXAM_TYPE_DESC_VI[o.value]}
+                          </Typography.Text>
+                        </Space>
+                      ),
+                    }))}
+                  />
                 </Form.Item>
 
                 <Row gutter={[12, 0]}>

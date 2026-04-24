@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { availabilityErrorMessage, userCanAccessExamByDepartments } from '../common/utils/exam-access.util';
 import {
@@ -10,6 +10,7 @@ import {
   UserRole,
 } from '@prisma/client';
 import { parseMatrixRows } from '../common/utils/matrix-config.util';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { LearningProfileService } from '../learning-profile/learning-profile.service';
 import type { GradeDetailItemDto } from './dto/grade-attempt.dto';
@@ -78,6 +79,7 @@ export class ExamAttemptsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly learning: LearningProfileService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private async recomputeTagMasteryForAttempt(attemptId: string) {
@@ -236,8 +238,22 @@ export class ExamAttemptsService {
       });
     });
 
+    // Thông báo cho học viên: bài đã được chấm xong.
+    const examInfo = await this.prisma.exam.findUnique({
+      where: { id: att.examId },
+      select: { title: true },
+    });
+    await this.notifications.tryCreate({
+      userId: att.userId,
+      type: 'ATTEMPT_GRADED',
+      title: 'Bài của bạn đã được chấm',
+      body: examInfo?.title
+        ? `"${examInfo.title}" đã có kết quả. Nhấn để xem chi tiết.`
+        : 'Kết quả bài thi đã sẵn sàng.',
+      link: `/learn/history/${attemptId}`,
+      data: { attemptId, examId: att.examId },
+    });
     await this.recomputeTagMasteryForAttempt(attemptId);
-
     return this.findOne(attemptId, _graderId, 'TEACHER');
   }
 
@@ -416,7 +432,11 @@ export class ExamAttemptsService {
     };
   }
 
-  async start(examId: string, user: AuthUser) {
+  async start(
+    examId: string,
+    user: AuthUser,
+    opts: { fromContest?: boolean } = {},
+  ) {
     const userId = user.id;
     const exam = await this.prisma.exam.findUnique({
       where: { id: examId },
@@ -437,6 +457,16 @@ export class ExamAttemptsService {
     if (exam.status !== ExamStatus.PUBLISHED) {
       throw new BadRequestException('Đề chưa được xuất bản');
     }
+    // Không cho bypass cuộc thi: phải gọi qua POST /contests/:id/attempts/start
+    // để áp cả rule contest (time window, eligibility). Khi ContestsService
+    // gọi lại method này, nó truyền opts.fromContest=true để vượt qua guard.
+    if (exam.contestId && user.role === 'STUDENT' && !opts.fromContest) {
+      throw new ForbiddenException({
+        message: 'Đề này thuộc một cuộc thi. Hãy vào trang Cuộc thi để tham gia.',
+        code: 'EXAM_BELONGS_TO_CONTEST',
+        contestId: exam.contestId,
+      });
+    }
     if (!userCanAccessExamByDepartments(user.departmentId, exam.examDepartments)) {
       throw new ForbiddenException('Bạn không thuộc đơn vị được phép thi đề này');
     }
@@ -448,6 +478,22 @@ export class ExamAttemptsService {
     });
     if (existing) {
       return this.findOne(existing.id, userId, 'STUDENT');
+    }
+
+    // Chặn gian lận: không cho bắt đầu bài mới khi đang có bài khác IN_PROGRESS.
+    const otherInProgress = await this.prisma.examAttempt.findFirst({
+      where: { userId, status: ExamAttemptStatus.IN_PROGRESS, examId: { not: examId } },
+      select: { id: true },
+    });
+    if (otherInProgress) {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.CONFLICT,
+          message: 'Bạn đang có 1 bài thi đang diễn ra. Vui lòng hoàn thành trước khi bắt đầu bài mới.',
+          activeAttemptId: otherInProgress.id,
+        },
+        HttpStatus.CONFLICT,
+      );
     }
 
     const attemptCount = await this.prisma.examAttempt.count({ where: { userId, examId } });
@@ -650,10 +696,37 @@ export class ExamAttemptsService {
       });
     });
 
+    // Thông báo khi nộp bài: auto-graded → báo đã chấm; cần manual → báo đang chờ chấm.
+    const examInfo = await this.prisma.exam.findUnique({
+      where: { id: att.examId },
+      select: { title: true },
+    });
+    if (needsManual) {
+      await this.notifications.tryCreate({
+        userId,
+        type: 'ATTEMPT_SUBMITTED',
+        title: 'Đã nộp bài, đang chờ chấm',
+        body: examInfo?.title
+          ? `"${examInfo.title}" đã được gửi và đang chờ giảng viên chấm phần tự luận.`
+          : 'Bài của bạn đang chờ giảng viên chấm.',
+        link: `/learn/history/${attemptId}`,
+        data: { attemptId, examId: att.examId, status: 'PENDING_GRADING' },
+      });
+    } else {
+      await this.notifications.tryCreate({
+        userId,
+        type: 'ATTEMPT_GRADED',
+        title: 'Bài của bạn đã có kết quả',
+        body: examInfo?.title
+          ? `"${examInfo.title}" đã chấm tự động xong. Nhấn để xem chi tiết.`
+          : 'Kết quả đã sẵn sàng.',
+        link: `/learn/history/${attemptId}`,
+        data: { attemptId, examId: att.examId, score: total.toString() },
+      });
+    }
     if (finalStatus === ExamAttemptStatus.COMPLETED) {
       await this.recomputeTagMasteryForAttempt(attemptId);
     }
-
     return this.findOne(attemptId, userId, 'STUDENT');
   }
 

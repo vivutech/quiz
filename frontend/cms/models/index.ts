@@ -3,6 +3,7 @@ export * from './users.model';
 export * from './roles.model';
 export * from './questions.model';
 export * from './exams.model';
+export * from './contests.model';
 export * from './taxonomy.model';
 export * from './feedback.model';
 export * from './grading.model';

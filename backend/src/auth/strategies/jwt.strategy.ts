@@ -11,10 +11,12 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
   ) {
+    const secret = config.get<string>('JWT_SECRET');
+    if (!secret) throw new Error('JWT_SECRET env var is required');
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: config.get<string>('JWT_SECRET') || 'change-me',
+      secretOrKey: secret,
     });
   }
 
@@ -44,11 +46,29 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     if (!user || user.status !== 'ACTIVE') {
       throw new UnauthorizedException();
     }
-    const roles = (user.userRoles || []).map((x) => x.role.code);
+    // When a user has no UserRoleLink records yet (e.g. created before RBAC migration,
+    // or imported without explicit role assignment), fall back to the legacy User.role
+    // enum by looking up the matching Role record so we can still load permissions.
+    let effectiveRoles = user.userRoles ?? [];
+    if (effectiveRoles.length === 0 && user.role) {
+      const legacyRole = await this.prisma.role.findFirst({
+        where: { code: user.role },
+        select: {
+          code: true,
+          name: true,
+          rolePermissions: { select: { permission: { select: { key: true } } } },
+        },
+      });
+      if (legacyRole) {
+        effectiveRoles = [{ role: legacyRole }];
+      }
+    }
+
+    const roles = effectiveRoles.map((x) => x.role.code);
     const permissions = Array.from(
       new Set(
-        (user.userRoles || [])
-          .flatMap((x) => x.role.rolePermissions || [])
+        effectiveRoles
+          .flatMap((x) => x.role.rolePermissions ?? [])
           .map((rp) => rp.permission.key),
       ),
     );

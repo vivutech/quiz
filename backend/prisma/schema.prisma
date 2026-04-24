@@ -28,6 +28,7 @@ enum UserStatus {
 
 enum FeedbackStatus {
   PENDING
+  REPLIED
   RESOLVED
 
   @@map("feedback_status")
@@ -78,6 +79,56 @@ enum ExamAttemptStatus {
   @@map("exam_attempt_status")
 }
 
+/** Phân loại đề thi theo mục đích sử dụng. */
+enum ExamType {
+  /** Ôn luyện — học tập tự do, có thể làm nhiều lần. */
+  PRACTICE
+  /** Thi thử — mô phỏng kỳ thi thật, có thời gian nghiêm túc hơn. */
+  MOCK
+  /** Cuộc thi — tham gia theo đợt tổ chức, có điều kiện & thời gian riêng. */
+  CONTEST
+
+  @@map("exam_type")
+}
+
+enum ContestStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+
+  @@map("contest_status")
+}
+
+enum ContestPickMode {
+  /** 1 đề cố định duy nhất. */
+  FIXED
+  /** Random 1 đề trong danh sách đính kèm. */
+  RANDOM
+
+  @@map("contest_pick_mode")
+}
+
+enum ContestRankCriteria {
+  SCORE
+  TIME
+  EARLIEST
+
+  @@map("contest_rank_criteria")
+}
+
+/// Loại thông báo cho học viên. Mỗi loại ánh xạ sang icon + link mặc định ở FE.
+enum NotificationType {
+  EXAM_PUBLISHED
+  ATTEMPT_GRADED
+  ATTEMPT_SUBMITTED
+  CONTEST_STARTING
+  CONTEST_REMINDER
+  ANNOUNCEMENT
+  SYSTEM
+
+  @@map("notification_type")
+}
+
 model Department {
   id    String @id @default(uuid()) @db.Uuid
   name  String @db.VarChar(255)
@@ -105,12 +156,16 @@ model User {
   department     Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   userRoles      UserRoleLink[]
   systemLogs     SystemLog[]
-  feedbacks      Feedback[]
+  feedbacks        Feedback[]  @relation("FeedbackOwner")
+  feedbacksReplied Feedback[]  @relation("FeedbackRepliedBy")
   examsCreated   Exam[]       @relation("ExamCreatedBy")
+  contestsCreated Contest[]   @relation("ContestCreatedBy")
+  contestRegistrations ContestRegistration[]
   examAttempts   ExamAttempt[]
   submissionFiles SubmissionFile[]
   media          Media[]
   mediaFolders   MediaFolder[]
+  notifications  Notification[]
   tagMastery     UserTagMastery[]
 
   @@index([departmentId])
@@ -195,17 +250,27 @@ model SystemLog {
 }
 
 model Feedback {
-  id         String         @id @default(uuid()) @db.Uuid
-  userId     String         @map("user_id") @db.Uuid
-  content    String
-  status     FeedbackStatus @default(PENDING)
-  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  resolvedAt DateTime?      @map("resolved_at") @db.Timestamptz(6)
+  id           String         @id @default(uuid()) @db.Uuid
+  userId       String         @map("user_id") @db.Uuid
+  /** Loại phản hồi (vd: general, bug, feature, content). Mặc định 'general'. */
+  type         String         @default("general") @db.VarChar(40)
+  /** Chủ đề ngắn do người dùng nhập (tùy chọn). */
+  subject      String?        @db.VarChar(255)
+  content      String
+  status       FeedbackStatus @default(PENDING)
+  /** Nội dung phản hồi của quản trị. */
+  reply        String?
+  repliedAt    DateTime?      @map("replied_at") @db.Timestamptz(6)
+  repliedById  String?        @map("replied_by_id") @db.Uuid
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  resolvedAt   DateTime?      @map("resolved_at") @db.Timestamptz(6)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User  @relation("FeedbackOwner",     fields: [userId],      references: [id], onDelete: Cascade)
+  repliedBy User? @relation("FeedbackRepliedBy", fields: [repliedById], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([status])
+  @@index([repliedById])
   @@map("feedbacks")
 }
 
@@ -310,6 +375,8 @@ model Exam {
   id              String            @id @default(uuid()) @db.Uuid
   title           String            @db.VarChar(500)
   instruction     String?
+  /** Phân loại đề theo mục đích (ôn luyện / thi thử / cuộc thi). */
+  type            ExamType          @default(PRACTICE)
   timeLimitMins   Int?              @map("time_limit_mins")
   /** null = không giới hạn số lượt / user */
   maxAttemptsPerUser Int?           @map("max_attempts_per_user")
@@ -324,7 +391,15 @@ model Exam {
   createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  /**
+   * ID Cuộc thi sở hữu đề này (internal). Khi set, đề này là *kho câu hỏi*
+   * thuộc cuộc thi — KHÔNG hiển thị trong danh sách "Đề thi" và chỉ được
+   * quản lý thông qua module Cuộc thi. 1-1 với Contest.
+   */
+  contestId    String?        @unique @map("contest_id") @db.Uuid
+
   createdBy    User           @relation("ExamCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  contest      Contest?       @relation("ContestInternalExam", fields: [contestId], references: [id], onDelete: Cascade)
   sections     ExamSection[]
   examQuestions ExamQuestion[]
   attempts     ExamAttempt[]
@@ -332,6 +407,7 @@ model Exam {
 
   @@index([createdById])
   @@index([status])
+  @@index([type])
   @@index([availableFrom])
   @@index([availableUntil])
   @@map("exams")
@@ -540,4 +616,128 @@ model MediaFolder {
   @@index([parentId])
   @@index([createdById])
   @@map("media_folders")
+}
+
+/* =============================================================
+   Phân hệ Cuộc thi (Contest)
+   Tổ chức một đợt thi có điều kiện tham gia, thời gian diễn ra,
+   danh sách đề được sử dụng và bảng xếp hạng riêng.
+   ============================================================= */
+
+model Contest {
+  id                 String                @id @default(uuid()) @db.Uuid
+  /** Mã cuộc thi (tuỳ chọn, duy nhất nếu có). */
+  code               String?               @unique @db.VarChar(64)
+  title              String                @db.VarChar(500)
+  /** Mô tả ngắn hiển thị ngoài banner. */
+  shortDesc          String?               @map("short_desc") @db.VarChar(500)
+  /** Thể lệ / mô tả chi tiết. */
+  description        String?
+  bannerUrl          String?               @map("banner_url") @db.VarChar(1000)
+
+  // --- Thời gian diễn ra ---
+  startAt            DateTime              @map("start_at") @db.Timestamptz(6)
+  endAt              DateTime              @map("end_at") @db.Timestamptz(6)
+
+  // --- Điều kiện tham gia ---
+  /** Level tối thiểu (null = không giới hạn). */
+  minLevel           Int?                  @map("min_level")
+  /** Level tối đa (null = không giới hạn). */
+  maxLevel           Int?                  @map("max_level")
+  /** Danh sách id đơn vị được phép tham gia (rỗng = tất cả đơn vị). */
+  departmentIds      String[]              @default([]) @map("department_ids") @db.Uuid
+  /** Số lượt tham gia tối đa / user (null = không giới hạn). */
+  maxAttemptsPerUser Int?                  @map("max_attempts_per_user")
+
+  // --- Cấu hình chọn đề ---
+  pickMode           ContestPickMode       @default(FIXED) @map("pick_mode")
+
+  // --- Xếp hạng / công bố kết quả ---
+  leaderboardEnabled Boolean               @default(true)  @map("leaderboard_enabled")
+  rankCriteria       ContestRankCriteria   @default(SCORE) @map("rank_criteria")
+  topN               Int                   @default(10)    @map("top_n")
+  /** true = chỉ công bố sau khi cuộc thi kết thúc. */
+  announceAfterEnd   Boolean               @default(false) @map("announce_after_end")
+
+  // --- Cấu hình làm bài (đồng bộ xuống internal exam) ---
+  /** Thời gian làm bài (phút). null = không giới hạn. */
+  timeLimitMins      Int?                  @map("time_limit_mins")
+  /** Hiển thị từng câu (ONE_BY_ONE) hay tất cả trong 1 trang (ALL_IN_ONE). */
+  displayMode        ExamDisplayMode       @default(ONE_BY_ONE) @map("display_mode")
+
+  // --- Hiển thị ---
+  showOnHome         Boolean               @default(true)  @map("show_on_home")
+  showCountdown      Boolean               @default(true)  @map("show_countdown")
+  featured           Boolean               @default(false)
+
+  // --- Ghi danh trước (pre-registration) ---
+  /** Cho phép học viên ghi danh trước khi cuộc thi bắt đầu. */
+  allowPreRegister   Boolean               @default(false) @map("allow_pre_register")
+  /** Hiển thị danh sách người ghi danh cho học viên khác xem. */
+  showRegistrants    Boolean               @default(false) @map("show_registrants")
+  /** Hạn chót ghi danh (null = cho đến thời điểm bắt đầu). */
+  registerDeadline   DateTime?             @map("register_deadline") @db.Timestamptz(6)
+
+  status             ContestStatus         @default(DRAFT)
+  createdById        String                @map("created_by") @db.Uuid
+  createdAt          DateTime              @default(now())   @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  createdBy          User                  @relation("ContestCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  /** Internal exam chứa câu hỏi của cuộc thi — ẩn khỏi UI Đề thi. */
+  internalExam       Exam?                 @relation("ContestInternalExam")
+  registrations      ContestRegistration[]
+
+  @@index([status])
+  @@index([startAt])
+  @@index([endAt])
+  @@index([featured])
+  @@map("contests")
+}
+
+/// Ghi danh trước cuộc thi. Khi allowPreRegister=true, học viên có thể
+/// đăng ký trước startAt và sẽ nhận thông báo khi sắp diễn ra.
+model ContestRegistration {
+  id             String    @id @default(uuid()) @db.Uuid
+  contestId      String    @map("contest_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  registeredAt   DateTime  @default(now()) @map("registered_at") @db.Timestamptz(6)
+  /** Thời điểm huỷ ghi danh. null = đang ghi danh. */
+  cancelledAt    DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  /** Đã gửi thông báo "sắp diễn ra" chưa — tránh gửi trùng. */
+  notifiedStartAt DateTime? @map("notified_start_at") @db.Timestamptz(6)
+
+  contest Contest @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([contestId, userId])
+  @@index([userId])
+  @@index([contestId, cancelledAt])
+  @@map("contest_registrations")
+}
+
+
+/// Thông báo in-app cho học viên. Được tạo bởi các module khác (exam publish,
+/// attempt graded, announcement, v.v.) và đọc qua chuông header + trang
+/// /learn/notifications. Không có batching/gom nhóm — mỗi sự kiện = 1 bản ghi.
+model Notification {
+  id         String           @id @default(uuid()) @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  type       NotificationType
+  title      String           @db.VarChar(255)
+  /** Nội dung mô tả (tùy chọn). FE tự format theo type + payload nếu cần. */
+  body       String?
+  /** Đường dẫn nội bộ để click-through (vd: /learn/history/<attemptId>). */
+  link       String?          @db.VarChar(500)
+  /** Payload tùy biến (examId, attemptId, score, …). FE đọc để render tag. */
+  data       Json?
+  isRead     Boolean          @default(false) @map("is_read")
+  readAt     DateTime?        @map("read_at") @db.Timestamptz(6)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, isRead])
+  @@map("notifications")
 }

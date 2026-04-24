@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ExamDisplayMode } from '@prisma/client';
+import { ExamDisplayMode, ExamType } from '@prisma/client';
 import {
   IsArray,
   IsBoolean,
@@ -20,6 +20,14 @@ export class CreateExamDto {
   @MinLength(1)
   @MaxLength(500)
   title: string;
+
+  @ApiPropertyOptional({
+    enum: ExamType,
+    description: 'Loại đề: PRACTICE (Ôn luyện) | MOCK (Thi thử) | CONTEST (Cuộc thi). Mặc định PRACTICE.',
+  })
+  @IsOptional()
+  @IsEnum(ExamType)
+  type?: ExamType;
 
   @ApiPropertyOptional()
   @IsOptional()
