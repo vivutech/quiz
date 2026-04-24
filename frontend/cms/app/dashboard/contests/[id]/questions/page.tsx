@@ -273,7 +273,7 @@ export default function ContestQuestionsPage() {
         </Space>
       </div>
 
-      <Card bodyStyle={{ padding: 0 }}>
+      <Card styles={{ body: { padding: 0 } }}>
         <Table<ContestQuestionSlot>
           rowKey="id"
           dataSource={slots}

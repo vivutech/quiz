@@ -2581,6 +2581,9 @@ async function main() {
     leaderboardEnabled?: boolean;
     rankCriteria?: ContestRankCriteria;
     topN?: number;
+    allowPreRegister?: boolean;
+    showRegistrants?: boolean;
+    registerDeadline?: Date | null;
     sections: {
       code: string;
       title: string;
@@ -2613,6 +2616,9 @@ async function main() {
         showOnHome: true,
         showCountdown: true,
         pickMode: 'FIXED',
+        allowPreRegister: opts.allowPreRegister ?? false,
+        showRegistrants: opts.showRegistrants ?? false,
+        registerDeadline: opts.registerDeadline ?? null,
         status: ContestStatus.PUBLISHED,
         createdById: adminMain.id,
       },
@@ -2705,14 +2711,15 @@ async function main() {
     ],
   }));
 
-  // ── CUỘC THI 2: Olympic Tin học VP — Sắp diễn ra ───────────
+  // ── CUỘC THI 2: Olympic Tin học VP — Sắp diễn ra, mở ghi danh ─
   contestTitles.push(await mkContest({
     suffix: 'Olympic Tin học Văn phòng — Kỳ 1/2026',
-    shortDesc: 'Kiểm tra kỹ năng Excel & Word thực tế qua 20 câu hỏi ứng dụng.',
+    shortDesc: 'Kiểm tra kỹ năng Excel & Word thực tế qua 20 câu hỏi ứng dụng. Mở ghi danh trước.',
     description:
       'Cuộc thi dành cho học viên muốn chứng minh thành thạo bộ ứng dụng Office. ' +
       'Câu hỏi bám sát các thao tác thực tế: hàm Excel, định dạng Word, phím tắt. ' +
-      'Top 5 điểm cao nhất được cấp chứng nhận hoàn thành.',
+      'Top 5 điểm cao nhất được cấp chứng nhận hoàn thành. ' +
+      'Ghi danh trước để được nhắc lịch và giữ chỗ.',
     startAt: new Date('2026-04-26T08:00:00+07:00'),
     endAt: new Date('2026-05-10T23:59:59+07:00'),
     timeLimitMins: 15,
@@ -2723,6 +2730,8 @@ async function main() {
     leaderboardEnabled: true,
     rankCriteria: ContestRankCriteria.SCORE,
     topN: 5,
+    allowPreRegister: true,
+    showRegistrants: true,
     sections: [
       {
         code: 'OFFICE',
@@ -2739,7 +2748,7 @@ async function main() {
     ],
   }));
 
-  // ── CUỘC THI 3: BH Chứng chỉ Đại lý — Featured, Sắp diễn ra ─
+  // ── CUỘC THI 3: BH Chứng chỉ Đại lý — Featured, mở ghi danh ─
   contestTitles.push(await mkContest({
     suffix: 'Giải đấu Bảo hiểm — Chứng chỉ Đại lý Q2/2026',
     shortDesc: 'Thi thử chứng chỉ đại lý bảo hiểm — bao phủ sản phẩm, pháp lý, nghiệp vụ & quy trình bán hàng.',
@@ -2747,7 +2756,8 @@ async function main() {
       'Cuộc thi đánh giá toàn diện kiến thức dành cho nhân viên kinh doanh bảo hiểm chuẩn bị ' +
       'thi chứng chỉ đại lý. Đề gồm 10 câu trắc nghiệm và 2 câu tự luận nghiệp vụ (giám khảo chấm thủ công). ' +
       'Thời gian làm bài 30 phút. Kết quả bảng xếp hạng công bố sau khi kỳ thi kết thúc. ' +
-      'Mỗi học viên chỉ được tham gia 1 lần — hãy chuẩn bị kỹ trước khi bắt đầu!',
+      'Mỗi học viên chỉ được tham gia 1 lần — hãy chuẩn bị kỹ trước khi bắt đầu! ' +
+      'Yêu cầu ghi danh trước để xác nhận tham gia.',
     startAt: new Date('2026-05-01T08:00:00+07:00'),
     endAt: new Date('2026-05-20T17:00:00+07:00'),
     timeLimitMins: 30,
@@ -2758,6 +2768,9 @@ async function main() {
     leaderboardEnabled: true,
     rankCriteria: ContestRankCriteria.SCORE,
     topN: 10,
+    allowPreRegister: true,
+    showRegistrants: false,
+    registerDeadline: new Date('2026-04-30T17:00:00+07:00'),
     sections: [
       {
         code: 'BH_TN',
@@ -2828,7 +2841,7 @@ async function main() {
     ],
   }));
 
-  // ── CUỘC THI 5: Đại hội Kiến thức Tổng hợp — Featured ──────
+  // ── CUỘC THI 5: Đại hội Kiến thức Tổng hợp — Featured, công khai DS ─
   contestTitles.push(await mkContest({
     suffix: 'Đại hội Kiến thức Tổng hợp — Tháng 5/2026',
     shortDesc: 'Cuộc thi lớn xuyên chủ đề: Tiếng Anh · CNTT · Bảo hiểm — Ai xuất sắc nhất toàn hệ thống?',
@@ -2836,7 +2849,8 @@ async function main() {
       'Kỳ thi tổng hợp hàng tháng, mở rộng cho toàn bộ học viên. Đề thi gồm 2 phần: ' +
       '4 câu tiếng Anh và 6 câu CNTT + Bảo hiểm (tổng 10 câu, 30 phút). ' +
       'Top 5 học viên xuất sắc được vinh danh và nhận phần thưởng từ nhà trường. ' +
-      'Mỗi học viên thi tối đa 2 lần — điểm cao nhất được tính.',
+      'Mỗi học viên thi tối đa 2 lần — điểm cao nhất được tính. ' +
+      'Danh sách ghi danh được công khai để cùng cổ vũ nhau!',
     startAt: new Date('2026-05-05T08:00:00+07:00'),
     endAt: new Date('2026-05-25T17:00:00+07:00'),
     timeLimitMins: 30,
@@ -2847,6 +2861,8 @@ async function main() {
     leaderboardEnabled: true,
     rankCriteria: ContestRankCriteria.SCORE,
     topN: 5,
+    allowPreRegister: true,
+    showRegistrants: true,
     sections: [
       {
         code: 'EN',
@@ -2878,6 +2894,68 @@ async function main() {
       },
     ],
   }));
+
+  // ── CUỘC THI 6: Demo Nhắc giờ — Sắp bắt đầu trong 24h ──────
+  // Thiết kế để demo flow `CONTEST_STARTING`: startAt gần hiện tại
+  // đủ để notifier (cửa sổ 30 phút) sẽ bắn thông báo khi gần tới giờ.
+  const now = new Date();
+  const demoStartAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const demoEndAt = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
+  contestTitles.push(await mkContest({
+    suffix: 'Demo Ghi Danh & Nhắc Giờ — Cuộc thi thử nghiệm',
+    shortDesc: 'Cuộc thi demo flow ghi danh trước và nhắc giờ tự động — mở ghi danh ngay.',
+    description:
+      'Cuộc thi thử nghiệm để kiểm chứng luồng Ghi danh trước. ' +
+      'Bấm "Ghi danh ngay" để được nhận thông báo khi cuộc thi sắp bắt đầu. ' +
+      'Danh sách người đã ghi danh được công khai. ' +
+      'Cuộc thi bắt đầu sau ~24h kể từ thời điểm seed.',
+    startAt: demoStartAt,
+    endAt: demoEndAt,
+    timeLimitMins: 10,
+    displayMode: ExamDisplayMode.ONE_BY_ONE,
+    maxAttemptsPerUser: 1,
+    featured: true,
+    announceAfterEnd: false,
+    leaderboardEnabled: true,
+    rankCriteria: ContestRankCriteria.SCORE,
+    topN: 10,
+    allowPreRegister: true,
+    showRegistrants: true,
+    sections: [
+      {
+        code: 'DEMO',
+        title: 'Phần thi demo',
+        instruction: 'Trắc nghiệm ngắn để kiểm chứng flow end-to-end.',
+        timeLimitMins: 10,
+        maxScore: 5,
+        questions: [
+          { key: 'SC1',   points: 1 },
+          { key: 'SC2',   points: 1 },
+          { key: 'NET1',  points: 1 },
+          { key: 'DB1',   points: 1 },
+          { key: 'BH_P01',points: 1 },
+        ],
+      },
+    ],
+  }));
+
+  // ── Ghi danh mẫu — 5 học viên đầu ghi danh vào contest demo ─
+  // Giúp trang "Danh sách ghi danh" (CMS) và tag "N người ghi danh"
+  // (Website) có dữ liệu sẵn ngay sau khi seed.
+  const demoContest = await prisma.contest.findFirst({
+    where: { title: { endsWith: 'Demo Ghi Danh & Nhắc Giờ — Cuộc thi thử nghiệm' } },
+    select: { id: true },
+  });
+  if (demoContest && namedStudentIds.length > 0) {
+    const sampleRegistrants = namedStudentIds.slice(0, 5);
+    for (const uid of sampleRegistrants) {
+      await prisma.contestRegistration.upsert({
+        where: { contestId_userId: { contestId: demoContest.id, userId: uid } },
+        update: { cancelledAt: null },
+        create: { contestId: demoContest.id, userId: uid },
+      });
+    }
+  }
 
   const flowLogs: [string, string, string][] = [
     [adminMain.id, 'SEED_FLOW_LOGIN', 'POST /api/auth/login'],

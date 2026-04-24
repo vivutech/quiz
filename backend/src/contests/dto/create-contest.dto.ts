@@ -143,4 +143,28 @@ export class CreateContestDto {
   @IsOptional()
   @IsBoolean()
   featured?: boolean;
+
+  // ─── Ghi danh trước ────────────────────────────────
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Cho phép học viên ghi danh trước khi cuộc thi bắt đầu',
+  })
+  @IsOptional()
+  @IsBoolean()
+  allowPreRegister?: boolean;
+
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Hiển thị danh sách người ghi danh cho học viên khác',
+  })
+  @IsOptional()
+  @IsBoolean()
+  showRegistrants?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Hạn chót ghi danh (ISO 8601). Bỏ trống = đến thời điểm bắt đầu.',
+  })
+  @IsOptional()
+  @IsDateString()
+  registerDeadline?: string;
 }

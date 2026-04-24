@@ -143,4 +143,19 @@ export class UpdateContestDto {
   @IsOptional()
   @IsEnum(ContestStatus)
   status?: ContestStatus;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  allowPreRegister?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  showRegistrants?: boolean;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsDateString()
+  registerDeadline?: string | null;
 }

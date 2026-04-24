@@ -11,6 +11,7 @@ import {
 import { Button, Card, Col, Empty, Grid, Input, List, Progress, Row, Segmented, Select, Space, Tag, Typography } from 'antd';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { apiFetch } from '@/lib/api';
 import { attemptStatusLabel } from '@/lib/learn-exam';
 import { PageHeader } from '@/components/learn/PageHeader';
@@ -92,6 +93,7 @@ function statAccentBar(color: string) {
 }
 
 export default function HistoryPage() {
+  const router = useRouter();
   const screens = Grid.useBreakpoint();
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
@@ -364,8 +366,7 @@ export default function HistoryPage() {
                     }}
                     styles={{ body: { padding: screens.md ? 16 : 14 } }}
                     onClick={() => {
-                      // click anywhere on card to navigate (still keep button for accessibility)
-                      window.location.href = `/learn/history/${r.id}`;
+                      router.push(`/learn/history/${r.id}`);
                     }}
                   >
                     <Space direction="vertical" size={10} style={{ width: '100%' }}>

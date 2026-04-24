@@ -23,6 +23,9 @@ export type ContestRow = {
   showOnHome: boolean;
   showCountdown: boolean;
   featured: boolean;
+  allowPreRegister: boolean;
+  showRegistrants: boolean;
+  registerDeadline: string | null;
   /** Đồng bộ xuống internal exam. */
   timeLimitMins: number | null;
   displayMode: ContestDisplayMode;

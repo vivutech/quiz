@@ -7,6 +7,7 @@ import {
   QuestionCircleOutlined,
   RocketOutlined,
   SaveOutlined,
+  TeamOutlined,
   TrophyTwoTone,
 } from '@ant-design/icons';
 import { App, Button, Form, Modal, Space, Spin, Tag, Typography } from 'antd';
@@ -165,6 +166,11 @@ export default function ContestEditPage() {
               Câu hỏi ({contest?.questionCount ?? 0})
             </Button>
           </Link>
+          {contest?.allowPreRegister ? (
+            <Link href={`/dashboard/contests/${id}/registrations`}>
+              <Button icon={<TeamOutlined />}>Ghi danh</Button>
+            </Link>
+          ) : null}
           {canPublish && contest?.status === 'DRAFT' ? (
             <Button icon={<RocketOutlined />} onClick={onPublish} type="primary" ghost>
               Publish

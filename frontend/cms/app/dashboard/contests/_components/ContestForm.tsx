@@ -67,6 +67,9 @@ export type ContestFormValues = {
   showOnHome: boolean;
   showCountdown: boolean;
   featured: boolean;
+  allowPreRegister: boolean;
+  showRegistrants: boolean;
+  registerDeadline?: Dayjs | null;
 };
 
 /** Chuyển ContestDetail từ API → form values. */
@@ -92,6 +95,9 @@ export function contestToFormValues(c: ContestDetail): ContestFormValues {
     showOnHome: c.showOnHome,
     showCountdown: c.showCountdown,
     featured: c.featured,
+    allowPreRegister: c.allowPreRegister,
+    showRegistrants: c.showRegistrants,
+    registerDeadline: c.registerDeadline ? dayjs(c.registerDeadline) : null,
   };
 }
 
@@ -120,6 +126,9 @@ export function formValuesToPayload(v: ContestFormValues) {
     showOnHome: v.showOnHome,
     showCountdown: v.showCountdown,
     featured: v.featured,
+    allowPreRegister: v.allowPreRegister,
+    showRegistrants: v.showRegistrants,
+    registerDeadline: v.registerDeadline ? v.registerDeadline.toISOString() : null,
   };
 }
 
@@ -157,6 +166,9 @@ export function ContestForm({
         showOnHome: true,
         showCountdown: true,
         featured: false,
+        allowPreRegister: false,
+        showRegistrants: false,
+        registerDeadline: null,
         departmentIds: [],
         ...initialValues,
       }}
@@ -467,6 +479,48 @@ export function ContestForm({
                 </Form.Item>
               </Col>
             </Row>
+
+            <Divider style={{ margin: '10px 0 14px' }} />
+            <Typography.Text style={{ fontWeight: 800, color: C.ink }}>
+              Ghi danh trước
+            </Typography.Text>
+            <Typography.Paragraph type="secondary" style={{ margin: '4px 0 12px', fontSize: 12 }}>
+              Cho phép học viên đăng ký trước khi cuộc thi bắt đầu và nhận nhắc giờ.
+            </Typography.Paragraph>
+
+            <Row gutter={[12, 4]}>
+              <Col span={12}>
+                <Form.Item
+                  name="allowPreRegister"
+                  label="Mở ghi danh trước"
+                  valuePropName="checked"
+                >
+                  <Switch />
+                </Form.Item>
+              </Col>
+              <Col span={12}>
+                <Form.Item
+                  name="showRegistrants"
+                  label="Công khai danh sách"
+                  valuePropName="checked"
+                  tooltip="Học viên khác có thể xem danh sách người đã ghi danh."
+                >
+                  <Switch />
+                </Form.Item>
+              </Col>
+            </Row>
+
+            <Form.Item
+              name="registerDeadline"
+              label="Hạn chót ghi danh"
+              extra="Bỏ trống = nhận đến thời điểm bắt đầu."
+            >
+              <DatePicker
+                showTime
+                style={{ width: '100%', borderRadius: 12 }}
+                format="DD/MM/YYYY HH:mm"
+              />
+            </Form.Item>
           </Card>
         </Col>
       </Row>

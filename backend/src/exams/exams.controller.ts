@@ -47,6 +47,7 @@ export class ExamsController {
   }
 
   @Get(':id')
+  @Permissions('exams:read')
   @ApiOperation({ summary: 'Chi tiết đề + phần + slot câu' })
   findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.exams.findOne(id, user);

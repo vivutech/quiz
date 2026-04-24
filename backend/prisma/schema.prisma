@@ -160,6 +160,7 @@ model User {
   feedbacksReplied Feedback[]  @relation("FeedbackRepliedBy")
   examsCreated   Exam[]       @relation("ExamCreatedBy")
   contestsCreated Contest[]   @relation("ContestCreatedBy")
+  contestRegistrations ContestRegistration[]
   examAttempts   ExamAttempt[]
   submissionFiles SubmissionFile[]
   media          Media[]
@@ -645,6 +646,14 @@ model Contest {
   showCountdown      Boolean               @default(true)  @map("show_countdown")
   featured           Boolean               @default(false)
 
+  // --- Ghi danh trước (pre-registration) ---
+  /** Cho phép học viên ghi danh trước khi cuộc thi bắt đầu. */
+  allowPreRegister   Boolean               @default(false) @map("allow_pre_register")
+  /** Hiển thị danh sách người ghi danh cho học viên khác xem. */
+  showRegistrants    Boolean               @default(false) @map("show_registrants")
+  /** Hạn chót ghi danh (null = cho đến thời điểm bắt đầu). */
+  registerDeadline   DateTime?             @map("register_deadline") @db.Timestamptz(6)
+
   status             ContestStatus         @default(DRAFT)
   createdById        String                @map("created_by") @db.Uuid
   createdAt          DateTime              @default(now())   @map("created_at") @db.Timestamptz(6)
@@ -653,12 +662,34 @@ model Contest {
   createdBy          User                  @relation("ContestCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   /** Internal exam chứa câu hỏi của cuộc thi — ẩn khỏi UI Đề thi. */
   internalExam       Exam?                 @relation("ContestInternalExam")
+  registrations      ContestRegistration[]
 
   @@index([status])
   @@index([startAt])
   @@index([endAt])
   @@index([featured])
   @@map("contests")
+}
+
+/// Ghi danh trước cuộc thi. Khi allowPreRegister=true, học viên có thể
+/// đăng ký trước startAt và sẽ nhận thông báo khi sắp diễn ra.
+model ContestRegistration {
+  id             String    @id @default(uuid()) @db.Uuid
+  contestId      String    @map("contest_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  registeredAt   DateTime  @default(now()) @map("registered_at") @db.Timestamptz(6)
+  /** Thời điểm huỷ ghi danh. null = đang ghi danh. */
+  cancelledAt    DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  /** Đã gửi thông báo "sắp diễn ra" chưa — tránh gửi trùng. */
+  notifiedStartAt DateTime? @map("notified_start_at") @db.Timestamptz(6)
+
+  contest Contest @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([contestId, userId])
+  @@index([userId])
+  @@index([contestId, cancelledAt])
+  @@map("contest_registrations")
 }
 
 

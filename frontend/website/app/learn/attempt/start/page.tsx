@@ -44,6 +44,7 @@ type ExamInfo = {
   maxAttemptsPerUser: number | null;
   displayMode: string;
   instruction: string | null;
+  contestId: string | null;
   sections: ExamSection[];
   examQuestions: ExamQuestion[];
 };
@@ -164,6 +165,52 @@ function StartInner() {
       setStartError(e instanceof Error ? e.message : 'Không thể bắt đầu bài thi');
     }
   };
+
+  // ── contest exam guard ──
+  // Đề thuộc cuộc thi là internal exam — không cho học viên start trực
+  // tiếp, mà điều hướng sang trang Cuộc thi để gộp rule thời gian + BXH.
+  if (examInfo && (examInfo.contestId || examInfo.type === 'CONTEST')) {
+    return (
+      <div className="examWelcomeWrap">
+        <Link href="/learn" className="examWelcomeBack">
+          <ArrowLeftOutlined />
+          <span>Danh sách đề thi</span>
+        </Link>
+        <div className="examWelcomeCard">
+          <Alert
+            type="info"
+            showIcon
+            message="Đề này thuộc một cuộc thi"
+            description={
+              <>
+                Để tham gia, vui lòng mở trang{' '}
+                <strong>Cuộc thi</strong> — nơi hiển thị đầy đủ thời gian,
+                thể lệ và bảng xếp hạng.
+              </>
+            }
+            style={{ borderRadius: 10 }}
+          />
+          <div className="examWelcomeActions">
+            <Link href="/learn">
+              <Button size="large" icon={<ArrowLeftOutlined />} className="examWelcomeBackBtn">
+                Quay lại
+              </Button>
+            </Link>
+            <Link href="/learn/contest">
+              <Button
+                type="primary"
+                size="large"
+                icon={<PlayCircleOutlined />}
+                className="examWelcomeStartBtn"
+              >
+                Vào trang Cuộc thi
+              </Button>
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // ── error state ──
   if (pageState === 'error') {

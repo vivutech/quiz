@@ -1,7 +1,7 @@
 'use client';
 
 import { BellOutlined, CheckOutlined, InboxOutlined } from '@ant-design/icons';
-import { Button, Empty, Segmented, Spin, Tag, Typography, message } from 'antd';
+import { App, Button, Empty, Segmented, Spin, Tag, Typography } from 'antd';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -30,6 +30,7 @@ const FILTERS: { value: FilterKey; label: string }[] = [
 const PAGE_SIZE = 50;
 
 export default function NotificationsPage() {
+  const { message } = App.useApp();
   const router = useRouter();
   const [filter, setFilter] = useState<FilterKey>('all');
   const [items, setItems] = useState<NotificationItem[]>([]);

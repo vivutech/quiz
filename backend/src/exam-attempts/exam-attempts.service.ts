@@ -412,7 +412,11 @@ export class ExamAttemptsService {
     };
   }
 
-  async start(examId: string, user: AuthUser) {
+  async start(
+    examId: string,
+    user: AuthUser,
+    opts: { fromContest?: boolean } = {},
+  ) {
     const userId = user.id;
     const exam = await this.prisma.exam.findUnique({
       where: { id: examId },
@@ -434,12 +438,14 @@ export class ExamAttemptsService {
       throw new BadRequestException('Đề chưa được xuất bản');
     }
     // Không cho bypass cuộc thi: phải gọi qua POST /contests/:id/attempts/start
-    // để áp cả rule contest (time window, eligibility). Admin/internal caller
-    // có thể gọi method này trực tiếp (như ContestsService.startAttempt).
-    if (exam.contestId && user.role === 'STUDENT') {
-      throw new ForbiddenException(
-        'Đề này thuộc một cuộc thi — vào trang Cuộc thi để tham gia.',
-      );
+    // để áp cả rule contest (time window, eligibility). Khi ContestsService
+    // gọi lại method này, nó truyền opts.fromContest=true để vượt qua guard.
+    if (exam.contestId && user.role === 'STUDENT' && !opts.fromContest) {
+      throw new ForbiddenException({
+        message: 'Đề này thuộc một cuộc thi. Hãy vào trang Cuộc thi để tham gia.',
+        code: 'EXAM_BELONGS_TO_CONTEST',
+        contestId: exam.contestId,
+      });
     }
     if (!userCanAccessExamByDepartments(user.departmentId, exam.examDepartments)) {
       throw new ForbiddenException('Bạn không thuộc đơn vị được phép thi đề này');

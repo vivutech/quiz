@@ -10,9 +10,11 @@ import {
   ExamStatus,
   ExamType,
   Prisma,
+  UserRole,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ExamAttemptsService } from '../exam-attempts/exam-attempts.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { CreateContestDto } from './dto/create-contest.dto';
 import { UpdateContestDto } from './dto/update-contest.dto';
@@ -37,6 +39,7 @@ export class ContestsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly examAttempts: ExamAttemptsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // ─── Helpers ─────────────────────────────────────────
@@ -184,6 +187,11 @@ export class ContestsService {
           showOnHome: dto.showOnHome ?? true,
           showCountdown: dto.showCountdown ?? true,
           featured: dto.featured ?? false,
+          allowPreRegister: dto.allowPreRegister ?? false,
+          showRegistrants: dto.showRegistrants ?? false,
+          registerDeadline: dto.registerDeadline
+            ? new Date(dto.registerDeadline)
+            : null,
           timeLimitMins,
           displayMode,
           createdById,
@@ -249,19 +257,20 @@ export class ContestsService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      // Prisma coi `undefined` = "không đổi", `null` = "set null", nên có thể
+      // forward thẳng optional fields mà không cần ternary.
       const data: Prisma.ContestUpdateInput = {
         title: dto.title,
-        code: dto.code === undefined ? undefined : dto.code,
-        shortDesc: dto.shortDesc === undefined ? undefined : dto.shortDesc,
-        description: dto.description === undefined ? undefined : dto.description,
-        bannerUrl: dto.bannerUrl === undefined ? undefined : dto.bannerUrl,
+        code: dto.code,
+        shortDesc: dto.shortDesc,
+        description: dto.description,
+        bannerUrl: dto.bannerUrl,
         startAt: dto.startAt ? new Date(dto.startAt) : undefined,
         endAt: dto.endAt ? new Date(dto.endAt) : undefined,
-        minLevel: dto.minLevel === undefined ? undefined : dto.minLevel,
-        maxLevel: dto.maxLevel === undefined ? undefined : dto.maxLevel,
+        minLevel: dto.minLevel,
+        maxLevel: dto.maxLevel,
         departmentIds: dto.departmentIds,
-        maxAttemptsPerUser:
-          dto.maxAttemptsPerUser === undefined ? undefined : dto.maxAttemptsPerUser,
+        maxAttemptsPerUser: dto.maxAttemptsPerUser,
         pickMode: dto.pickMode,
         leaderboardEnabled: dto.leaderboardEnabled,
         rankCriteria: dto.rankCriteria,
@@ -271,8 +280,12 @@ export class ContestsService {
         showCountdown: dto.showCountdown,
         featured: dto.featured,
         status: dto.status,
-        timeLimitMins:
-          dto.timeLimitMins === undefined ? undefined : dto.timeLimitMins,
+        allowPreRegister: dto.allowPreRegister,
+        showRegistrants: dto.showRegistrants,
+        registerDeadline: dto.registerDeadline
+          ? new Date(dto.registerDeadline)
+          : dto.registerDeadline, // giữ nguyên null / undefined
+        timeLimitMins: dto.timeLimitMins,
         displayMode: dto.displayMode,
       };
 
@@ -333,7 +346,7 @@ export class ContestsService {
         'Cuộc thi phải có ít nhất 1 câu hỏi trước khi publish.',
       );
     }
-    return this.prisma.$transaction(async (tx) => {
+    await this.prisma.$transaction(async (tx) => {
       await tx.contest.update({
         where: { id },
         data: { status: ContestStatus.PUBLISHED },
@@ -344,13 +357,13 @@ export class ContestsService {
           data: { status: ExamStatus.PUBLISHED },
         });
       }
-      return this.findById(id);
     });
+    return this.findById(id);
   }
 
   async archive(id: string) {
     const before = await this.findById(id);
-    return this.prisma.$transaction(async (tx) => {
+    await this.prisma.$transaction(async (tx) => {
       await tx.contest.update({
         where: { id },
         data: { status: ContestStatus.ARCHIVED },
@@ -361,8 +374,8 @@ export class ContestsService {
           data: { status: ExamStatus.ARCHIVED },
         });
       }
-      return this.findById(id);
     });
+    return this.findById(id);
   }
 
   // ─── Admin: quản lý câu hỏi trong cuộc thi ───────────
@@ -484,9 +497,7 @@ export class ContestsService {
         'Một hoặc nhiều câu hỏi không thuộc cuộc thi này',
       );
     }
-    // Sử dụng 2-phase update để né unique constraint (examId, orderIndex).
-    // ExamQuestion không có unique trên (examId, orderIndex) nên có thể
-    // update trực tiếp, nhưng giữ nhịp transaction cho an toàn.
+    // Gói trong 1 transaction để reorder atomic.
     await this.prisma.$transaction(
       slotIds.map((slotId, i) =>
         this.prisma.examQuestion.update({
@@ -515,6 +526,16 @@ export class ContestsService {
             timeLimitMins: true,
             _count: { select: { examQuestions: true } },
           },
+        },
+        _count: {
+          select: {
+            registrations: { where: { cancelledAt: null } },
+          },
+        },
+        registrations: {
+          where: { userId: user.id, cancelledAt: null },
+          select: { id: true },
+          take: 1,
         },
       },
     });
@@ -545,8 +566,13 @@ export class ContestsService {
       pickMode: c.pickMode,
       featured: c.featured,
       showCountdown: c.showCountdown,
+      allowPreRegister: c.allowPreRegister,
+      showRegistrants: c.showRegistrants,
+      registerDeadline: c.registerDeadline,
       timeLimitMins: c.timeLimitMins ?? c.internalExam?.timeLimitMins ?? null,
       questionCount: c.internalExam?._count.examQuestions ?? 0,
+      registrantCount: c._count.registrations,
+      isRegistered: (c.registrations?.length ?? 0) > 0,
     });
 
     const upcoming = filtered.filter((c) => c.startAt > now).map(mapShape);
@@ -555,20 +581,6 @@ export class ContestsService {
       .map(mapShape);
 
     return { ongoing, upcoming };
-  }
-
-  async findByIdForLearner(id: string, user: AuthUser) {
-    const contest = await this.findById(id);
-    if (contest.status !== ContestStatus.PUBLISHED) {
-      throw new ForbiddenException('Cuộc thi chưa được mở');
-    }
-    if (
-      contest.departmentIds.length > 0 &&
-      (!user.departmentId || !contest.departmentIds.includes(user.departmentId))
-    ) {
-      throw new ForbiddenException('Bạn không thuộc đơn vị được phép tham gia');
-    }
-    return contest;
   }
 
   /**
@@ -600,6 +612,199 @@ export class ContestsService {
     if (!contest.internalExam) {
       throw new NotFoundException('Cuộc thi chưa có kho câu hỏi');
     }
-    return this.examAttempts.start(contest.internalExam.id, user);
+    return this.examAttempts.start(contest.internalExam.id, user, {
+      fromContest: true,
+    });
+  }
+
+  // ─── Learner: ghi danh trước (pre-registration) ──────
+
+  /**
+   * Validate cuộc thi có cho phép ghi danh trước không tại thời điểm `now`.
+   * Trả về contest nếu OK, throw nếu không đủ điều kiện.
+   */
+  private async assertContestOpenForRegistration(
+    contestId: string,
+    user: AuthUser,
+    now: Date,
+  ) {
+    const contest = await this.prisma.contest.findUnique({
+      where: { id: contestId },
+    });
+    if (!contest) throw new NotFoundException('Không tìm thấy cuộc thi');
+    if (contest.status !== ContestStatus.PUBLISHED) {
+      throw new ForbiddenException('Cuộc thi chưa được mở');
+    }
+    if (!contest.allowPreRegister) {
+      throw new BadRequestException('Cuộc thi này không mở ghi danh trước');
+    }
+    if (now >= contest.startAt) {
+      throw new BadRequestException(
+        'Cuộc thi đã bắt đầu — không còn nhận ghi danh.',
+      );
+    }
+    const deadline = contest.registerDeadline ?? contest.startAt;
+    if (now > deadline) {
+      throw new BadRequestException('Đã quá hạn ghi danh');
+    }
+    if (
+      contest.departmentIds.length > 0 &&
+      (!user.departmentId || !contest.departmentIds.includes(user.departmentId))
+    ) {
+      throw new ForbiddenException('Bạn không thuộc đơn vị được phép tham gia');
+    }
+    return contest;
+  }
+
+  async register(contestId: string, user: AuthUser) {
+    const now = new Date();
+    const contest = await this.assertContestOpenForRegistration(
+      contestId,
+      user,
+      now,
+    );
+
+    // Upsert — nếu trước đó đã ghi danh rồi bị cancel, khôi phục lại.
+    const existing = await this.prisma.contestRegistration.findUnique({
+      where: { contestId_userId: { contestId, userId: user.id } },
+    });
+
+    if (existing && !existing.cancelledAt) {
+      return { ok: true, alreadyRegistered: true, registrationId: existing.id };
+    }
+
+    const row = existing
+      ? await this.prisma.contestRegistration.update({
+          where: { id: existing.id },
+          data: {
+            cancelledAt: null,
+            registeredAt: now,
+            notifiedStartAt: null,
+          },
+        })
+      : await this.prisma.contestRegistration.create({
+          data: { contestId, userId: user.id, registeredAt: now },
+        });
+
+    await this.notifications.tryCreate({
+      userId: user.id,
+      type: 'CONTEST_REMINDER',
+      title: `Ghi danh thành công: ${contest.title}`,
+      body: `Bạn sẽ được nhắc trước khi cuộc thi bắt đầu lúc ${contest.startAt.toLocaleString('vi-VN')}.`,
+      link: '/learn/contest',
+      data: { contestId: contest.id, kind: 'REGISTERED' },
+    });
+
+    return { ok: true, registrationId: row.id };
+  }
+
+  async unregister(contestId: string, user: AuthUser) {
+    const existing = await this.prisma.contestRegistration.findUnique({
+      where: { contestId_userId: { contestId, userId: user.id } },
+    });
+    if (!existing || existing.cancelledAt) {
+      return { ok: true, cancelled: false };
+    }
+    const now = new Date();
+    const contest = await this.prisma.contest.findUnique({
+      where: { id: contestId },
+      select: { startAt: true },
+    });
+    if (contest && now >= contest.startAt) {
+      throw new BadRequestException(
+        'Cuộc thi đã bắt đầu — không thể huỷ ghi danh.',
+      );
+    }
+    await this.prisma.contestRegistration.update({
+      where: { id: existing.id },
+      data: { cancelledAt: now },
+    });
+    return { ok: true, cancelled: true };
+  }
+
+  /**
+   * Trạng thái ghi danh + tổng số người đã ghi danh của một cuộc thi.
+   * Dùng cho trang chi tiết ở website để render CTA phù hợp.
+   */
+  async getMyRegistrationStatus(contestId: string, user: AuthUser) {
+    const [contest, reg, count] = await Promise.all([
+      this.prisma.contest.findUnique({
+        where: { id: contestId },
+        select: {
+          id: true,
+          allowPreRegister: true,
+          showRegistrants: true,
+          registerDeadline: true,
+          startAt: true,
+          endAt: true,
+          status: true,
+        },
+      }),
+      this.prisma.contestRegistration.findUnique({
+        where: { contestId_userId: { contestId, userId: user.id } },
+        select: { id: true, registeredAt: true, cancelledAt: true },
+      }),
+      this.prisma.contestRegistration.count({
+        where: { contestId, cancelledAt: null },
+      }),
+    ]);
+
+    if (!contest) throw new NotFoundException('Không tìm thấy cuộc thi');
+
+    return {
+      contestId,
+      allowPreRegister: contest.allowPreRegister,
+      showRegistrants: contest.showRegistrants,
+      registerDeadline: contest.registerDeadline,
+      registrantCount: count,
+      isRegistered: !!reg && !reg.cancelledAt,
+      registeredAt: reg && !reg.cancelledAt ? reg.registeredAt : null,
+    };
+  }
+
+  /**
+   * Danh sách người đã ghi danh. Học viên chỉ gọi được khi
+   * contest.showRegistrants=true; admin luôn gọi được.
+   */
+  async listRegistrations(
+    contestId: string,
+    user: AuthUser,
+    opts: { activeOnly?: boolean } = {},
+  ) {
+    const contest = await this.prisma.contest.findUnique({
+      where: { id: contestId },
+      select: { id: true, showRegistrants: true, status: true },
+    });
+    if (!contest) throw new NotFoundException('Không tìm thấy cuộc thi');
+
+    if (user.role === 'STUDENT' && !contest.showRegistrants) {
+      throw new ForbiddenException('Cuộc thi này không công khai danh sách ghi danh');
+    }
+
+    const where: Prisma.ContestRegistrationWhereInput = { contestId };
+    if (opts.activeOnly !== false) where.cancelledAt = null;
+
+    const isAdmin = user.role !== UserRole.STUDENT;
+    const rows = await this.prisma.contestRegistration.findMany({
+      where,
+      orderBy: { registeredAt: 'asc' },
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            ...(isAdmin ? { email: true } : {}),
+            department: { select: { id: true, name: true } },
+          },
+        },
+      },
+    });
+
+    return rows.map((r) => ({
+      id: r.id,
+      registeredAt: r.registeredAt,
+      cancelledAt: r.cancelledAt,
+      user: r.user,
+    }));
   }
 }

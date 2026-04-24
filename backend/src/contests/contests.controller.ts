@@ -61,6 +61,50 @@ export class ContestsController {
     return this.contests.startAttempt(id, user);
   }
 
+  // ─── Learner: ghi danh trước ───────────────────────────
+
+  @Post(':id/register')
+  @ApiOperation({ summary: 'Ghi danh trước cuộc thi' })
+  register(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.contests.register(id, user);
+  }
+
+  @Delete(':id/register')
+  @ApiOperation({ summary: 'Huỷ ghi danh cuộc thi' })
+  unregister(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.contests.unregister(id, user);
+  }
+
+  @Get(':id/my-registration')
+  @ApiOperation({ summary: 'Trạng thái ghi danh của chính tôi' })
+  myRegistration(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.contests.getMyRegistrationStatus(id, user);
+  }
+
+  @Get(':id/registrations')
+  @ApiOperation({
+    summary:
+      'Danh sách người ghi danh (admin luôn xem được; học viên cần showRegistrants=true)',
+  })
+  listRegistrations(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Query('includeCancelled') includeCancelled?: string,
+  ) {
+    return this.contests.listRegistrations(id, user, {
+      activeOnly: includeCancelled !== '1',
+    });
+  }
+
   // ─── Admin CRUD ───────────────────────────────────────
 
   @Get()

@@ -79,8 +79,7 @@ export default function FeedbacksPage() {
 
   useEffect(() => {
     load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [load]);
 
   const openReply = (r: FeedbackListRow) => {
     setReplyTarget(r);
