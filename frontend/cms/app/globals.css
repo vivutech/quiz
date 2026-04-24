@@ -851,10 +851,11 @@ body {
   padding: 0 !important;
 }
 
-/* Search button: chỉ bo góc PHẢI, khớp chiều cao button chung */
+/* Search button: chỉ bo góc PHẢI, khớp chiều cao wrapper (36px đo thực tế)
+   Lưu ý: height: 100% không resolve được trong display:table-cell → dùng px cố định */
 .ant-input-search .ant-input-search-button.ant-btn {
   border-radius: 0 8px 8px 0 !important;
-  height: 34px !important;
+  height: 36px !important;
   border-inline-start: none !important;
   box-shadow: none !important;
 }
@@ -883,7 +884,7 @@ body {
 }
 .ant-input-search-large .ant-input-search-button.ant-btn {
   border-radius: 0 10px 10px 0 !important;
-  height: 42px !important;
+  height: 44px !important;
 }
 
 /* Modal / Drawer */
