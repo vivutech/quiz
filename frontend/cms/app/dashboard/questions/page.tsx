@@ -44,6 +44,7 @@ import {
   Upload,
 } from 'antd';
 import type { UploadProps } from 'antd';
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DashboardActionBar } from '@/components/DashboardActionBar';
 import {
@@ -302,6 +303,7 @@ function mcFieldsFromApi(type: string, options: unknown, correctAnswer: unknown)
 
 export default function QuestionsPage() {
   const { message } = App.useApp();
+  const searchParams = useSearchParams();
 
   // Reset table horizontal scroll on mount — prevent browser scroll restoration
   // from leaving the table mid-scroll on page revisit.
@@ -338,6 +340,25 @@ export default function QuestionsPage() {
   const [searchText, setSearchText] = useState('');
   const [filterCategoryId, setFilterCategoryId] = useState<string | undefined>();
   const [filterTopicId, setFilterTopicId] = useState<string | undefined>();
+  useEffect(() => {
+    const tid = searchParams.get('topicId');
+    if (tid) setFilterTopicId(tid);
+  }, [searchParams]);
+  useEffect(() => {
+    const tagId = searchParams.get('tagId');
+    const tagIdsRaw = searchParams.get('tagIds');
+    if (tagId) {
+      setFilterTagIds([tagId]);
+      return;
+    }
+    if (tagIdsRaw) {
+      const ids = tagIdsRaw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (ids.length) setFilterTagIds(ids);
+    }
+  }, [searchParams]);
   const [filterType, setFilterType] = useState<string | undefined>();
   const [filterDifficulty, setFilterDifficulty] = useState<string | undefined>();
   const [filterTagIds, setFilterTagIds] = useState<string[]>([]);

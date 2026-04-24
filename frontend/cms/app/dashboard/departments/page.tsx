@@ -1,7 +1,7 @@
 'use client';
 
-import { DeleteOutlined, EditOutlined, EyeOutlined, PlusOutlined, ReloadOutlined, TeamOutlined, UserAddOutlined } from '@ant-design/icons';
-import { App, Button, Card, Checkbox, Col, Drawer, Empty, Form, Input, Modal, Row, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { BarChartOutlined, DeleteOutlined, EditOutlined, EyeOutlined, PlusOutlined, ReloadOutlined, TeamOutlined, UserAddOutlined } from '@ant-design/icons';
+import { App, Button, Card, Checkbox, Col, Drawer, Empty, Form, Input, Modal, Row, Segmented, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { CSSProperties } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
@@ -61,9 +61,23 @@ export default function DepartmentsPage() {
   const canDelete = hasPerms(['departments:delete']);
   const canReadUsers = hasPerms(['users:read']);
   const canWriteUsers = hasPerms(['users:write']);
+  const canReadAnalytics = hasPerms(['attempts:read', 'departments:read', 'users:read']);
 
   const [detailOpen, setDetailOpen] = useState(false);
   const [detail, setDetail] = useState<DepartmentDetail | null>(null);
+
+  const [anaOpen, setAnaOpen] = useState(false);
+  const [anaLoading, setAnaLoading] = useState(false);
+  const [anaDept, setAnaDept] = useState<DepartmentRow | null>(null);
+  const [ana, setAna] = useState<any>(null);
+  const [anaDays, setAnaDays] = useState<7 | 30 | 90>(30);
+  const [anaExamId, setAnaExamId] = useState<string | undefined>(undefined);
+  const [anaExams, setAnaExams] = useState<Array<{ id: string; title: string; status?: string }>>([]);
+
+  const pct = (n: number | null | undefined) => {
+    if (n == null || Number.isNaN(n)) return '—';
+    return `${(n * 100).toFixed(1)}%`;
+  };
 
   const [assignOpen, setAssignOpen] = useState(false);
   const [assigning, setAssigning] = useState<DepartmentRow | null>(null);
@@ -157,6 +171,49 @@ export default function DepartmentsPage() {
       message.error(e instanceof Error ? e.message : 'Không tải được chi tiết');
     }
   };
+
+  const loadAnalytics = useCallback(
+    async (departmentId: string, days: number, examId?: string) => {
+      const qs = new URLSearchParams();
+      if (days) qs.set('days', String(days));
+      if (examId) qs.set('examId', examId);
+      const q = qs.toString();
+      return apiFetch(`/learning-profile/departments/${departmentId}/overview${q ? `?${q}` : ''}`);
+    },
+    [],
+  );
+
+  const openAnalytics = async (r: DepartmentRow) => {
+    setAnaOpen(true);
+    setAnaDept(r);
+    setAnaDays(30);
+    setAnaExamId(undefined);
+    setAnaLoading(true);
+    setAna(null);
+    try {
+      const data = await loadAnalytics(r.id, 30);
+      setAna(data);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không tải được thống kê');
+    } finally {
+      setAnaLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!anaOpen) return;
+    (async () => {
+      try {
+        const data = await apiFetch<any[]>('/exams?status=PUBLISHED');
+        const cleaned = (data ?? [])
+          .map((x) => ({ id: String(x?.id ?? ''), title: String(x?.title ?? ''), status: x?.status ? String(x.status) : undefined }))
+          .filter((x) => x.id && x.title);
+        setAnaExams(cleaned);
+      } catch {
+        setAnaExams([]);
+      }
+    })();
+  }, [anaOpen]);
 
   const onDelete = (r: DepartmentRow) => {
     Modal.confirm({
@@ -406,6 +463,14 @@ export default function DepartmentsPage() {
                             tone: 'violet' as const,
                           },
                           {
+                            key: 'analytics',
+                            tooltip: !canReadAnalytics ? 'Cần quyền attempts:read / departments:read / users:read' : 'Phân tích học tập theo đơn vị',
+                            icon: <BarChartOutlined style={{ fontSize: 15 }} />,
+                            onClick: () => openAnalytics(r),
+                            disabled: !canReadAnalytics,
+                            tone: 'primary' as const,
+                          },
+                          {
                             key: 'assign',
                             tooltip: !canReadUsers ? 'Cần quyền users:read' : 'Gán / quản lý user trong đơn vị',
                             icon: <UserAddOutlined style={{ fontSize: 15 }} />,
@@ -566,6 +631,121 @@ export default function DepartmentsPage() {
                 ]}
               />
             </div>
+          </Space>
+        )}
+      </Drawer>
+
+      <Drawer
+        title={`Phân tích học tập theo đơn vị${anaDept?.name ? `: ${anaDept.name}` : ''}`}
+        open={anaOpen}
+        onClose={() => setAnaOpen(false)}
+        width={920}
+        destroyOnHidden
+      >
+        <Card size="small" style={{ borderRadius: 14, marginBottom: 12 }}>
+          <Row gutter={[12, 10]} align="middle">
+            <Col flex="none">
+              <Typography.Text strong>Khoảng thời gian</Typography.Text>
+            </Col>
+            <Col flex="auto">
+              <Segmented
+                value={anaDays}
+                options={[
+                  { label: '7 ngày', value: 7 },
+                  { label: '30 ngày', value: 30 },
+                  { label: '90 ngày', value: 90 },
+                ]}
+                onChange={(v) => setAnaDays(v as 7 | 30 | 90)}
+              />
+            </Col>
+            <Col flex="none">
+              <Typography.Text strong>Đề thi</Typography.Text>
+            </Col>
+            <Col flex="auto">
+              <Select
+                allowClear
+                showSearch
+                placeholder="Tất cả đề"
+                value={anaExamId}
+                onChange={(v) => setAnaExamId(v || undefined)}
+                optionFilterProp="label"
+                options={anaExams.map((e) => ({ value: e.id, label: e.title }))}
+                style={{ width: '100%' }}
+              />
+            </Col>
+            <Col flex="none">
+              <Button
+                icon={<ReloadOutlined />}
+                loading={anaLoading}
+                disabled={!anaDept}
+                onClick={async () => {
+                  if (!anaDept) return;
+                  setAnaLoading(true);
+                  try {
+                    const data = await loadAnalytics(anaDept.id, anaDays, anaExamId);
+                    setAna(data);
+                  } catch (e) {
+                    message.error(e instanceof Error ? e.message : 'Không tải được thống kê');
+                  } finally {
+                    setAnaLoading(false);
+                  }
+                }}
+              >
+                Áp dụng
+              </Button>
+            </Col>
+          </Row>
+        </Card>
+
+        {anaLoading ? (
+          <Typography.Text>Đang tải…</Typography.Text>
+        ) : !ana ? (
+          <Typography.Text type="secondary">Không có dữ liệu.</Typography.Text>
+        ) : (
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            <Card size="small" style={{ borderRadius: 14 }}>
+              <Space wrap size={12}>
+                <Tag color="processing" style={{ borderRadius: 999, margin: 0 }}>
+                  {ana.windowDays} ngày
+                </Tag>
+                <Tag color="blue" style={{ borderRadius: 999, margin: 0 }}>
+                  {ana.summary?.distinctStudents ?? 0} học viên
+                </Tag>
+                <Tag color="geekblue" style={{ borderRadius: 999, margin: 0 }}>
+                  {ana.summary?.completedAttempts ?? 0} lượt hoàn tất
+                </Tag>
+                <Tag color="green" style={{ borderRadius: 999, margin: 0 }}>
+                  Tỷ lệ đúng (MC): {pct(ana.summary?.autoCorrectRate)}
+                </Tag>
+                <Tag color="purple" style={{ borderRadius: 999, margin: 0 }}>
+                  Điểm/max: {ana.summary?.scoredWithMax ? pct(ana.summary?.scoreVsMaxRate) : '—'}
+                </Tag>
+              </Space>
+            </Card>
+
+            {(ana.notes ?? []).length ? (
+              <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                {(ana.notes ?? []).map((n: string) => (
+                  <Tag key={n} color="warning" style={{ borderRadius: 999, margin: 0 }}>
+                    {n}
+                  </Tag>
+                ))}
+              </Space>
+            ) : null}
+
+            <Table
+              size="small"
+              rowKey="topicId"
+              pagination={false}
+              title={() => 'Theo chủ đề'}
+              dataSource={ana.byTopic ?? []}
+              columns={[
+                { title: 'Chủ đề', dataIndex: 'topicName' },
+                { title: 'Danh mục', dataIndex: 'categoryName', width: 220 },
+                { title: 'Tỷ lệ đúng (MC)', width: 140, render: (_: unknown, r: any) => pct(r?.autoCorrectRate) },
+                { title: 'Điểm/max', width: 120, render: (_: unknown, r: any) => (r?.scoredWithMax ? pct(r?.scoreVsMaxRate) : '—') },
+              ]}
+            />
           </Space>
         )}
       </Drawer>

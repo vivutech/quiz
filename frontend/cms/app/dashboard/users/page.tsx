@@ -4,6 +4,7 @@ import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   CrownOutlined,
+  BarChartOutlined,
   DeleteOutlined,
   EditOutlined,
   EyeOutlined,
@@ -15,9 +16,12 @@ import {
 } from '@ant-design/icons';
 import {
   App,
+  Alert,
   Badge,
   Button,
+  Card,
   Col,
+  Collapse,
   Descriptions,
   Divider,
   Drawer,
@@ -25,12 +29,16 @@ import {
   Form,
   Input,
   Modal,
+  Progress,
   Row,
   Select,
   Space,
   Table,
   Tag,
+  Tabs,
+  Typography,
 } from 'antd';
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
@@ -42,6 +50,32 @@ import { roleLabel, userStatusLabel, userStatusSelectOptions } from '@/lib/dashb
 import type { RoleRow, UserDept, UserRow } from '@/models';
 
 // ── Stat cell ─────────────────────────────────────────────────────────────────
+
+const DIFFICULTY_LABEL: Record<string, string> = {
+  EASY: 'Dễ',
+  MEDIUM: 'Trung bình',
+  HARD: 'Khó',
+};
+
+const QUESTION_TYPE_LABEL: Record<string, string> = {
+  SINGLE_CHOICE: 'Trắc nghiệm 1 đáp án',
+  MULTI_CHOICE: 'Trắc nghiệm nhiều đáp án',
+  ESSAY: 'Tự luận',
+  LISTENING_MC: 'Nghe hiểu (MC)',
+  READING_MC: 'Đọc hiểu (MC)',
+  ERROR_IDENTIFICATION: 'Tìm lỗi',
+  OFFICE_TASK: 'Bài tập Office',
+};
+
+function difficultyLabel(v: unknown): string {
+  const k = String(v ?? '').trim();
+  return DIFFICULTY_LABEL[k] ?? (k || '—');
+}
+
+function questionTypeLabel(v: unknown): string {
+  const k = String(v ?? '').trim();
+  return QUESTION_TYPE_LABEL[k] ?? (k || '—');
+}
 
 function StatCell({
   icon,
@@ -107,6 +141,7 @@ export default function UsersPage() {
   const [roles, setRoles] = useState<RoleRow[]>([]);
   const { hasPerms } = useSessionPermissions();
   const canWrite = hasPerms(['users:write']);
+  const canReadLearningProfile = hasPerms(['users:read']);
 
   // ── Search & filter ────────────────────────────────────────────────────────
   const [searchText, setSearchText] = useState('');
@@ -129,6 +164,41 @@ export default function UsersPage() {
   const [editing, setEditing] = useState<UserRow | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [detail, setDetail] = useState<UserRow | null>(null);
+  const [lpOpen, setLpOpen] = useState(false);
+  const [lpLoading, setLpLoading] = useState(false);
+  const [lp, setLp] = useState<Record<string, unknown> | null>(null);
+  const [lpRec, setLpRec] = useState<{
+    summaryLine?: string;
+    basedOn?: string;
+    practiceTagIds?: string[];
+    questionsByTag?: Array<{
+      tagId: string;
+      label: string;
+      recommendedDifficulty?: string | null;
+      recommendedDifficultyReason?: string | null;
+      items: Array<{ id: string; contentPreview: string; type: string; difficulty: string }>;
+    }>;
+    questionsByTopic?: Array<{
+      topicId: string;
+      label: string;
+      recommendedDifficulty?: string | null;
+      recommendedDifficultyReason?: string | null;
+      items: Array<{ id: string; contentPreview: string; type: string; difficulty: string }>;
+    }>;
+    suggestedExams?: Array<{
+      id: string;
+      title: string;
+      timeLimitMins: number | null;
+      isDynamic: boolean;
+    }>;
+    suggestedExamsByTag?: Array<{
+      id: string;
+      title: string;
+      timeLimitMins: number | null;
+      isDynamic: boolean;
+    }>;
+    note?: string | null;
+  } | null>(null);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm<{
     fullName: string;
@@ -258,6 +328,65 @@ export default function UsersPage() {
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Không tải được chi tiết');
     }
+  };
+
+  const openLearningProfile = async (r: UserRow) => {
+    setLpOpen(true);
+    setLpLoading(true);
+    setLp(null);
+    setLpRec(null);
+    type Rec = {
+      summaryLine?: string;
+      basedOn?: string;
+      questionsByTopic?: Array<{
+        topicId: string;
+        label: string;
+        items: Array<{ id: string; contentPreview: string; type: string; difficulty: string }>;
+      }>;
+      suggestedExams?: Array<{
+        id: string;
+        title: string;
+        timeLimitMins: number | null;
+        isDynamic: boolean;
+      }>;
+      note?: string | null;
+    };
+    try {
+      const data = await apiFetch<Record<string, unknown>>(`/learning-profile/users/${r.id}`);
+      setLp(data);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không tải được phân tích');
+    }
+    try {
+      const rec = await apiFetch<Rec>(`/learning-profile/users/${r.id}/recommendations`);
+      setLpRec(rec);
+    } catch {
+      setLpRec(null);
+    } finally {
+      setLpLoading(false);
+    }
+  };
+
+  const startPracticeForUser = async (r: UserRow) => {
+    try {
+      const res = await apiFetch<{ attemptId: string }>(`/learning-profile/users/${r.id}/practice-attempts/start`, {
+        method: 'POST',
+        body: JSON.stringify({ countPerTopic: 5 }),
+      });
+      message.success(`Đã tạo lượt luyện tập: ${res.attemptId}`);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không tạo được lượt luyện tập');
+    }
+  };
+
+  const pct = (n: number | null | undefined) => {
+    if (n == null || Number.isNaN(n)) return '—';
+    return `${(n * 100).toFixed(1)}%`;
+  };
+
+  const pct100 = (n: number | null | undefined) => {
+    if (n == null || Number.isNaN(n)) return '—';
+    return `${Number(n).toFixed(1)}%`;
   };
 
   const onDelete = (r: UserRow) => {
@@ -555,6 +684,22 @@ export default function UsersPage() {
                       onClick: () => openDetail(r),
                       tone: 'primary',
                     },
+                    {
+                      key: 'learning-profile',
+                      tooltip: !canReadLearningProfile ? 'Cần quyền users:read' : 'Phân tích học tập',
+                      icon: <BarChartOutlined style={{ fontSize: 15 }} />,
+                      onClick: () => openLearningProfile(r),
+                      disabled: !canReadLearningProfile,
+                      tone: 'violet' as const,
+                    },
+                    {
+                      key: 'practice',
+                      tooltip: !canReadLearningProfile ? 'Cần quyền users:read' : 'Tạo lượt luyện tập cá nhân hoá',
+                      icon: <PlusOutlined style={{ fontSize: 15 }} />,
+                      onClick: () => startPracticeForUser(r),
+                      disabled: !canReadLearningProfile,
+                      tone: 'primary' as const,
+                    },
                     ...(canWrite
                       ? [
                           {
@@ -738,6 +883,415 @@ export default function UsersPage() {
           </Descriptions>
         ) : (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Đang tải chi tiết…" />
+        )}
+      </Drawer>
+
+      <Drawer
+        title="Phân tích kết quả học tập"
+        open={lpOpen}
+        onClose={() => setLpOpen(false)}
+        width={900}
+        destroyOnHidden
+      >
+        {lpLoading ? (
+          <Typography.Text>Đang tải…</Typography.Text>
+        ) : !lp ? (
+          <Typography.Text type="secondary">Không tải được dữ liệu phân tích.</Typography.Text>
+        ) : (
+          <Space direction="vertical" size={12} style={{ width: '100' + '%' }}>
+            {(() => {
+              const summary = (lp as any)?.summary ?? {};
+              const totalDetails = Number(summary?.totalDetails ?? 0);
+              const completedAttempts = Number(summary?.completedAttempts ?? 0);
+              const autoCorrectRate = summary?.autoCorrectRate as number | null | undefined;
+              const scoredWithMax = Number(summary?.scoredWithMax ?? 0);
+              const scoreVsMaxRate = summary?.scoreVsMaxRate as number | null | undefined;
+
+              const strengthTopics = ((lp as any)?.highlights?.strengthTopics ?? []) as Array<any>;
+              const weakTopics = ((lp as any)?.highlights?.weakTopics ?? []) as Array<any>;
+              const strengthTags = ((lp as any)?.highlights?.strengthTags ?? []) as Array<any>;
+              const weakTags = ((lp as any)?.highlights?.weakTags ?? []) as Array<any>;
+
+              const byTopic = ((lp as any)?.byTopic ?? []) as any[];
+              const byTag = ((lp as any)?.byTag ?? []) as any[];
+              const byType = ((lp as any)?.byType ?? []) as any[];
+              const byDifficulty = ((lp as any)?.byDifficulty ?? []) as any[];
+
+              return (
+                <>
+                  {totalDetails === 0 ? (
+                    <Alert type="info" showIcon message="Chưa có đủ lịch sử làm bài (cần lượt thi ở trạng thái hoàn tất)." />
+                  ) : null}
+
+                  <Row gutter={[12, 12]}>
+                    <Col xs={24} md={6}>
+                      <Card size="small" style={{ borderRadius: 14 }}>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          Lượt hoàn tất
+                        </Typography.Text>
+                        <Typography.Title level={3} style={{ margin: 0 }}>
+                          {completedAttempts || 0}
+                        </Typography.Title>
+                      </Card>
+                    </Col>
+                    <Col xs={24} md={6}>
+                      <Card size="small" style={{ borderRadius: 14 }}>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          Số câu (chi tiết)
+                        </Typography.Text>
+                        <Typography.Title level={3} style={{ margin: 0 }}>
+                          {totalDetails || 0}
+                        </Typography.Title>
+                      </Card>
+                    </Col>
+                    <Col xs={24} md={6}>
+                      <Card size="small" style={{ borderRadius: 14 }}>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          Đúng (MC tự chấm)
+                        </Typography.Text>
+                        <div style={{ marginTop: 6 }}>
+                          <Progress percent={autoCorrectRate != null ? autoCorrectRate * 100 : 0} size="small" showInfo={false} />
+                          <Typography.Text strong>{pct(autoCorrectRate)}</Typography.Text>
+                        </div>
+                      </Card>
+                    </Col>
+                    <Col xs={24} md={6}>
+                      <Card size="small" style={{ borderRadius: 14 }}>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          Điểm / max
+                        </Typography.Text>
+                        <div style={{ marginTop: 6 }}>
+                          <Progress
+                            percent={scoredWithMax ? (scoreVsMaxRate != null ? scoreVsMaxRate * 100 : 0) : 0}
+                            size="small"
+                            showInfo={false}
+                          />
+                          <Typography.Text strong>{scoredWithMax ? pct(scoreVsMaxRate) : '—'}</Typography.Text>
+                        </div>
+                      </Card>
+                    </Col>
+                  </Row>
+
+                  {Array.isArray((lp as any)?.notes) && (lp as any).notes.length ? (
+                    <Card size="small" style={{ borderRadius: 14 }}>
+                      <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                        {(lp as any).notes.map((n: string) => (
+                          <Alert key={n} type="warning" showIcon message={n} />
+                        ))}
+                      </Space>
+                    </Card>
+                  ) : null}
+
+                  <Row gutter={[12, 12]}>
+                    <Col xs={24} lg={12}>
+                      <Card size="small" style={{ borderRadius: 14 }} title="Mạnh / Yếu theo Tag (time‑decay)">
+                        <Space direction="vertical" size={10} style={{ width: '100%' }}>
+                          <div>
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                              Mạnh
+                            </Typography.Text>
+                            <div style={{ marginTop: 6 }}>
+                              <Space wrap size={6}>
+                                {(strengthTags ?? []).length ? (
+                                  strengthTags.map((t) => (
+                                    <Tag key={t.tagId} color="green" style={{ borderRadius: 999, margin: 0 }}>
+                                      {t.label} · {pct100(t.masteryScore)}
+                                    </Tag>
+                                  ))
+                                ) : (
+                                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                    Chưa đủ dữ liệu
+                                  </Typography.Text>
+                                )}
+                              </Space>
+                            </div>
+                          </div>
+                          <div>
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                              Cần cải thiện
+                            </Typography.Text>
+                            <div style={{ marginTop: 6 }}>
+                              <Space wrap size={6}>
+                                {(weakTags ?? []).length ? (
+                                  weakTags.map((t) => (
+                                    <Tag key={`w-${t.tagId}`} color="volcano" style={{ borderRadius: 999, margin: 0 }}>
+                                      {t.label} · {pct100(t.masteryScore)}
+                                    </Tag>
+                                  ))
+                                ) : (
+                                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                    Chưa đủ dữ liệu
+                                  </Typography.Text>
+                                )}
+                              </Space>
+                            </div>
+                          </div>
+                        </Space>
+                      </Card>
+                    </Col>
+                    <Col xs={24} lg={12}>
+                      <Card size="small" style={{ borderRadius: 14 }} title="Mạnh / Yếu theo Chủ đề (MC)">
+                        <Space direction="vertical" size={10} style={{ width: '100%' }}>
+                          <div>
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                              Mạnh
+                            </Typography.Text>
+                            <div style={{ marginTop: 6 }}>
+                              <Space wrap size={6}>
+                                {(strengthTopics ?? []).length ? (
+                                  strengthTopics.map((t) => (
+                                    <Tag key={t.topicId} color="green" style={{ borderRadius: 999, margin: 0 }}>
+                                      {t.label} · {pct(t.autoCorrectRate)}
+                                    </Tag>
+                                  ))
+                                ) : (
+                                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                    Chưa đủ dữ liệu
+                                  </Typography.Text>
+                                )}
+                              </Space>
+                            </div>
+                          </div>
+                          <div>
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                              Cần cải thiện
+                            </Typography.Text>
+                            <div style={{ marginTop: 6 }}>
+                              <Space wrap size={6}>
+                                {(weakTopics ?? []).length ? (
+                                  weakTopics.map((t) => (
+                                    <Tag key={`w-${t.topicId}`} color="volcano" style={{ borderRadius: 999, margin: 0 }}>
+                                      {t.label} · {pct(t.autoCorrectRate)}
+                                    </Tag>
+                                  ))
+                                ) : (
+                                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                    Chưa đủ dữ liệu
+                                  </Typography.Text>
+                                )}
+                              </Space>
+                            </div>
+                          </div>
+                        </Space>
+                      </Card>
+                    </Col>
+                  </Row>
+
+                  <Card
+                    size="small"
+                    style={{ borderRadius: 14 }}
+                    title="Chi tiết"
+                    extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>Tab để xem nhanh theo từng góc</Typography.Text>}
+                  >
+                    <Tabs
+                      items={[
+                        {
+                          key: 'tag',
+                          label: 'Theo Tag',
+                          children: (
+                            <Table
+                              size="small"
+                              pagination={{ pageSize: 8 }}
+                              rowKey="tagId"
+                              dataSource={byTag}
+                              columns={[
+                                { title: 'Tag', dataIndex: 'tagName' },
+                                { title: 'Mastery', width: 110, render: (_: unknown, r: any) => pct100(r?.masteryScore) },
+                                { title: 'Mẫu', width: 70, dataIndex: 'sampleSize' },
+                              ]}
+                            />
+                          ),
+                        },
+                        {
+                          key: 'topic',
+                          label: 'Theo Chủ đề',
+                          children: (
+                            <Table
+                              size="small"
+                              pagination={{ pageSize: 10 }}
+                              rowKey="topicId"
+                              dataSource={byTopic}
+                              columns={[
+                                { title: 'Chủ đề', dataIndex: 'topicName' },
+                                { title: 'Danh mục', dataIndex: 'categoryName', width: 200 },
+                                { title: 'Tỷ lệ MC', width: 110, render: (_: unknown, r: any) => pct(r?.autoCorrectRate) },
+                                { title: 'Điểm/max', width: 110, render: (_: unknown, r: any) => (r?.scoredWithMax ? pct(r?.scoreVsMaxRate) : '—') },
+                              ]}
+                            />
+                          ),
+                        },
+                        {
+                          key: 'type',
+                          label: 'Theo Loại câu',
+                          children: (
+                            <Table
+                              size="small"
+                              pagination={false}
+                              rowKey="type"
+                              dataSource={byType}
+                              columns={[
+                                { title: 'Loại', dataIndex: 'type', render: (v: unknown) => questionTypeLabel(v) },
+                                { title: 'Tỷ lệ đúng (MC)', width: 140, render: (_: unknown, r: any) => pct(r?.autoCorrectRate) },
+                              ]}
+                            />
+                          ),
+                        },
+                        {
+                          key: 'difficulty',
+                          label: 'Theo Độ khó',
+                          children: (
+                            <Table
+                              size="small"
+                              pagination={false}
+                              rowKey="difficulty"
+                              dataSource={byDifficulty}
+                              columns={[
+                                { title: 'Độ khó', dataIndex: 'difficulty', render: (v: unknown) => difficultyLabel(v) },
+                                { title: 'Tỷ lệ đúng (MC)', width: 140, render: (_: unknown, r: any) => pct(r?.autoCorrectRate) },
+                              ]}
+                            />
+                          ),
+                        },
+                      ]}
+                    />
+                  </Card>
+
+                  {lpRec ? (
+                    <Card size="small" style={{ borderRadius: 14 }} title="Gợi ý luyện tập">
+                      {lpRec.note ? <Alert type="info" showIcon message={lpRec.note} style={{ marginBottom: 8 }} /> : null}
+                      {lpRec.summaryLine ? (
+                        <Typography.Paragraph style={{ marginBottom: 8 }}>{lpRec.summaryLine}</Typography.Paragraph>
+                      ) : null}
+
+                      {(lpRec.questionsByTag ?? []).length ? (
+                        <Collapse
+                          style={{ marginTop: 10 }}
+                          items={(lpRec.questionsByTag ?? []).map((block: any) => ({
+                            key: block.tagId,
+                            label: (
+                              <Space wrap>
+                                <span>{block.label}</span>
+                                {block.recommendedDifficulty ? (
+                                  <Tag color="blue" style={{ margin: 0, borderRadius: 999 }}>
+                                    Gợi ý: {difficultyLabel(block.recommendedDifficulty)}
+                                  </Tag>
+                                ) : null}
+                                <Link href={`/dashboard/questions?tagId=${encodeURIComponent(block.tagId)}`}>
+                                  Mở kho câu (lọc Tag)
+                                </Link>
+                              </Space>
+                            ),
+                            children: (
+                              <>
+                                {block.recommendedDifficultyReason ? (
+                                  <Alert
+                                    type="info"
+                                    showIcon
+                                    message={String(block.recommendedDifficultyReason)}
+                                    style={{ marginBottom: 10 }}
+                                  />
+                                ) : null}
+                                <Table
+                                  size="small"
+                                  pagination={false}
+                                  rowKey="id"
+                                  dataSource={block.items}
+                                  columns={[
+                                    { title: 'Nội dung (rút gọn)', dataIndex: 'contentPreview', ellipsis: true },
+                                    { title: 'Loại', dataIndex: 'type', width: 180, render: (v: unknown) => questionTypeLabel(v) },
+                                    { title: 'Độ khó', dataIndex: 'difficulty', width: 110, render: (v: unknown) => difficultyLabel(v) },
+                                  ]}
+                                />
+                              </>
+                            ),
+                          }))}
+                        />
+                      ) : null}
+
+                      {(lpRec.questionsByTopic ?? []).length ? (
+                        <Collapse
+                          style={{ marginTop: 10 }}
+                          items={(lpRec.questionsByTopic ?? []).map((block) => ({
+                            key: block.topicId,
+                            label: (
+                              <Space wrap>
+                                <span>{block.label}</span>
+                                {block.recommendedDifficulty ? (
+                                  <Tag color="blue" style={{ margin: 0, borderRadius: 999 }}>
+                                    Gợi ý: {difficultyLabel(block.recommendedDifficulty)}
+                                  </Tag>
+                                ) : null}
+                                <Link href={`/dashboard/questions?topicId=${encodeURIComponent(block.topicId)}`}>
+                                  Mở kho câu (lọc chủ đề)
+                                </Link>
+                              </Space>
+                            ),
+                            children: (
+                              <>
+                                {block.recommendedDifficultyReason ? (
+                                  <Alert
+                                    type="info"
+                                    showIcon
+                                    message={String(block.recommendedDifficultyReason)}
+                                    style={{ marginBottom: 10 }}
+                                  />
+                                ) : null}
+                                <Table
+                                  size="small"
+                                  pagination={false}
+                                  rowKey="id"
+                                  dataSource={block.items}
+                                  columns={[
+                                    { title: 'Nội dung (rút gọn)', dataIndex: 'contentPreview', ellipsis: true },
+                                    { title: 'Loại', dataIndex: 'type', width: 180, render: (v: unknown) => questionTypeLabel(v) },
+                                    { title: 'Độ khó', dataIndex: 'difficulty', width: 110, render: (v: unknown) => difficultyLabel(v) },
+                                  ]}
+                                />
+                              </>
+                            ),
+                          }))}
+                        />
+                      ) : null}
+
+                      {(lpRec.suggestedExamsByTag ?? []).length ? (
+                        <Table
+                          style={{ marginTop: 12 }}
+                          size="small"
+                          rowKey="id"
+                          pagination={false}
+                          title={() => 'Đề thi gợi ý (liên quan Tag)'}
+                          dataSource={lpRec.suggestedExamsByTag ?? []}
+                          columns={[
+                            { title: 'Tên đề', dataIndex: 'title' },
+                            { title: 'Phút', dataIndex: 'timeLimitMins', width: 80, render: (v: number | null) => v ?? '—' },
+                            { title: 'Loại', width: 100, render: (_: unknown, r: { isDynamic: boolean }) => (r.isDynamic ? 'Động' : 'Cố định') },
+                            { title: 'Mở', key: 'go2', width: 100, render: (_: unknown, r: any) => <Link href={`/dashboard/exams/${r.id}`}>Chi tiết đề</Link> },
+                          ]}
+                        />
+                      ) : null}
+
+                      {(lpRec.suggestedExams ?? []).length ? (
+                        <Table
+                          style={{ marginTop: 12 }}
+                          size="small"
+                          rowKey="id"
+                          pagination={false}
+                          title={() => 'Đề thi gợi ý (liên quan Chủ đề)'}
+                          dataSource={lpRec.suggestedExams ?? []}
+                          columns={[
+                            { title: 'Tên đề', dataIndex: 'title' },
+                            { title: 'Phút', dataIndex: 'timeLimitMins', width: 80, render: (v: number | null) => v ?? '—' },
+                            { title: 'Loại', width: 100, render: (_: unknown, r: { isDynamic: boolean }) => (r.isDynamic ? 'Động' : 'Cố định') },
+                            { title: 'Mở', key: 'go', width: 100, render: (_: unknown, r: any) => <Link href={`/dashboard/exams/${r.id}`}>Chi tiết đề</Link> },
+                          ]}
+                        />
+                      ) : null}
+                    </Card>
+                  ) : null}
+                </>
+              );
+            })()}
+          </Space>
         )}
       </Drawer>
     </>

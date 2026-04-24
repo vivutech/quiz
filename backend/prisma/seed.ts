@@ -62,10 +62,6 @@ async function resetSeedBankAndExams() {
       await tx.submissionFile.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
       await tx.attemptDetail.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
       await tx.examAttemptQuestion.deleteMany({ where: { questionId: { in: seedQuestionIds } } });
-    }
-
-
-      // Xoá câu hỏi seed
       await tx.question.deleteMany({ where: { id: { in: seedQuestionIds } } });
     }
 
@@ -141,6 +137,7 @@ async function main() {
   ];
 
   let teacher;
+  const teacherIds: string[] = [];
   for (const data of teachersData) {
     teacher = await prisma.user.upsert({
       where: { email: data.email },
@@ -154,6 +151,7 @@ async function main() {
         status: UserStatus.ACTIVE,
       },
     });
+    teacherIds.push(teacher.id);
   }
 
   // --- 4. TẠO STUDENTS ---
@@ -171,6 +169,7 @@ async function main() {
   ];
 
   let student;
+  const studentIds: string[] = [];
   for (const data of studentsData) {
     student = await prisma.user.upsert({
       where: { email: data.email },
@@ -184,7 +183,72 @@ async function main() {
         status: UserStatus.ACTIVE,
       },
     });
+    studentIds.push(student.id);
   }
+
+  // Một số user đặc biệt để test “đủ case”:
+  // - học viên thuộc khoa khác (để xem thống kê theo đơn vị đa dạng)
+  // - học viên bị khóa (INACTIVE)
+  // - giáo viên không thuộc đơn vị (department null)
+  const ecoStudent = await prisma.user.upsert({
+    where: { email: 'student.econ@squiz.local' },
+    update: {
+      fullName: 'Học viên Kinh tế',
+      role: UserRole.STUDENT,
+      departmentId: deptEconomics.id,
+      status: UserStatus.ACTIVE,
+      passwordHash: passStudent,
+    },
+    create: {
+      email: 'student.econ@squiz.local',
+      passwordHash: passStudent,
+      fullName: 'Học viên Kinh tế',
+      role: UserRole.STUDENT,
+      departmentId: deptEconomics.id,
+      status: UserStatus.ACTIVE,
+    },
+  });
+  studentIds.push(ecoStudent.id);
+
+  const inactiveStudent = await prisma.user.upsert({
+    where: { email: 'student.inactive@squiz.local' },
+    update: {
+      fullName: 'Học viên bị khóa',
+      role: UserRole.STUDENT,
+      departmentId: deptIt.id,
+      status: UserStatus.INACTIVE,
+      passwordHash: passStudent,
+    },
+    create: {
+      email: 'student.inactive@squiz.local',
+      passwordHash: passStudent,
+      fullName: 'Học viên bị khóa',
+      role: UserRole.STUDENT,
+      departmentId: deptIt.id,
+      status: UserStatus.INACTIVE,
+    },
+  });
+  studentIds.push(inactiveStudent.id);
+
+  const teacherNoDept = await prisma.user.upsert({
+    where: { email: 'teacher.nodept@squiz.local' },
+    update: {
+      fullName: 'Giáo viên (chưa gán đơn vị)',
+      role: UserRole.TEACHER,
+      departmentId: null,
+      status: UserStatus.ACTIVE,
+      passwordHash: passTeacher,
+    },
+    create: {
+      email: 'teacher.nodept@squiz.local',
+      passwordHash: passTeacher,
+      fullName: 'Giáo viên (chưa gán đơn vị)',
+      role: UserRole.TEACHER,
+      departmentId: null,
+      status: UserStatus.ACTIVE,
+    },
+  });
+  teacherIds.push(teacherNoDept.id);
 
   // Tạo lại các tài khoản mẫu cũ để đảm bảo các seed/test khác vẫn chạy được (nếu có xoá ở trên).
   student = await prisma.user.upsert({
@@ -240,6 +304,19 @@ async function main() {
       fullName: 'Giáo viên mẫu',
       role: UserRole.TEACHER,
       departmentId: deptIt.id,
+      status: UserStatus.ACTIVE,
+    },
+  });
+
+  const student2 = await prisma.user.upsert({
+    where: { email: 'student2@squiz.local' },
+    update: { passwordHash: passStudent, fullName: 'Học viên thứ hai', role: 'STUDENT', status: 'ACTIVE' },
+    create: {
+      email: 'student2@squiz.local',
+      passwordHash: passStudent,
+      fullName: 'Học viên thứ hai',
+      role: UserRole.STUDENT,
+      departmentId: null,
       status: UserStatus.ACTIVE,
     },
   });
@@ -350,17 +427,28 @@ async function main() {
   );
 
   // Gán role mặc định cho các user seed.
-  // Xoá các liên kết role cũ (idempotent) cho các user seed chính
-  await prisma.userRoleLink.deleteMany({ where: { userId: { in: [adminMain.id, adminLeNam.id, teacher.id, student.id] } } });
-  await prisma.userRoleLink.createMany({
-    data: [
-      { userId: adminMain.id, roleId: roleAdmin.id },
-      { userId: adminLeNam.id, roleId: roleAdmin.id },
-      { userId: teacher.id, roleId: roleTeacher.id },
-      { userId: student.id, roleId: roleStudent.id },
-    ],
-    skipDuplicates: true,
-  });
+  // Xoá các liên kết role cũ (idempotent) cho toàn bộ user seed (để tránh “thiếu quyền” khi xem CMS).
+  const seedUserIdsForRbac = [
+    adminMain.id,
+    adminLeNam.id,
+    teacher.id,
+    student.id,
+    student2.id,
+    ...teacherIds,
+    ...studentIds,
+  ];
+  await prisma.userRoleLink.deleteMany({ where: { userId: { in: [...new Set(seedUserIdsForRbac)] } } });
+
+  const rbacLinks: Array<{ userId: string; roleId: string }> = [
+    { userId: adminMain.id, roleId: roleAdmin.id },
+    { userId: adminLeNam.id, roleId: roleAdmin.id },
+    { userId: teacher.id, roleId: roleTeacher.id },
+    ...teacherIds.map((uid) => ({ userId: uid, roleId: roleTeacher.id })),
+    { userId: student.id, roleId: roleStudent.id },
+    { userId: student2.id, roleId: roleStudent.id },
+    ...studentIds.map((uid) => ({ userId: uid, roleId: roleStudent.id })),
+  ];
+  await prisma.userRoleLink.createMany({ data: rbacLinks, skipDuplicates: true });
 
   // Default CMS roles/permissions (có thể chỉnh trong CMS và lưu vào DB).
   await prisma.appSetting.upsert({
@@ -401,19 +489,6 @@ async function main() {
       } as unknown as Prisma.InputJsonValue,
     },
     update: {},
-  });
-
-  const student2 = await prisma.user.upsert({
-    where: { email: 'student2@squiz.local' },
-    update: { passwordHash: passStudent, fullName: 'Học viên thứ hai', role: 'STUDENT', status: 'ACTIVE' },
-    create: {
-      email: 'student2@squiz.local',
-      passwordHash: passStudent,
-      fullName: 'Học viên thứ hai',
-      role: UserRole.STUDENT,
-      departmentId: null,
-      status: UserStatus.ACTIVE,
-    },
   });
 
   let catEn = await prisma.category.findFirst({ where: { name: `${SEED_TAG} Tiếng Anh AI HTT` } });
@@ -629,6 +704,44 @@ async function main() {
       tagNames: ['grammar', 'basic'],
     },
     {
+      key: 'SC3',
+      topicId: topicGrammar.id,
+      type: QuestionType.SINGLE_CHOICE,
+      content: `${SEED_TAG}SC3 Chọn đáp án đúng: "They ___ soccer every weekend."`,
+      difficulty: QuestionDifficulty.EASY,
+      options: ['play', 'plays', 'playing', 'played'],
+      correctAnswer: 'A',
+      explanation: 'They (số nhiều) dùng động từ nguyên mẫu: play.',
+      tagNames: ['grammar', 'basic'],
+    },
+    {
+      key: 'GR_M1',
+      topicId: topicGrammar.id,
+      type: QuestionType.SINGLE_CHOICE,
+      content: `${SEED_TAG}GR_M1 Chọn đáp án đúng: "She ___ to school every day."`,
+      difficulty: QuestionDifficulty.MEDIUM,
+      options: ['go', 'goes', 'going', 'went'],
+      correctAnswer: 'B',
+      explanation: 'Ngôi 3 số ít hiện tại đơn: goes.',
+      tagNames: ['grammar'],
+    },
+    {
+      key: 'GR_H1',
+      topicId: topicGrammar.id,
+      type: QuestionType.MULTI_CHOICE,
+      content: `${SEED_TAG}GR_H1 Chọn các câu đúng (điều kiện loại 2):`,
+      difficulty: QuestionDifficulty.HARD,
+      options: [
+        'If I were you, I would study more.',
+        'If I am you, I will study more.',
+        'If he had time, he would help you.',
+        'If he has time, he would help you.',
+      ],
+      correctAnswer: ['A', 'C'],
+      explanation: 'Type 2: If + past simple, would + V. (were cho I/he/she).',
+      tagNames: ['grammar'],
+    },
+    {
       key: 'SC2',
       topicId: topicVocab.id,
       type: QuestionType.SINGLE_CHOICE,
@@ -638,6 +751,39 @@ async function main() {
       correctAnswer: 'B',
       explanation: 'Happy = vui, hạnh phúc.',
       tagNames: ['vocab', 'basic'],
+    },
+    {
+      key: 'SC4',
+      topicId: topicVocab.id,
+      type: QuestionType.SINGLE_CHOICE,
+      content: `${SEED_TAG}SC4 "Apple" nghĩa là gì?`,
+      difficulty: QuestionDifficulty.EASY,
+      options: ['quả táo', 'quả cam', 'quả chuối', 'quả nho'],
+      correctAnswer: 'A',
+      explanation: 'Apple = quả táo.',
+      tagNames: ['vocab', 'basic'],
+    },
+    {
+      key: 'VOC_M1',
+      topicId: topicVocab.id,
+      type: QuestionType.SINGLE_CHOICE,
+      content: `${SEED_TAG}VOC_M1 Từ \"benefit\" nghĩa là gì?`,
+      difficulty: QuestionDifficulty.MEDIUM,
+      options: ['lợi ích', 'thách thức', 'phần thưởng', 'chi phí'],
+      correctAnswer: 'A',
+      explanation: 'benefit = lợi ích.',
+      tagNames: ['vocab'],
+    },
+    {
+      key: 'VOC_H1',
+      topicId: topicVocab.id,
+      type: QuestionType.SINGLE_CHOICE,
+      content: `${SEED_TAG}VOC_H1 Chọn từ gần nghĩa nhất với \"inevitable\":`,
+      difficulty: QuestionDifficulty.HARD,
+      options: ['unavoidable', 'optional', 'uncertain', 'rare'],
+      correctAnswer: 'A',
+      explanation: 'inevitable ≈ unavoidable.',
+      tagNames: ['vocab'],
     },
     {
       key: 'MC1',
@@ -784,6 +930,44 @@ async function main() {
       correctAnswer: 'B',
       explanation: 'east = phía đông.',
       tagNames: ['reading', 'vocab'],
+    },
+    {
+      key: 'READ2',
+      topicId: topicRead.id,
+      type: QuestionType.SINGLE_CHOICE,
+      content: `${SEED_TAG}READ2 Từ \"east\" nghĩa là gì?`,
+      difficulty: QuestionDifficulty.EASY,
+      options: ['phía bắc', 'phía nam', 'phía đông', 'phía tây'],
+      correctAnswer: 'C',
+      explanation: 'east = phía đông.',
+      tagNames: ['reading', 'vocab', 'basic'],
+    },
+    {
+      key: 'READ_M1',
+      topicId: topicRead.id,
+      type: QuestionType.READING_MC,
+      content: `${SEED_TAG}READ_M1 Đọc: \"He decided to postpone the meeting.\" Từ \"postpone\" gần nghĩa với:`,
+      difficulty: QuestionDifficulty.MEDIUM,
+      options: ['delay', 'finish', 'cancel', 'announce'],
+      correctAnswer: 'A',
+      explanation: 'postpone = delay (trì hoãn).',
+      tagNames: ['reading'],
+    },
+    {
+      key: 'READ_H1',
+      topicId: topicRead.id,
+      type: QuestionType.READING_MC,
+      content: `${SEED_TAG}READ_H1 Đọc: \"Despite the rain, the event proceeded as planned.\" Ý chính là:`,
+      difficulty: QuestionDifficulty.HARD,
+      options: [
+        'Sự kiện bị hủy vì mưa',
+        'Sự kiện vẫn diễn ra theo kế hoạch dù trời mưa',
+        'Mưa làm thay đổi kế hoạch hoàn toàn',
+        'Không có sự kiện nào diễn ra',
+      ],
+      correctAnswer: 'B',
+      explanation: 'Despite = mặc dù; proceeded as planned = vẫn diễn ra theo kế hoạch.',
+      tagNames: ['reading'],
     },
     {
       key: 'LIST1',
@@ -1810,6 +1994,214 @@ async function main() {
 
   const examPublished = await prisma.exam.findFirst({ where: { title: examTitle } });
   if (examPublished) {
+    // Template exam cho “luyện tập cá nhân hoá” (attempts được materialize theo learning-profile, không dựa exam_questions)
+    const practiceTitle = `${SEED_TAG} Luyện tập cá nhân hoá (Template)`;
+    let practiceExam = await prisma.exam.findFirst({ where: { title: practiceTitle } });
+    if (!practiceExam) {
+      practiceExam = await prisma.exam.create({
+        data: {
+          title: practiceTitle,
+          instruction:
+            'Đề template dùng để tạo lượt luyện tập cá nhân hoá. Mỗi lượt sẽ có bộ câu riêng theo điểm mạnh/yếu.',
+          timeLimitMins: 12,
+          maxAttemptsPerUser: null,
+          isDynamic: false,
+          displayMode: ExamDisplayMode.ONE_BY_ONE,
+          status: ExamStatus.PUBLISHED,
+          createdById: teacher.id,
+        },
+      });
+      await prisma.examSection.create({
+        data: {
+          examId: practiceExam.id,
+          orderIndex: 0,
+          code: 'PRACTICE',
+          title: 'Luyện tập cá nhân hoá',
+          instruction: 'Hệ thống tự chọn câu theo chủ đề ưu tiên và độ khó phù hợp.',
+          timeLimitMins: 12,
+          maxScore: d(20),
+        },
+      });
+    }
+
+    /**
+     * Seed sẵn 1 lượt luyện tập cá nhân hoá IN_PROGRESS cho học viên mẫu:
+     * - Để click “Tạo lượt luyện tập cá nhân hoá” / hoặc vào trang profile có thể thấy ngay 1 attempt mẫu
+     * - Materialize sẵn exam_attempt_questions để UI không bị “bài rỗng”
+     *
+     * (Luồng API vẫn tạo attempt mới theo phân tích thật; seed này chỉ để demo có dữ liệu ngay.)
+     */
+    const practiceSeedLog = await prisma.systemLog.findFirst({
+      where: { userId: student.id, action: 'SEED_PERSONALIZED_PRACTICE_IN_PROGRESS_V1' },
+    });
+    if (!practiceSeedLog) {
+      const att = await prisma.examAttempt.create({
+        data: {
+          userId: student.id,
+          examId: practiceExam.id,
+          status: ExamAttemptStatus.IN_PROGRESS,
+          departmentIdAtAttempt: student.departmentId,
+          startTime: new Date(),
+          endTime: null,
+          answersState: { note: `${SEED_TAG} personalized practice (seed in-progress)` } as Prisma.InputJsonValue,
+        },
+      });
+
+      // Ưu tiên chọn nhiều chủ đề + độ khó khác nhau để demo “cá nhân hoá”
+      const candidateKeys = [
+        // Reading (thường yếu trong seed V2)
+        'READ1',
+        'READ2',
+        'READ_M1',
+        'READ_H1',
+        // Grammar/Vocab
+        'SC1',
+        'SC3',
+        'GR_M1',
+        'SC2',
+        'VOC_M1',
+        // IT
+        'NET1',
+        'DB1',
+      ];
+
+      let oi = 0;
+      const state: Record<string, unknown> = { note: `${SEED_TAG} personalized practice (seed in-progress)` };
+
+      for (const k of candidateKeys) {
+        const qid = pickQ(k);
+        if (!qid) continue;
+        const qrec = await prisma.question.findUnique({
+          where: { id: qid },
+          select: { type: true, content: true, options: true, correctAnswer: true, mediaUrls: true },
+        });
+        const eatq = await prisma.examAttemptQuestion.create({
+          data: {
+            attemptId: att.id,
+            examQuestionId: null,
+            questionId: qid,
+            orderIndex: oi++,
+            points: d(1),
+            snapshot: {
+              type: qrec?.type,
+              content: qrec?.content,
+              options: qrec?.options,
+              mediaUrls: qrec?.mediaUrls,
+              correctAnswer: qrec?.correctAnswer,
+            } as Prisma.InputJsonValue,
+          },
+        });
+        // chưa trả lời → để null
+        state[eatq.id] = null;
+      }
+
+      await prisma.examAttempt.update({
+        where: { id: att.id },
+        data: { answersState: state as Prisma.InputJsonValue },
+      });
+
+      await prisma.systemLog.create({
+        data: { userId: student.id, action: 'SEED_PERSONALIZED_PRACTICE_IN_PROGRESS_V1', endpoint: '/prisma/seed' },
+      });
+    }
+
+    /**
+     * Seed thêm 1 lượt luyện tập cá nhân hoá COMPLETED:
+     * - Dùng cùng practiceExam để bạn mở profile thấy “đã hoàn tất” + có điểm + đúng/sai
+     * - Có attempt_details để learning-profile đọc được (auto-graded) và UI chi tiết attempt không rỗng
+     */
+    const practiceDoneLog = await prisma.systemLog.findFirst({
+      where: { userId: student.id, action: 'SEED_PERSONALIZED_PRACTICE_COMPLETED_V1' },
+    });
+    if (!practiceDoneLog) {
+      const att = await prisma.examAttempt.create({
+        data: {
+          userId: student.id,
+          examId: practiceExam.id,
+          status: ExamAttemptStatus.COMPLETED,
+          departmentIdAtAttempt: student.departmentId,
+          startTime: new Date(Date.now() - 45 * 60 * 1000),
+          endTime: new Date(),
+          answersState: { note: `${SEED_TAG} personalized practice (seed completed)` } as Prisma.InputJsonValue,
+        },
+      });
+
+      // Pattern: Reading yếu hơn, Grammar/Vocab tốt hơn → minh hoạ đúng “cá nhân hoá”
+      const items: Array<{ key: string; ok: boolean; points?: string }> = [
+        // Reading (ok thấp)
+        { key: 'READ1', ok: false },
+        { key: 'READ2', ok: true },
+        { key: 'READ_M1', ok: false },
+        { key: 'READ_H1', ok: false },
+        // Grammar/Vocab (ok cao hơn)
+        { key: 'SC1', ok: true },
+        { key: 'SC3', ok: true },
+        { key: 'GR_M1', ok: true },
+        { key: 'SC2', ok: true },
+        { key: 'VOC_M1', ok: true },
+        // 1 câu IT để đa dạng
+        { key: 'NET1', ok: true },
+      ];
+
+      let oi = 0;
+      const state: Record<string, unknown> = { note: `${SEED_TAG} personalized practice (seed completed)` };
+      let total = new Prisma.Decimal(0);
+
+      for (const it of items) {
+        const qid = pickQ(it.key);
+        if (!qid) continue;
+        const qrec = await prisma.question.findUnique({
+          where: { id: qid },
+          select: { type: true, content: true, options: true, correctAnswer: true, mediaUrls: true },
+        });
+        const pts = it.points ? d(it.points) : d(1);
+        const eatq = await prisma.examAttemptQuestion.create({
+          data: {
+            attemptId: att.id,
+            examQuestionId: null,
+            questionId: qid,
+            orderIndex: oi++,
+            points: pts,
+            snapshot: {
+              type: qrec?.type,
+              content: qrec?.content,
+              options: qrec?.options,
+              mediaUrls: qrec?.mediaUrls,
+              correctAnswer: qrec?.correctAnswer,
+            } as Prisma.InputJsonValue,
+          },
+        });
+
+        const ans = it.ok ? 'A' : 'B';
+        state[eatq.id] = ans;
+        const scoreEarned = it.ok ? pts : d(0);
+        total = total.add(scoreEarned);
+
+        await prisma.attemptDetail.create({
+          data: {
+            attemptId: att.id,
+            questionId: qid,
+            examAttemptQuestionId: eatq.id,
+            studentAnswer: ans as Prisma.InputJsonValue,
+            isCorrect: it.ok,
+            scoreEarned,
+          },
+        });
+      }
+
+      await prisma.examAttempt.update({
+        where: { id: att.id },
+        data: {
+          answersState: state as Prisma.InputJsonValue,
+          totalScore: total,
+        },
+      });
+
+      await prisma.systemLog.create({
+        data: { userId: student.id, action: 'SEED_PERSONALIZED_PRACTICE_COMPLETED_V1', endpoint: '/prisma/seed' },
+      });
+    }
+
     const existingAttempt = await prisma.examAttempt.findFirst({
       where: { userId: student.id, examId: examPublished.id, status: ExamAttemptStatus.COMPLETED },
     });
@@ -1857,6 +2249,809 @@ async function main() {
           },
         });
       }
+    }
+
+    /**
+     * Seed profile phân tích học tập:
+     * - Tạo 1 lượt COMPLETED với đủ câu trắc nghiệm theo 3 chủ đề (Grammar/Vocab/Reading) để hiển thị “mạnh/yếu”.
+     * - Mỗi chủ đề >= 3 câu auto-graded.
+     */
+    const lpLog = await prisma.systemLog.findFirst({
+      where: { userId: student.id, action: 'SEED_LEARNING_PROFILE_ATTEMPT' },
+    });
+    if (!lpLog) {
+      const att = await prisma.examAttempt.create({
+        data: {
+          userId: student.id,
+          examId: examPublished.id,
+          status: ExamAttemptStatus.COMPLETED,
+          departmentIdAtAttempt: student.departmentId,
+          endTime: new Date(),
+          answersState: { note: `${SEED_TAG} learning-profile` } as Prisma.InputJsonValue,
+        },
+      });
+
+      const keys: Array<{ key: string; isCorrect: boolean }> = [
+        // Grammar (3)
+        { key: 'SC1', isCorrect: true },
+        { key: 'SC3', isCorrect: true },
+        { key: 'ERR1', isCorrect: false },
+        // Vocab (3)
+        { key: 'SC2', isCorrect: true },
+        { key: 'SC4', isCorrect: false },
+        { key: 'LIST1', isCorrect: true },
+        // Reading (3)
+        { key: 'MC1', isCorrect: false },
+        { key: 'READ1', isCorrect: true },
+        { key: 'READ2', isCorrect: true },
+      ];
+
+      let oi = 0;
+      const state: Record<string, unknown> = { note: `${SEED_TAG} learning-profile` };
+      let total = new Prisma.Decimal(0);
+
+      for (const item of keys) {
+        const qid = pickQ(item.key);
+        if (!qid) continue;
+        const qrec = await prisma.question.findUnique({
+          where: { id: qid },
+          select: { type: true, content: true, options: true, correctAnswer: true, mediaUrls: true },
+        });
+        const eatq = await prisma.examAttemptQuestion.create({
+          data: {
+            attemptId: att.id,
+            examQuestionId: null,
+            questionId: qid,
+            orderIndex: oi++,
+            points: d(1),
+            snapshot: {
+              type: qrec?.type,
+              content: qrec?.content,
+              options: qrec?.options,
+              mediaUrls: qrec?.mediaUrls,
+              correctAnswer: qrec?.correctAnswer,
+            } as Prisma.InputJsonValue,
+          },
+        });
+
+        // Lưu câu trả lời giả lập để UI attempt detail cũng có dữ liệu
+        state[eatq.id] = item.isCorrect ? 'A' : 'B';
+
+        const scoreEarned = item.isCorrect ? d(1) : d(0);
+        total = total.add(scoreEarned);
+
+        await prisma.attemptDetail.create({
+          data: {
+            attemptId: att.id,
+            questionId: qid,
+            examAttemptQuestionId: eatq.id,
+            studentAnswer: state[eatq.id] as Prisma.InputJsonValue,
+            isCorrect: item.isCorrect,
+            scoreEarned,
+          },
+        });
+      }
+
+      await prisma.examAttempt.update({
+        where: { id: att.id },
+        data: { answersState: state as Prisma.InputJsonValue, totalScore: total },
+      });
+
+      await prisma.systemLog.create({
+        data: {
+          userId: student.id,
+          action: 'SEED_LEARNING_PROFILE_ATTEMPT',
+          endpoint: '/prisma/seed',
+        },
+      });
+    }
+
+    /**
+     * Seed bổ sung để nhìn “tổng quan” luồng gợi ý theo độ khó:
+     * - Grammar: đúng cao → gợi ý HARD
+     * - Vocab: đúng trung bình → gợi ý MEDIUM
+     * - Reading: đúng thấp → gợi ý EASY
+     *
+     * Dùng các câu mới (GR_M1/GR_H1, VOC_M1/VOC_H1, READ_M1/READ_H1) để có đủ bucket EASY/MEDIUM/HARD.
+     */
+    const lpLog2 = await prisma.systemLog.findFirst({
+      where: { userId: student.id, action: 'SEED_LEARNING_PROFILE_ATTEMPT_V2' },
+    });
+    if (!lpLog2) {
+      const att = await prisma.examAttempt.create({
+        data: {
+          userId: student.id,
+          examId: examPublished.id,
+          status: ExamAttemptStatus.COMPLETED,
+          departmentIdAtAttempt: student.departmentId,
+          endTime: new Date(),
+          answersState: { note: `${SEED_TAG} learning-profile-v2` } as Prisma.InputJsonValue,
+        },
+      });
+
+      const keys: Array<{ key: string; isCorrect: boolean }> = [
+        // Grammar: 5/6 đúng ~ 83% (HARD)
+        { key: 'SC1', isCorrect: true },
+        { key: 'SC3', isCorrect: true },
+        { key: 'GR_M1', isCorrect: true },
+        { key: 'ERR1', isCorrect: true },
+        { key: 'GR_H1', isCorrect: true },
+        // Vocab: 3/5 đúng = 60% (MEDIUM)
+        { key: 'SC2', isCorrect: true },
+        { key: 'SC4', isCorrect: false },
+        { key: 'LIST1', isCorrect: true },
+        { key: 'VOC_M1', isCorrect: true },
+        { key: 'VOC_H1', isCorrect: false },
+
+        // Reading: 2/6 đúng ~ 33% (EASY)
+        { key: 'READ1', isCorrect: true },
+        { key: 'READ2', isCorrect: false },
+        { key: 'READ_M1', isCorrect: false },
+        { key: 'READ_H1', isCorrect: false },
+        { key: 'MC1', isCorrect: false },
+        { key: 'MC1', isCorrect: true },
+      ];
+
+      let oi = 0;
+      const state: Record<string, unknown> = { note: `${SEED_TAG} learning-profile-v2` };
+      let total = new Prisma.Decimal(0);
+
+      for (const item of keys) {
+        const qid = pickQ(item.key);
+        if (!qid) continue;
+        const qrec = await prisma.question.findUnique({
+          where: { id: qid },
+          select: { type: true, content: true, options: true, correctAnswer: true, mediaUrls: true },
+        });
+        const eatq = await prisma.examAttemptQuestion.create({
+          data: {
+            attemptId: att.id,
+            examQuestionId: null,
+            questionId: qid,
+            orderIndex: oi++,
+            points: d(1),
+            snapshot: {
+              type: qrec?.type,
+              content: qrec?.content,
+              options: qrec?.options,
+              mediaUrls: qrec?.mediaUrls,
+              correctAnswer: qrec?.correctAnswer,
+            } as Prisma.InputJsonValue,
+          },
+        });
+
+        state[eatq.id] = item.isCorrect ? 'A' : 'B';
+        const scoreEarned = item.isCorrect ? d(1) : d(0);
+        total = total.add(scoreEarned);
+
+        await prisma.attemptDetail.create({
+          data: {
+            attemptId: att.id,
+            questionId: qid,
+            examAttemptQuestionId: eatq.id,
+            studentAnswer: state[eatq.id] as Prisma.InputJsonValue,
+            isCorrect: item.isCorrect,
+            scoreEarned,
+          },
+        });
+      }
+
+      await prisma.examAttempt.update({
+        where: { id: att.id },
+        data: { answersState: state as Prisma.InputJsonValue, totalScore: total },
+      });
+
+      await prisma.systemLog.create({
+        data: {
+          userId: student.id,
+          action: 'SEED_LEARNING_PROFILE_ATTEMPT_V2',
+          endpoint: '/prisma/seed',
+        },
+      });
+    }
+
+    /**
+     * Seed “dữ liệu dày” hơn để nhìn trực quan:
+     * - Nhiều lượt COMPLETED theo thời gian (giả lập tiến bộ)
+     * - 1 lượt có chấm tay (scoreEarned) để thấy “Điểm/max”
+     * - 1 học viên khác có pattern ngược lại (để giáo viên/CMS nhìn so sánh)
+     */
+    const lpLog3 = await prisma.systemLog.findFirst({
+      where: { userId: student.id, action: 'SEED_LEARNING_PROFILE_TREND_PACK' },
+    });
+    if (!lpLog3) {
+      const mkPast = (daysAgo: number) => {
+        const d0 = new Date();
+        d0.setDate(d0.getDate() - daysAgo);
+        return d0;
+      };
+
+      // 3 lượt COMPLETED: 7 ngày trước (yếu), 3 ngày trước (trung bình), 1 ngày trước (tốt hơn)
+      const packs: Array<{ daysAgo: number; note: string; keys: Array<{ key: string; ok: boolean }> }> = [
+        {
+          daysAgo: 7,
+          note: `${SEED_TAG} trend-pack: tuần trước (yếu Reading)`,
+          keys: [
+            // Grammar khá
+            { key: 'SC1', ok: true },
+            { key: 'SC3', ok: true },
+            { key: 'GR_M1', ok: true },
+            // Vocab trung bình
+            { key: 'SC2', ok: true },
+            { key: 'SC4', ok: false },
+            { key: 'VOC_M1', ok: false },
+            // Reading yếu
+            { key: 'READ1', ok: false },
+            { key: 'READ2', ok: false },
+            { key: 'READ_M1', ok: false },
+          ],
+        },
+        {
+          daysAgo: 3,
+          note: `${SEED_TAG} trend-pack: giữa tuần (cải thiện vocab)`,
+          keys: [
+            // Grammar tốt
+            { key: 'SC1', ok: true },
+            { key: 'ERR1', ok: true },
+            { key: 'GR_H1', ok: true },
+            // Vocab cải thiện
+            { key: 'SC2', ok: true },
+            { key: 'VOC_M1', ok: true },
+            { key: 'VOC_H1', ok: false },
+            // Reading vẫn yếu
+            { key: 'READ1', ok: true },
+            { key: 'READ2', ok: false },
+            { key: 'READ_H1', ok: false },
+          ],
+        },
+        {
+          daysAgo: 1,
+          note: `${SEED_TAG} trend-pack: gần đây (tốt hơn)`,
+          keys: [
+            // Grammar rất tốt
+            { key: 'SC1', ok: true },
+            { key: 'SC3', ok: true },
+            { key: 'GR_H1', ok: true },
+            // Vocab tốt
+            { key: 'SC2', ok: true },
+            { key: 'VOC_M1', ok: true },
+            { key: 'VOC_H1', ok: true },
+            // Reading cải thiện nhẹ
+            { key: 'READ1', ok: true },
+            { key: 'READ_M1', ok: true },
+            { key: 'READ2', ok: false },
+          ],
+        },
+      ];
+
+      for (const p of packs) {
+        const att = await prisma.examAttempt.create({
+          data: {
+            userId: student.id,
+            examId: examPublished.id,
+            status: ExamAttemptStatus.COMPLETED,
+            departmentIdAtAttempt: student.departmentId,
+            endTime: mkPast(p.daysAgo),
+            answersState: { note: p.note } as Prisma.InputJsonValue,
+          },
+        });
+        let oi = 0;
+        const state: Record<string, unknown> = { note: p.note };
+        let total = new Prisma.Decimal(0);
+
+        for (const item of p.keys) {
+          const qid = pickQ(item.key);
+          if (!qid) continue;
+          const qrec = await prisma.question.findUnique({
+            where: { id: qid },
+            select: { type: true, content: true, options: true, correctAnswer: true, mediaUrls: true },
+          });
+          const eatq = await prisma.examAttemptQuestion.create({
+            data: {
+              attemptId: att.id,
+              examQuestionId: null,
+              questionId: qid,
+              orderIndex: oi++,
+              points: d(1),
+              snapshot: {
+                type: qrec?.type,
+                content: qrec?.content,
+                options: qrec?.options,
+                mediaUrls: qrec?.mediaUrls,
+                correctAnswer: qrec?.correctAnswer,
+              } as Prisma.InputJsonValue,
+            },
+          });
+
+          state[eatq.id] = item.ok ? 'A' : 'B';
+          const scoreEarned = item.ok ? d(1) : d(0);
+          total = total.add(scoreEarned);
+
+          await prisma.attemptDetail.create({
+            data: {
+              attemptId: att.id,
+              questionId: qid,
+              examAttemptQuestionId: eatq.id,
+              studentAnswer: state[eatq.id] as Prisma.InputJsonValue,
+              isCorrect: item.ok,
+              scoreEarned,
+            },
+          });
+        }
+
+        await prisma.examAttempt.update({
+          where: { id: att.id },
+          data: { answersState: state as Prisma.InputJsonValue, totalScore: total },
+        });
+      }
+
+      // 1 lượt COMPLETED có chấm tay (ESS1: 3/5) để hiển thị điểm/max
+      const attEssay = await prisma.examAttempt.create({
+        data: {
+          userId: student.id,
+          examId: examPublished.id,
+          status: ExamAttemptStatus.COMPLETED,
+          departmentIdAtAttempt: student.departmentId,
+          endTime: mkPast(2),
+          answersState: { note: `${SEED_TAG} manual-graded demo` } as Prisma.InputJsonValue,
+          totalScore: d(3),
+        },
+      });
+      const essId = pickQ('ESS1');
+      if (essId) {
+        const qrec = await prisma.question.findUnique({
+          where: { id: essId },
+          select: { type: true, content: true, options: true, correctAnswer: true, mediaUrls: true },
+        });
+        const eatq = await prisma.examAttemptQuestion.create({
+          data: {
+            attemptId: attEssay.id,
+            examQuestionId: null,
+            questionId: essId,
+            orderIndex: 0,
+            points: d(5),
+            snapshot: {
+              type: qrec?.type,
+              content: qrec?.content,
+              options: qrec?.options,
+              mediaUrls: qrec?.mediaUrls,
+              correctAnswer: qrec?.correctAnswer,
+            } as Prisma.InputJsonValue,
+          },
+        });
+        await prisma.attemptDetail.create({
+          data: {
+            attemptId: attEssay.id,
+            questionId: essId,
+            examAttemptQuestionId: eatq.id,
+            studentAnswer: 'Seed essay answer for grading demo.',
+            isCorrect: null,
+            scoreEarned: d(3),
+            teacherComment: 'Seed: Bài làm ổn, cần thêm ví dụ cụ thể.',
+          },
+        });
+      }
+
+      // Học viên 2: pattern ngược (Reading mạnh, Grammar yếu) để xem so sánh
+      const lpLogOther = await prisma.systemLog.findFirst({
+        where: { userId: student2.id, action: 'SEED_LEARNING_PROFILE_OTHER_STUDENT' },
+      });
+      if (!lpLogOther) {
+        const att = await prisma.examAttempt.create({
+          data: {
+            userId: student2.id,
+            examId: examPublished.id,
+            status: ExamAttemptStatus.COMPLETED,
+            departmentIdAtAttempt: student2.departmentId,
+            endTime: mkPast(1),
+            answersState: { note: `${SEED_TAG} other-student profile` } as Prisma.InputJsonValue,
+          },
+        });
+        const keys: Array<{ key: string; ok: boolean }> = [
+          // Reading mạnh
+          { key: 'READ1', ok: true },
+          { key: 'READ_M1', ok: true },
+          { key: 'READ_H1', ok: true },
+          // Grammar yếu
+          { key: 'SC1', ok: false },
+          { key: 'GR_M1', ok: false },
+          { key: 'ERR1', ok: false },
+          // Vocab trung bình
+          { key: 'SC2', ok: true },
+          { key: 'VOC_M1', ok: false },
+          { key: 'VOC_H1', ok: true },
+        ];
+        let oi = 0;
+        const state: Record<string, unknown> = { note: `${SEED_TAG} other-student profile` };
+        let total = new Prisma.Decimal(0);
+        for (const item of keys) {
+          const qid = pickQ(item.key);
+          if (!qid) continue;
+          const qrec = await prisma.question.findUnique({
+            where: { id: qid },
+            select: { type: true, content: true, options: true, correctAnswer: true, mediaUrls: true },
+          });
+          const eatq = await prisma.examAttemptQuestion.create({
+            data: {
+              attemptId: att.id,
+              examQuestionId: null,
+              questionId: qid,
+              orderIndex: oi++,
+              points: d(1),
+              snapshot: {
+                type: qrec?.type,
+                content: qrec?.content,
+                options: qrec?.options,
+                mediaUrls: qrec?.mediaUrls,
+                correctAnswer: qrec?.correctAnswer,
+              } as Prisma.InputJsonValue,
+            },
+          });
+          state[eatq.id] = item.ok ? 'A' : 'B';
+          const scoreEarned = item.ok ? d(1) : d(0);
+          total = total.add(scoreEarned);
+          await prisma.attemptDetail.create({
+            data: {
+              attemptId: att.id,
+              questionId: qid,
+              examAttemptQuestionId: eatq.id,
+              studentAnswer: state[eatq.id] as Prisma.InputJsonValue,
+              isCorrect: item.ok,
+              scoreEarned,
+            },
+          });
+        }
+        await prisma.examAttempt.update({
+          where: { id: att.id },
+          data: { answersState: state as Prisma.InputJsonValue, totalScore: total },
+        });
+        await prisma.systemLog.create({
+          data: { userId: student2.id, action: 'SEED_LEARNING_PROFILE_OTHER_STUDENT', endpoint: '/prisma/seed' },
+        });
+      }
+
+      await prisma.systemLog.create({
+        data: { userId: student.id, action: 'SEED_LEARNING_PROFILE_TREND_PACK', endpoint: '/prisma/seed' },
+      });
+    }
+
+    /**
+     * Seed “bulk pack” cho phân tích học tập:
+     * - Nhiều lượt COMPLETED đa dạng (Anh văn + IT + Office)
+     * - Có cả lượt chấm tay hoàn tất (scoreEarned != null) để UI thấy rõ “Điểm/max”
+     *
+     * Mục tiêu: vào CMS/Website xem profile sẽ có dữ liệu dày hơn, bảng không còn “thưa”.
+     */
+    const lpBulk = await prisma.systemLog.findFirst({
+      where: { userId: student.id, action: 'SEED_LEARNING_PROFILE_BULK_PACK' },
+    });
+    if (!lpBulk) {
+      const mkPast = (daysAgo: number) => {
+        const d0 = new Date();
+        d0.setDate(d0.getDate() - daysAgo);
+        return d0;
+      };
+
+      async function createCompletedAttempt(
+        uid: string,
+        deptId: string | null,
+        daysAgo: number,
+        note: string,
+        items: Array<{ key: string; ok: boolean; points?: string }>,
+      ) {
+        const att = await prisma.examAttempt.create({
+          data: {
+            userId: uid,
+            examId: examPublished.id,
+            status: ExamAttemptStatus.COMPLETED,
+            departmentIdAtAttempt: deptId,
+            endTime: mkPast(daysAgo),
+            answersState: { note } as Prisma.InputJsonValue,
+          },
+        });
+        let oi = 0;
+        const state: Record<string, unknown> = { note };
+        let total = new Prisma.Decimal(0);
+
+        for (const it of items) {
+          const qid = pickQ(it.key);
+          if (!qid) continue;
+          const qrec = await prisma.question.findUnique({
+            where: { id: qid },
+            select: { type: true, content: true, options: true, correctAnswer: true, mediaUrls: true },
+          });
+          const pts = it.points ? d(it.points) : d(1);
+          const eatq = await prisma.examAttemptQuestion.create({
+            data: {
+              attemptId: att.id,
+              examQuestionId: null,
+              questionId: qid,
+              orderIndex: oi++,
+              points: pts,
+              snapshot: {
+                type: qrec?.type,
+                content: qrec?.content,
+                options: qrec?.options,
+                mediaUrls: qrec?.mediaUrls,
+                correctAnswer: qrec?.correctAnswer,
+              } as Prisma.InputJsonValue,
+            },
+          });
+          state[eatq.id] = it.ok ? 'A' : 'B';
+          const scoreEarned = it.ok ? pts : d(0);
+          total = total.add(scoreEarned);
+          await prisma.attemptDetail.create({
+            data: {
+              attemptId: att.id,
+              questionId: qid,
+              examAttemptQuestionId: eatq.id,
+              studentAnswer: state[eatq.id] as Prisma.InputJsonValue,
+              isCorrect: it.ok,
+              scoreEarned,
+            },
+          });
+        }
+        await prisma.examAttempt.update({
+          where: { id: att.id },
+          data: { answersState: state as Prisma.InputJsonValue, totalScore: total },
+        });
+        return att.id;
+      }
+
+      // Student: 4 lượt Anh văn + 2 lượt IT + 1 lượt Office
+      await createCompletedAttempt(student.id, student.departmentId, 14, `${SEED_TAG} bulk: English set A`, [
+        { key: 'SC1', ok: true },
+        { key: 'SC3', ok: true },
+        { key: 'SC2', ok: true },
+        { key: 'SC4', ok: false },
+        { key: 'READ1', ok: true },
+        { key: 'READ2', ok: false },
+        { key: 'READ_M1', ok: false },
+      ]);
+      await createCompletedAttempt(student.id, student.departmentId, 10, `${SEED_TAG} bulk: English set B`, [
+        { key: 'GR_M1', ok: true },
+        { key: 'GR_H1', ok: false },
+        { key: 'VOC_M1', ok: true },
+        { key: 'VOC_H1', ok: false },
+        { key: 'READ_H1', ok: false },
+        { key: 'MC1', ok: true },
+      ]);
+      await createCompletedAttempt(student.id, student.departmentId, 6, `${SEED_TAG} bulk: English set C`, [
+        { key: 'SC1', ok: true },
+        { key: 'ERR1', ok: true },
+        { key: 'VOC_M1', ok: true },
+        { key: 'READ1', ok: true },
+        { key: 'READ_M1', ok: true },
+        { key: 'READ_H1', ok: false },
+      ]);
+      await createCompletedAttempt(student.id, student.departmentId, 4, `${SEED_TAG} bulk: English set D`, [
+        { key: 'GR_H1', ok: true },
+        { key: 'VOC_H1', ok: true },
+        { key: 'READ_H1', ok: false },
+        { key: 'MC1', ok: false },
+        { key: 'READ2', ok: true },
+      ]);
+
+      await createCompletedAttempt(student.id, student.departmentId, 8, `${SEED_TAG} bulk: IT set A`, [
+        { key: 'NET1', ok: true },
+        { key: 'NET2', ok: false },
+        { key: 'DB1', ok: true },
+        { key: 'DB2', ok: false },
+        { key: 'SEC1', ok: true },
+      ]);
+      await createCompletedAttempt(student.id, student.departmentId, 2, `${SEED_TAG} bulk: IT set B`, [
+        { key: 'NET2', ok: true },
+        { key: 'DB2', ok: true },
+        { key: 'SEC1', ok: false },
+        { key: 'DB1', ok: true },
+      ]);
+
+      await createCompletedAttempt(student.id, student.departmentId, 5, `${SEED_TAG} bulk: Office set`, [
+        { key: 'OFF1', ok: true },
+        { key: 'OFF2', ok: true },
+        { key: 'WORD1', ok: false },
+      ]);
+
+      // Student2: thêm 2 lượt để profile “dày” hơn + 1 lượt có scoreEarned (manual complete)
+      await createCompletedAttempt(student2.id, student2.departmentId, 9, `${SEED_TAG} bulk: student2 set A`, [
+        { key: 'READ1', ok: true },
+        { key: 'READ_M1', ok: true },
+        { key: 'READ_H1', ok: true },
+        { key: 'SC1', ok: false },
+        { key: 'GR_M1', ok: false },
+      ]);
+      await createCompletedAttempt(student2.id, student2.departmentId, 3, `${SEED_TAG} bulk: student2 set B`, [
+        { key: 'SC2', ok: true },
+        { key: 'VOC_M1', ok: true },
+        { key: 'VOC_H1', ok: false },
+        { key: 'ERR1', ok: false },
+      ]);
+
+      // Manual-graded COMPLETED attempt for student2 (essay points 5, earned 4)
+      const attManual = await prisma.examAttempt.create({
+        data: {
+          userId: student2.id,
+          examId: examPublished.id,
+          status: ExamAttemptStatus.COMPLETED,
+          departmentIdAtAttempt: student2.departmentId,
+          endTime: mkPast(1),
+          answersState: { note: `${SEED_TAG} bulk: student2 manual-completed` } as Prisma.InputJsonValue,
+          totalScore: d(4),
+        },
+      });
+      const essId2 = pickQ('ESS1');
+      if (essId2) {
+        const qrec = await prisma.question.findUnique({
+          where: { id: essId2 },
+          select: { type: true, content: true, options: true, correctAnswer: true, mediaUrls: true },
+        });
+        const eatq = await prisma.examAttemptQuestion.create({
+          data: {
+            attemptId: attManual.id,
+            examQuestionId: null,
+            questionId: essId2,
+            orderIndex: 0,
+            points: d(5),
+            snapshot: {
+              type: qrec?.type,
+              content: qrec?.content,
+              options: qrec?.options,
+              mediaUrls: qrec?.mediaUrls,
+              correctAnswer: qrec?.correctAnswer,
+            } as Prisma.InputJsonValue,
+          },
+        });
+        await prisma.attemptDetail.create({
+          data: {
+            attemptId: attManual.id,
+            questionId: essId2,
+            examAttemptQuestionId: eatq.id,
+            studentAnswer: 'Seed manual-completed answer (student2).',
+            isCorrect: null,
+            scoreEarned: d(4),
+            teacherComment: 'Seed: Bài tốt, cần sửa vài lỗi nhỏ.',
+          },
+        });
+      }
+
+      await prisma.systemLog.create({
+        data: { userId: student.id, action: 'SEED_LEARNING_PROFILE_BULK_PACK', endpoint: '/prisma/seed' },
+      });
+    }
+
+    /**
+     * Seed thêm nhiều học viên để dữ liệu phân tích “đông” và trực quan hơn.
+     * - Tận dụng các học viên đã có trong `studentsData` (10 users)
+     * - Mỗi user tạo 2 lượt COMPLETED với pattern năng lực khác nhau (Anh văn / IT / Office)
+     */
+    const lpMany = await prisma.systemLog.findFirst({
+      where: { userId: adminMain.id, action: 'SEED_LEARNING_PROFILE_MANY_STUDENTS' },
+    });
+    if (!lpMany) {
+      const mkPast = (daysAgo: number) => {
+        const d0 = new Date();
+        d0.setDate(d0.getDate() - daysAgo);
+        return d0;
+      };
+
+      async function createCompletedAttemptLite(
+        uid: string,
+        deptId: string | null,
+        daysAgo: number,
+        note: string,
+        items: Array<{ key: string; ok: boolean }>,
+      ) {
+        const att = await prisma.examAttempt.create({
+          data: {
+            userId: uid,
+            examId: examPublished.id,
+            status: ExamAttemptStatus.COMPLETED,
+            departmentIdAtAttempt: deptId,
+            endTime: mkPast(daysAgo),
+            answersState: { note } as Prisma.InputJsonValue,
+          },
+        });
+        let oi = 0;
+        const state: Record<string, unknown> = { note };
+        let total = new Prisma.Decimal(0);
+
+        for (const it of items) {
+          const qid = pickQ(it.key);
+          if (!qid) continue;
+          const qrec = await prisma.question.findUnique({
+            where: { id: qid },
+            select: { type: true, content: true, options: true, correctAnswer: true, mediaUrls: true },
+          });
+          const pts = d(1);
+          const eatq = await prisma.examAttemptQuestion.create({
+            data: {
+              attemptId: att.id,
+              examQuestionId: null,
+              questionId: qid,
+              orderIndex: oi++,
+              points: pts,
+              snapshot: {
+                type: qrec?.type,
+                content: qrec?.content,
+                options: qrec?.options,
+                mediaUrls: qrec?.mediaUrls,
+                correctAnswer: qrec?.correctAnswer,
+              } as Prisma.InputJsonValue,
+            },
+          });
+          state[eatq.id] = it.ok ? 'A' : 'B';
+          const scoreEarned = it.ok ? pts : d(0);
+          total = total.add(scoreEarned);
+          await prisma.attemptDetail.create({
+            data: {
+              attemptId: att.id,
+              questionId: qid,
+              examAttemptQuestionId: eatq.id,
+              studentAnswer: state[eatq.id] as Prisma.InputJsonValue,
+              isCorrect: it.ok,
+              scoreEarned,
+            },
+          });
+        }
+
+        await prisma.examAttempt.update({
+          where: { id: att.id },
+          data: { answersState: state as Prisma.InputJsonValue, totalScore: total },
+        });
+      }
+
+      const manyEmails = [
+        'quang.bui@squiz.local',
+        'linh.do@squiz.local',
+        'long.vu@squiz.local',
+        'mai.phan@squiz.local',
+        'anh.trinh@squiz.local',
+        'han.ly@squiz.local',
+        'thai.duong@squiz.local',
+        'anh.ho@squiz.local',
+        'dung.dinh@squiz.local',
+        'huyen.nguyen@squiz.local',
+      ];
+
+      let dayCursor = 21;
+      for (const email of manyEmails) {
+        const u = await prisma.user.findUnique({ where: { email }, select: { id: true, departmentId: true, fullName: true } });
+        if (!u) continue;
+        const baseNote = `${SEED_TAG} many-students: ${u.fullName}`;
+
+        // Pattern A: English strong, Reading medium
+        await createCompletedAttemptLite(u.id, u.departmentId, dayCursor--, `${baseNote} / English-A`, [
+          { key: 'SC1', ok: true },
+          { key: 'SC2', ok: true },
+          { key: 'SC3', ok: true },
+          { key: 'VOC_M1', ok: true },
+          { key: 'READ1', ok: true },
+          { key: 'READ2', ok: false },
+          { key: 'READ_M1', ok: false },
+        ]);
+
+        // Pattern B: IT mixed
+        await createCompletedAttemptLite(u.id, u.departmentId, dayCursor--, `${baseNote} / IT-B`, [
+          { key: 'NET1', ok: true },
+          { key: 'NET2', ok: false },
+          { key: 'DB1', ok: true },
+          { key: 'DB2', ok: false },
+          { key: 'SEC1', ok: true },
+        ]);
+
+        // Optional extra: Office (some users)
+        if (dayCursor % 2 === 0) {
+          await createCompletedAttemptLite(u.id, u.departmentId, dayCursor--, `${baseNote} / Office-C`, [
+            { key: 'OFF1', ok: true },
+            { key: 'OFF2', ok: true },
+            { key: 'WORD1', ok: false },
+          ]);
+        }
+      }
+
+      await prisma.systemLog.create({
+        data: { userId: adminMain.id, action: 'SEED_LEARNING_PROFILE_MANY_STUDENTS', endpoint: '/prisma/seed' },
+      });
     }
 
     /**
@@ -2087,56 +3282,67 @@ async function main() {
     });
   }
 
-  const job = await prisma.importJob.findFirst({
-    where: { sourceFileUrl: { contains: 'seed-import-demo' } },
-  });
-  if (!job) {
-    await prisma.importJob.create({
-      data: {
-        createdById: adminMain.id,
-        status: ImportJobStatus.PENDING,
-        sourceFileUrl: 'https://example.com/seed-import-demo.xlsx',
-        resultSummary: { rows: 0, message: `${SEED_TAG} chờ xử lý` },
-      },
-    });
-  }
+  // Một số môi trường/branch có thể chưa có bảng ImportJob trong schema.
+  // Seed nên chạy được dù thiếu module import-jobs.
+  const importJob = (prisma as any).importJob as
+    | {
+        findFirst: (args: any) => Promise<any>;
+        create: (args: any) => Promise<any>;
+      }
+    | undefined;
 
-  const jobDone = await prisma.importJob.findFirst({
-    where: { sourceFileUrl: { contains: 'seed-import-done' } },
-  });
-  if (!jobDone) {
-    await prisma.importJob.create({
-      data: {
-        createdById: teacher.id,
-        status: ImportJobStatus.DONE,
-        sourceFileUrl: 'https://example.com/seed-import-done.xlsx',
-        resultSummary: {
-          rows: 42,
-          inserted: 40,
-          skipped: 2,
-          message: `${SEED_TAG} import hoàn tất`,
-        },
-      },
+  if (importJob) {
+    const job = await importJob.findFirst({
+      where: { sourceFileUrl: { contains: 'seed-import-demo' } },
     });
-  }
+    if (!job) {
+      await importJob.create({
+        data: {
+          createdById: adminMain.id,
+          status: 'PENDING',
+          sourceFileUrl: 'https://example.com/seed-import-demo.xlsx',
+          resultSummary: { rows: 0, message: `${SEED_TAG} chờ xử lý` },
+        },
+      });
+    }
 
-  const jobFail = await prisma.importJob.findFirst({
-    where: { sourceFileUrl: { contains: 'seed-import-fail' } },
-  });
-  if (!jobFail) {
-    await prisma.importJob.create({
-      data: {
-        createdById: teacher.id,
-        status: ImportJobStatus.FAILED,
-        sourceFileUrl: 'https://example.com/seed-import-fail.xlsx',
-        resultSummary: { rows: 0 },
-        errorReport: {
-          code: 'PARSE_ERROR',
-          message: 'Cột "Đáp án" thiếu ở dòng 3',
-          lines: [3, 7],
-        },
-      },
+    const jobDone = await importJob.findFirst({
+      where: { sourceFileUrl: { contains: 'seed-import-done' } },
     });
+    if (!jobDone) {
+      await importJob.create({
+        data: {
+          createdById: teacher.id,
+          status: 'DONE',
+          sourceFileUrl: 'https://example.com/seed-import-done.xlsx',
+          resultSummary: {
+            rows: 42,
+            inserted: 40,
+            skipped: 2,
+            message: `${SEED_TAG} import hoàn tất`,
+          },
+        },
+      });
+    }
+
+    const jobFail = await importJob.findFirst({
+      where: { sourceFileUrl: { contains: 'seed-import-fail' } },
+    });
+    if (!jobFail) {
+      await importJob.create({
+        data: {
+          createdById: teacher.id,
+          status: 'FAILED',
+          sourceFileUrl: 'https://example.com/seed-import-fail.xlsx',
+          resultSummary: { rows: 0 },
+          errorReport: {
+            code: 'PARSE_ERROR',
+            message: 'Cột "Đáp án" thiếu ở dòng 3',
+            lines: [3, 7],
+          },
+        },
+      });
+    }
   }
 
   const seedLog = await prisma.systemLog.findFirst({ where: { action: 'SEED_INITIAL' } });
@@ -2253,6 +3459,199 @@ async function main() {
     }
 
     extraExamTitles.push(title);
+  }
+
+  /**
+   * Seed “đủ mọi trường hợp” để test luồng phân tích:
+   * - Nhiều đề khác nhau (để filter theo examId)
+   * - Dữ liệu theo mốc 7/30/90 ngày
+   * - Nhiều trạng thái attempt (COMPLETED/SUBMITTED/EXPIRED/IN_PROGRESS/PENDING_GRADING)
+   *
+   * Lưu ý: dashboard analytics chỉ tính COMPLETED (theo service), nên các trạng thái khác giúp bạn test “không bị tính vào thống kê”.
+   */
+  const allCasesLog = await prisma.systemLog.findFirst({ where: { userId: adminMain.id, action: 'SEED_ANALYTICS_ALL_CASES_V1' } });
+  if (!allCasesLog) {
+    const mkPast = (daysAgo: number) => {
+      const d0 = new Date();
+      d0.setDate(d0.getDate() - daysAgo);
+      return d0;
+    };
+
+    const extraExams = await prisma.exam.findMany({
+      where: { title: { in: extraExamTitles.slice(0, 5) } },
+      select: { id: true, title: true },
+      orderBy: { title: 'asc' },
+    });
+    const exA = extraExams[0];
+    const exB = extraExams[1] ?? extraExams[0];
+    const exC = extraExams[2] ?? extraExams[0];
+
+    async function createAttemptWithItems(params: {
+      userId: string;
+      deptId: string | null;
+      examId: string;
+      status: ExamAttemptStatus;
+      daysAgo: number;
+      note: string;
+      items: Array<{ key: string; ok: boolean | null; points?: string; answer?: Prisma.InputJsonValue }>;
+      totalScore?: Prisma.Decimal | null;
+    }) {
+      const att = await prisma.examAttempt.create({
+        data: {
+          userId: params.userId,
+          examId: params.examId,
+          status: params.status,
+          departmentIdAtAttempt: params.deptId,
+          startTime: mkPast(params.daysAgo),
+          endTime: params.status === ExamAttemptStatus.IN_PROGRESS ? null : mkPast(params.daysAgo),
+          answersState: { note: params.note } as Prisma.InputJsonValue,
+          totalScore: params.totalScore ?? null,
+        },
+      });
+
+      let oi = 0;
+      const state: Record<string, unknown> = { note: params.note };
+      let total = new Prisma.Decimal(0);
+
+      for (const it of params.items) {
+        const qid = pickQ(it.key);
+        if (!qid) continue;
+        const qrec = await prisma.question.findUnique({
+          where: { id: qid },
+          select: { type: true, content: true, options: true, correctAnswer: true, mediaUrls: true },
+        });
+        const pts = it.points ? d(it.points) : d(1);
+        const eatq = await prisma.examAttemptQuestion.create({
+          data: {
+            attemptId: att.id,
+            examQuestionId: null,
+            questionId: qid,
+            orderIndex: oi++,
+            points: pts,
+            snapshot: {
+              type: qrec?.type,
+              content: qrec?.content,
+              options: qrec?.options,
+              mediaUrls: qrec?.mediaUrls,
+              correctAnswer: qrec?.correctAnswer,
+            } as Prisma.InputJsonValue,
+          },
+        });
+
+        const ans = it.answer ?? (it.ok === null ? null : it.ok ? 'A' : 'B');
+        state[eatq.id] = ans;
+
+        const scoreEarned = it.ok === null ? null : it.ok ? pts : d(0);
+        if (scoreEarned != null) total = total.add(scoreEarned);
+
+        await prisma.attemptDetail.create({
+          data: {
+            attemptId: att.id,
+            questionId: qid,
+            examAttemptQuestionId: eatq.id,
+            studentAnswer: ans as Prisma.InputJsonValue,
+            isCorrect: it.ok === null ? null : it.ok,
+            scoreEarned,
+          },
+        });
+      }
+
+      await prisma.examAttempt.update({
+        where: { id: att.id },
+        data: {
+          answersState: state as Prisma.InputJsonValue,
+          totalScore: params.totalScore ?? (params.status === ExamAttemptStatus.COMPLETED ? total : null),
+        },
+      });
+      return att.id;
+    }
+
+    // Khoa Kinh tế: 2 lượt COMPLETED gần đây trên 2 đề khác nhau → test filter theo examId + days=7
+    if (exA?.id) {
+      await createAttemptWithItems({
+        userId: ecoStudent.id,
+        deptId: ecoStudent.departmentId,
+        examId: exA.id,
+        status: ExamAttemptStatus.COMPLETED,
+        daysAgo: 3,
+        note: `${SEED_TAG} ALL-CASES: econ/completed/exA`,
+        items: [
+          { key: 'SC1', ok: true },
+          { key: 'SC2', ok: true },
+          { key: 'READ1', ok: false },
+        ],
+      });
+    }
+    if (exB?.id) {
+      await createAttemptWithItems({
+        userId: ecoStudent.id,
+        deptId: ecoStudent.departmentId,
+        examId: exB.id,
+        status: ExamAttemptStatus.COMPLETED,
+        daysAgo: 6,
+        note: `${SEED_TAG} ALL-CASES: econ/completed/exB`,
+        items: [
+          { key: 'NET1', ok: true },
+          { key: 'NET2', ok: false },
+          { key: 'ESS1', ok: null, points: '5', answer: 'Bài tự luận (demo) — chấm tay.' },
+        ],
+      });
+    }
+
+    // Khoa CNTT: 1 lượt COMPLETED cũ (>90 ngày) để test lọc days=90 không thấy
+    if (exC?.id) {
+      await createAttemptWithItems({
+        userId: student.id,
+        deptId: student.departmentId,
+        examId: exC.id,
+        status: ExamAttemptStatus.COMPLETED,
+        daysAgo: 120,
+        note: `${SEED_TAG} ALL-CASES: it/completed/old/exC`,
+        items: [
+          { key: 'DB1', ok: true },
+          { key: 'DB2', ok: false },
+          { key: 'SEC1', ok: true },
+        ],
+      });
+    }
+
+    // Các trạng thái khác (để test không tính vào analytics)
+    if (exA?.id) {
+      await createAttemptWithItems({
+        userId: student.id,
+        deptId: student.departmentId,
+        examId: exA.id,
+        status: ExamAttemptStatus.SUBMITTED,
+        daysAgo: 2,
+        note: `${SEED_TAG} ALL-CASES: submitted (không tính analytics)`,
+        items: [
+          { key: 'SC1', ok: null },
+          { key: 'ESS1', ok: null, points: '5', answer: 'Nộp bài nhưng chưa chấm.' },
+        ],
+      });
+      await createAttemptWithItems({
+        userId: student.id,
+        deptId: student.departmentId,
+        examId: exA.id,
+        status: ExamAttemptStatus.EXPIRED,
+        daysAgo: 8,
+        note: `${SEED_TAG} ALL-CASES: expired (không tính analytics)`,
+        items: [{ key: 'SC2', ok: null }],
+      });
+      await createAttemptWithItems({
+        userId: student2.id,
+        deptId: student2.departmentId,
+        examId: exA.id,
+        status: ExamAttemptStatus.IN_PROGRESS,
+        daysAgo: 0,
+        note: `${SEED_TAG} ALL-CASES: in-progress (có câu để UI không rỗng)`,
+        items: [{ key: 'SC3', ok: null }],
+      });
+    }
+
+    await prisma.systemLog.create({
+      data: { userId: adminMain.id, action: 'SEED_ANALYTICS_ALL_CASES_V1', endpoint: '/prisma/seed' },
+    });
   }
 
   const flowLogs: [string, string, string][] = [

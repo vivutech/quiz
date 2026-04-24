@@ -11,6 +11,7 @@ import {
 } from '@prisma/client';
 import { parseMatrixRows } from '../common/utils/matrix-config.util';
 import { PrismaService } from '../prisma/prisma.service';
+import { LearningProfileService } from '../learning-profile/learning-profile.service';
 import type { GradeDetailItemDto } from './dto/grade-attempt.dto';
 
 const AUTO_TYPES: QuestionType[] = [
@@ -74,7 +75,22 @@ function answerMatches(student: unknown, correct: unknown, qType?: QuestionType)
 
 @Injectable()
 export class ExamAttemptsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly learning: LearningProfileService,
+  ) {}
+
+  private async recomputeTagMasteryForAttempt(attemptId: string) {
+    const rows = await this.prisma.questionTag.findMany({
+      where: { question: { attemptDetails: { some: { attemptId } } } },
+      select: { tagId: true },
+    });
+    const tagIds = [...new Set(rows.map((r) => r.tagId))];
+    if (!tagIds.length) return;
+    const att = await this.prisma.examAttempt.findUnique({ where: { id: attemptId }, select: { userId: true } });
+    if (!att) return;
+    await this.learning.recomputeUserTagMastery(att.userId, tagIds);
+  }
 
   /** Thống kê tỉ lệ học sinh đã tham gia ít nhất 1 lượt thi. */
   async statsParticipation() {
@@ -220,6 +236,8 @@ export class ExamAttemptsService {
       });
     });
 
+    await this.recomputeTagMasteryForAttempt(attemptId);
+
     return this.findOne(attemptId, _graderId, 'TEACHER');
   }
 
@@ -257,6 +275,7 @@ export class ExamAttemptsService {
     let needsManual = false;
     let total = new Prisma.Decimal(0);
 
+    let finalStatus: ExamAttemptStatus | null = null;
     await this.prisma.$transaction(async (tx) => {
       // Nếu đã có process khác submit trước đó thì thôi (idempotent)
       const fresh = await tx.examAttempt.findUnique({ where: { id: attemptId }, select: { status: true } });
@@ -295,6 +314,7 @@ export class ExamAttemptsService {
       }
 
       const nextStatus = needsManual ? ExamAttemptStatus.PENDING_GRADING : ExamAttemptStatus.COMPLETED;
+      finalStatus = nextStatus;
       await tx.examAttempt.update({
         where: { id: attemptId },
         data: {
@@ -304,6 +324,10 @@ export class ExamAttemptsService {
         },
       });
     });
+
+    if (finalStatus === ExamAttemptStatus.COMPLETED) {
+      await this.recomputeTagMasteryForAttempt(attemptId);
+    }
 
     return { ok: true };
   }
@@ -577,6 +601,7 @@ export class ExamAttemptsService {
     let needsManual = false;
     let total = new Prisma.Decimal(0);
 
+    let finalStatus: ExamAttemptStatus | null = null;
     await this.prisma.$transaction(async (tx) => {
       await tx.attemptDetail.deleteMany({ where: { attemptId } });
 
@@ -613,6 +638,7 @@ export class ExamAttemptsService {
       const end = new Date();
       /** Khớp docs: nộp bài gắn end_time; trạng thái cuối COMPLETED (chấm tự động) hoặc PENDING_GRADING. */
       const nextStatus = needsManual ? ExamAttemptStatus.PENDING_GRADING : ExamAttemptStatus.COMPLETED;
+      finalStatus = nextStatus;
 
       await tx.examAttempt.update({
         where: { id: attemptId },
@@ -623,6 +649,10 @@ export class ExamAttemptsService {
         },
       });
     });
+
+    if (finalStatus === ExamAttemptStatus.COMPLETED) {
+      await this.recomputeTagMasteryForAttempt(attemptId);
+    }
 
     return this.findOne(attemptId, userId, 'STUDENT');
   }

@@ -20,9 +20,11 @@ RUN node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('package
                 npm config set fetch-retries 5 && \
                 npm config set fetch-retry-mintimeout 20000 && \
                 npm config set fetch-retry-maxtimeout 120000 && \
+                ok=0; \
                 for i in 1 2 3 4 5; do \
-                        npm install --no-audit --no-fund && break || (echo "npm install failed, retrying ($i/5)" && sleep 5); \
-                done
+                        npm install --no-audit --no-fund --legacy-peer-deps && ok=1 && break || (echo "npm install failed, retrying ($i/5)" && sleep 5); \
+                done; \
+                test "$ok" -eq 1
 
 # --- STAGE 2: Builder ---
 FROM node:20-alpine AS builder

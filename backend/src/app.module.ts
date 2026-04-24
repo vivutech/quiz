@@ -22,6 +22,7 @@ import { MediaModule } from './media/media.module';
 import { SettingsModule } from './settings/settings.module';
 import { RbacModule } from './rbac/rbac.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { LearningProfileModule } from './learning-profile/learning-profile.module';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
     TagsModule,
     QuestionsModule,
     DashboardModule,
+    LearningProfileModule,
     ExamsModule,
     ExamAttemptsModule,
     FeedbacksModule,
