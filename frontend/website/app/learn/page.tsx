@@ -69,19 +69,20 @@ type AvailableContests = {
 
 /* ── Helpers ─────────────────────────────────────────────── */
 
-const CARD_PALETTES = [
-  { bg: 'rgba(29,143,207,0.1)',  color: '#1d8fcf', accent: '#1d8fcf', icon: <BookOutlined /> },
-  { bg: 'rgba(124,58,237,0.1)',  color: '#7c3aed', accent: '#7c3aed', icon: <BulbOutlined /> },
-  { bg: 'rgba(217,119,6,0.1)',   color: '#d97706', accent: '#d97706', icon: <FireOutlined /> },
-  { bg: 'rgba(5,150,105,0.1)',   color: '#059669', accent: '#059669', icon: <TrophyOutlined /> },
-  { bg: 'rgba(220,38,38,0.1)',   color: '#dc2626', accent: '#dc2626', icon: <CheckCircleOutlined /> },
-  { bg: 'rgba(8,145,178,0.1)',   color: '#0891b2', accent: '#0891b2', icon: <TeamOutlined /> },
+/**
+ * All exam cards use the same neutral treatment to keep the palette calm.
+ * Variety comes from the card content (title, tags, meta) — not from paint.
+ */
+const EXAM_ICONS = [
+  <BookOutlined key="book" />,
+  <FileTextOutlined key="file" />,
+  <BulbOutlined key="bulb" />,
 ];
 
-function examPalette(id: string) {
+function examIcon(id: string) {
   let h = 0;
   for (const c of id) h = ((h << 5) - h) + c.charCodeAt(0);
-  return CARD_PALETTES[Math.abs(h) % CARD_PALETTES.length];
+  return EXAM_ICONS[Math.abs(h) % EXAM_ICONS.length];
 }
 
 function scorePercent(score: string | null): number | null {
@@ -105,10 +106,10 @@ function fmtRelativeTime(iso: string): string {
 }
 
 function statusColor(s: string): string {
-  if (s === 'COMPLETED')       return '#10b981';
-  if (s === 'IN_PROGRESS')     return '#1d8fcf';
-  if (s === 'PENDING_GRADING') return '#f59e0b';
-  return 'rgba(0,0,0,0.35)';
+  if (s === 'COMPLETED')       return 'var(--ink, #0f172a)';
+  if (s === 'IN_PROGRESS')     return 'var(--brand, #1d8fcf)';
+  if (s === 'PENDING_GRADING') return 'var(--muted, rgba(15,23,42,0.58))';
+  return 'var(--faint, rgba(15,23,42,0.42))';
 }
 
 function statusLabel(s: string): string {
@@ -183,10 +184,10 @@ function SvgLineChart({ data }: { data: { label: string; count: number }[] }) {
 /* ── RECOMMENDED TOPICS (static mock) ───────────────────── */
 
 const RECOMMEND_TOPICS = [
-  { icon: '💻', label: 'Tin học văn phòng',   color: '#1d8fcf', accuracy: 78, doneCount: 15 },
-  { icon: '📊', label: 'Kế toán cơ bản',      color: '#7c3aed', accuracy: 72, doneCount: 12 },
-  { icon: '⚖️', label: 'Pháp lý – Quy định', color: '#d97706', accuracy: 68, doneCount:  9 },
-  { icon: '📝', label: 'Anh văn chuyên ngành', color: '#059669', accuracy: 75, doneCount: 10 },
+  { icon: '💻', label: 'Tin học văn phòng',    accuracy: 78, doneCount: 15 },
+  { icon: '📊', label: 'Kế toán cơ bản',       accuracy: 72, doneCount: 12 },
+  { icon: '⚖️', label: 'Pháp lý – Quy định',   accuracy: 68, doneCount:  9 },
+  { icon: '📝', label: 'Anh văn chuyên ngành', accuracy: 75, doneCount: 10 },
 ];
 
 /* ── Component ───────────────────────────────────────────── */
@@ -579,28 +580,18 @@ export default function LearnDashboardPage() {
             ) : featuredExams.slice(0, 3).map(e => {
               const win       = formatExamAvailability(e.availableFrom, e.availableUntil);
               const locked    = !win.canStart;
-              const pal       = examPalette(e.id);
+              const icon      = examIcon(e.id);
               const isTimed   = e.timeLimitMins != null && e.timeLimitMins > 0;
               const modeLabel = DISPLAY_MODE_LABELS[e.displayMode] ?? e.displayMode;
               const dept      = e.examDepartments?.[0]?.department?.name;
               return (
-                <div
-                  key={e.id}
-                  className="bentoExamCard"
-                  style={{ '--exam-accent': pal.accent } as React.CSSProperties}
-                >
+                <div key={e.id} className="bentoExamCard">
                   <div className="bentoExamCardTop">
-                    <div className="bentoExamCardIcon" style={{ background: pal.bg, color: pal.color }}>
-                      {pal.icon}
-                    </div>
+                    <div className="bentoExamCardIcon">{icon}</div>
                     <div className="bentoExamCardTitle">{e.title}</div>
                   </div>
                   <div className="bentoExamCardTags">
-                    {dept && (
-                      <span className="bentoExamTag" style={{ background: pal.bg, color: pal.color }}>
-                        {dept}
-                      </span>
-                    )}
+                    {dept && <span className="bentoExamTag">{dept}</span>}
                     <span className={`bentoExamTag ${locked ? 'bentoExamTagLocked' : 'bentoExamTagReady'}`}>
                       {locked ? (win.shortLabel || 'Ngoài giờ') : 'Sẵn sàng'}
                     </span>
@@ -616,20 +607,16 @@ export default function LearnDashboardPage() {
                   <div className="bentoExamCardFoot">
                     {locked ? (
                       <Tooltip title={win.detail || 'Ngoài khung giờ'}>
-                        <Button block type="primary" disabled icon={<PlayCircleOutlined />}>
-                          Làm ngay
-                        </Button>
+                        <span className="bentoExamCardCta bentoExamCardCtaDisabled">
+                          Chưa mở <RightOutlined />
+                        </span>
                       </Tooltip>
                     ) : (
-                      <Link href={`/learn/attempt/start?examId=${e.id}`} style={{ display: 'block' }}>
-                        <Button
-                          block
-                          type="primary"
-                          icon={<PlayCircleOutlined />}
-                          style={{ background: pal.accent, borderColor: pal.accent }}
-                        >
-                          Làm ngay
-                        </Button>
+                      <Link
+                        href={`/learn/attempt/start?examId=${e.id}`}
+                        className="bentoExamCardCta"
+                      >
+                        Làm ngay <RightOutlined />
                       </Link>
                     )}
                   </div>
@@ -688,7 +675,7 @@ export default function LearnDashboardPage() {
         <section className="bentoTile bentoRecent" aria-label="Kết quả gần đây">
           <div className="bentoTileTitle bentoTileTitleRow">
             <span>
-              <HistoryOutlined style={{ color: '#7c3aed' }} />
+              <HistoryOutlined />
               <span>Kết quả gần đây</span>
             </span>
             <Link href="/learn/history" className="bentoTileLink">
@@ -697,13 +684,9 @@ export default function LearnDashboardPage() {
           </div>
           <div className="bentoRecentList">
             {recentAttempts.length === 0 ? (
-              <div className="bentoEmptyInline">📝 Chưa có bài nào</div>
+              <div className="bentoEmptyInline">Chưa có bài nào</div>
             ) : recentAttempts.slice(0, 3).map(a => {
               const pct = scorePercent(a.totalScore);
-              const scoreColor = pct == null ? 'rgba(15,23,42,0.4)'
-                : pct >= 70 ? '#10b981'
-                : pct >= 50 ? '#f59e0b'
-                : '#dc2626';
               return (
                 <Link
                   key={a.id}
@@ -723,12 +706,12 @@ export default function LearnDashboardPage() {
                     </div>
                     {pct !== null && (
                       <div className="bentoRecentBar">
-                        <div className="bentoRecentBarFill" style={{ width: `${pct}%`, background: scoreColor }} />
+                        <div className="bentoRecentBarFill" style={{ width: `${pct}%` }} />
                       </div>
                     )}
                   </div>
                   {pct !== null && (
-                    <span className="bentoRecentScore" style={{ color: scoreColor }}>{pct}%</span>
+                    <span className="bentoRecentScore">{pct}%</span>
                   )}
                 </Link>
               );
@@ -740,22 +723,22 @@ export default function LearnDashboardPage() {
         <section className="bentoTile bentoChart" aria-label="Tiến độ của bạn">
           <div className="bentoTileTitle bentoTileTitleRow">
             <span>
-              <FireOutlined style={{ color: '#f59e0b' }} />
+              <FireOutlined />
               <span>Tiến độ của bạn</span>
             </span>
             <span className="bentoTileMuted">7 ngày qua</span>
           </div>
           <SvgLineChart data={sevenDayData} />
           <div className="bentoChartFoot">
-            <span>Tổng: <strong style={{ color: '#1d8fcf' }}>{attempts.length}</strong> lượt</span>
-            <span>TB: <strong style={{ color: '#10b981' }}>{weekAvg}</strong>/ngày</span>
+            <span>Tổng: <strong>{attempts.length}</strong> lượt</span>
+            <span>TB: <strong>{weekAvg}</strong>/ngày</span>
           </div>
         </section>
 
         {/* ─── STREAK + ACHIEVEMENTS + LEADERBOARD (span 4) ─── */}
         <section className="bentoTile bentoAchieve" aria-label="Chuỗi học tập & thành tích">
           <div className="bentoTileTitle">
-            <FireOutlined style={{ color: '#f59e0b' }} />
+            <FireOutlined />
             <span>Chuỗi học tập &amp; thành tích</span>
           </div>
 
@@ -775,9 +758,9 @@ export default function LearnDashboardPage() {
             </div>
             <Progress
               percent={xpPct}
-              size={['100%', 8]}
+              size={['100%', 6]}
               showInfo={false}
-              strokeColor={{ '0%': '#f59e0b', '100%': '#1d8fcf' }}
+              strokeColor="var(--brand, #1d8fcf)"
               trailColor="rgba(15,23,42,0.06)"
             />
           </div>
@@ -801,7 +784,7 @@ export default function LearnDashboardPage() {
                   size={26}
                   style={{
                     flexShrink: 0,
-                    background: entry.id === 'me' ? '#1d8fcf' : 'rgba(15,23,42,0.08)',
+                    background: entry.id === 'me' ? 'var(--brand, #1d8fcf)' : 'rgba(15,23,42,0.08)',
                     color: entry.id === 'me' ? '#fff' : 'rgba(15,23,42,0.6)',
                     fontSize: 11,
                     fontWeight: 600,
@@ -822,7 +805,7 @@ export default function LearnDashboardPage() {
         <section className="bentoTile bentoTopics" aria-label="Chủ đề gợi ý">
           <div className="bentoTileTitle bentoTileTitleRow">
             <span>
-              <BulbOutlined style={{ color: '#7c3aed' }} />
+              <BulbOutlined />
               <span>Chủ đề bạn nên ôn tiếp</span>
             </span>
             <Link href="/learn/practice" className="bentoTileLink">
@@ -836,7 +819,6 @@ export default function LearnDashboardPage() {
                 className="bentoTopicCard"
                 role="button"
                 tabIndex={0}
-                style={{ '--topic-accent': t.color } as React.CSSProperties}
               >
                 <span className="bentoTopicIcon" aria-hidden>{t.icon}</span>
                 <div className="bentoTopicBody">
