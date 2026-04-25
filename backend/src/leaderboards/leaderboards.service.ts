@@ -207,7 +207,7 @@ export class LeaderboardsService {
       const total = a.attemptDetails.length;
       const correctRate = total > 0 ? (correct / total) * 100 : 0;
       const durationSeconds = a.endTime
-        ? Math.floor((a.endTime.getTime() - a.startTime.getTime()) / 1000)
+        ? Math.max(0, Math.floor((a.endTime.getTime() - a.startTime.getTime()) / 1000))
         : 99999;
       return {
         userId: a.userId,
@@ -259,7 +259,7 @@ export class LeaderboardsService {
 
     const meta: AvailableContest = {
       contestId: contest.id,
-      title: contest.title,
+      title: contest.title.replace(/^SEED:\s*/i, ''),
       status: contest.status,
       endAt: contest.endAt,
       leaderboardEnabled: contest.leaderboardEnabled,
