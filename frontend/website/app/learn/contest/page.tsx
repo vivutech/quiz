@@ -312,23 +312,40 @@ function ContestHero({
       style={{
         position: 'relative',
         borderRadius: 18,
-        padding: '24px 28px',
+        padding: '26px 28px',
         marginBottom: 18,
         overflow: 'hidden',
+        // Slightly darker gradient at the title side so white text always sits
+        // on a richly colored field — keeps WCAG AA contrast comfortably.
         background:
-          'linear-gradient(135deg, #0f6ca8 0%, #1d8fcf 55%, #2eabe2 100%)',
-        color: '#fff',
-        boxShadow: '0 8px 24px -16px rgba(15,108,168,0.5)',
+          'linear-gradient(120deg, #0b4f80 0%, #0f6ca8 40%, #1d8fcf 100%)',
+        boxShadow: '0 8px 24px -16px rgba(15,108,168,0.55)',
       }}
     >
-      {/* subtle grid */}
+      {/* radial glow for depth on the right */}
+      <div
+        aria-hidden
+        style={{
+          position: 'absolute',
+          right: -120,
+          top: -120,
+          width: 420,
+          height: 420,
+          background:
+            'radial-gradient(circle, rgba(255,255,255,0.18) 0%, transparent 60%)',
+          pointerEvents: 'none',
+        }}
+      />
+      {/* subtle grid texture */}
       <div
         aria-hidden
         style={{
           position: 'absolute', inset: 0,
           backgroundImage:
-            'repeating-linear-gradient(90deg, rgba(255,255,255,0.04) 0px, rgba(255,255,255,0.04) 1px, transparent 1px, transparent 24px), repeating-linear-gradient(0deg, rgba(255,255,255,0.04) 0px, rgba(255,255,255,0.04) 1px, transparent 1px, transparent 24px)',
+            'repeating-linear-gradient(90deg, rgba(255,255,255,0.05) 0px, rgba(255,255,255,0.05) 1px, transparent 1px, transparent 24px), repeating-linear-gradient(0deg, rgba(255,255,255,0.05) 0px, rgba(255,255,255,0.05) 1px, transparent 1px, transparent 24px)',
           mixBlendMode: 'overlay',
+          opacity: 0.7,
+          pointerEvents: 'none',
         }}
       />
       <div
@@ -345,59 +362,114 @@ function ContestHero({
           <div
             style={{
               display: 'inline-flex', alignItems: 'center', gap: 8,
-              fontSize: 11, fontWeight: 700, letterSpacing: 1.6,
-              padding: '4px 10px', borderRadius: 999,
-              background: 'rgba(255,255,255,0.18)',
-              marginBottom: 12,
+              fontSize: 11, fontWeight: 700, letterSpacing: 1.8,
+              padding: '5px 12px', borderRadius: 999,
+              background: 'rgba(255,255,255,0.22)',
+              color: '#fff',
+              marginBottom: 14,
               backdropFilter: 'blur(6px)',
+              border: '1px solid rgba(255,255,255,0.3)',
             }}
           >
-            <TrophyFilled /> CUỘC THI
+            <TrophyFilled style={{ color: '#fde68a' }} /> CUỘC THI
           </div>
-          <h2
+          {/* Use a div instead of <h2> so global "h2 { color: var(--ink-800) }"
+              doesn't override our white headline color. */}
+          <div
             style={{
-              margin: 0,
+              color: '#fff',
               fontSize: 26,
               fontWeight: 800,
               lineHeight: 1.2,
               letterSpacing: -0.5,
+              textShadow: '0 1px 2px rgba(0,0,0,0.18)',
             }}
           >
             Tham gia & ghi tên trên bảng vinh danh
-          </h2>
-          <div style={{ fontSize: 14, opacity: 0.88, marginTop: 6 }}>
+          </div>
+          <div
+            style={{
+              fontSize: 14,
+              color: 'rgba(255,255,255,0.92)',
+              marginTop: 8,
+              maxWidth: 480,
+              lineHeight: 1.55,
+            }}
+          >
             Cuộc thi theo đợt — điều kiện cố định, BXH riêng, công nhận thành tích.
           </div>
         </div>
 
         {/* stat tiles */}
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-          <StatTile label="Đang diễn ra" value={ongoing} accent="#fff" />
-          <StatTile label="Sắp mở" value={upcoming} accent="#fff" />
-          <StatTile label="Đã ghi danh" value={myRegistered} accent="#fef3c7" />
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <StatTile label="Đang diễn ra" value={ongoing} tone="live" />
+          <StatTile label="Sắp mở" value={upcoming} tone="upcoming" />
+          <StatTile label="Đã ghi danh" value={myRegistered} tone="mine" />
         </div>
       </div>
     </div>
   );
 }
 
-function StatTile({ label, value, accent }: { label: string; value: number; accent: string }) {
+function StatTile({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: number;
+  tone: 'live' | 'upcoming' | 'mine';
+}) {
+  const cfg = {
+    // Solid-white tile with brand text — high contrast against blue hero
+    live: { bg: '#fff', num: '#0f6ca8', label: '#475569', dot: '#e0392c' },
+    upcoming: { bg: '#fff', num: '#0f6ca8', label: '#475569', dot: '#1d8fcf' },
+    // Warm amber tile so "Đã ghi danh" stands out from the blue siblings
+    mine: { bg: '#fef3c7', num: '#92400e', label: '#78350f', dot: '#d97706' },
+  }[tone];
   return (
     <div
       style={{
-        minWidth: 88,
-        padding: '12px 16px',
-        background: 'rgba(255,255,255,0.14)',
-        backdropFilter: 'blur(8px)',
-        border: '1px solid rgba(255,255,255,0.22)',
+        position: 'relative',
+        minWidth: 110,
+        padding: '12px 18px 14px',
+        background: cfg.bg,
         borderRadius: 12,
-        textAlign: 'center',
+        boxShadow: '0 8px 16px -10px rgba(0,0,0,0.18)',
       }}
     >
-      <div style={{ fontSize: 24, fontWeight: 800, color: accent, fontVariantNumeric: 'tabular-nums' }}>
+      <span
+        aria-hidden
+        style={{
+          position: 'absolute',
+          top: 10, left: 12,
+          width: 6, height: 6,
+          borderRadius: '50%',
+          background: cfg.dot,
+        }}
+      />
+      <div
+        style={{
+          fontSize: 28,
+          fontWeight: 800,
+          color: cfg.num,
+          fontVariantNumeric: 'tabular-nums',
+          lineHeight: 1.1,
+          textAlign: 'center',
+        }}
+      >
         {value}
       </div>
-      <div style={{ fontSize: 11, opacity: 0.85, marginTop: 2, letterSpacing: 0.4 }}>
+      <div
+        style={{
+          fontSize: 11,
+          color: cfg.label,
+          marginTop: 4,
+          letterSpacing: 0.3,
+          textAlign: 'center',
+          fontWeight: 600,
+        }}
+      >
         {label}
       </div>
     </div>
