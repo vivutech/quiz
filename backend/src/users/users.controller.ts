@@ -4,6 +4,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpException,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -78,7 +80,15 @@ export class UsersController {
 
     const ext = file.mimetype.split('/')[1] ?? 'jpg';
     const key = `avatars/${userId}.${ext}`;
-    const avatarUrl = await this.storage.uploadBuffer(key, file.buffer, file.mimetype);
+    let avatarUrl: string;
+    try {
+      avatarUrl = await this.storage.uploadBuffer(key, file.buffer, file.mimetype);
+    } catch (e) {
+      throw new HttpException(
+        'Dịch vụ lưu trữ file chưa sẵn sàng — vui lòng kiểm tra cấu hình MinIO/S3',
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
     const updated = await this.users.updateMe(userId, { avatarUrl } as UpdateMeDto);
     return { avatarUrl, user: updated };
   }
@@ -101,7 +111,15 @@ export class UsersController {
 
     const ext = file.mimetype.split('/')[1] ?? 'jpg';
     const key = `covers/${userId}.${ext}`;
-    const coverUrl = await this.storage.uploadBuffer(key, file.buffer, file.mimetype);
+    let coverUrl: string;
+    try {
+      coverUrl = await this.storage.uploadBuffer(key, file.buffer, file.mimetype);
+    } catch (e) {
+      throw new HttpException(
+        'Dịch vụ lưu trữ file chưa sẵn sàng — vui lòng kiểm tra cấu hình MinIO/S3',
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
     const updated = await this.users.updateMe(userId, { coverUrl } as UpdateMeDto);
     return { coverUrl, user: updated };
   }
