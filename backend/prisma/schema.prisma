@@ -99,6 +99,14 @@ enum ContestStatus {
   @@map("contest_status")
 }
 
+enum UserGender {
+  MALE
+  FEMALE
+  OTHER
+
+  @@map("user_gender")
+}
+
 enum ContestPickMode {
   /** 1 đề cố định duy nhất. */
   FIXED
@@ -150,6 +158,18 @@ model User {
   role           UserRole
   departmentId   String?      @map("department_id") @db.Uuid
   status         UserStatus   @default(ACTIVE)
+
+  // ── Hồ sơ cá nhân mở rộng ──────────────────────────────────────────────
+  avatarUrl      String?      @map("avatar_url")    @db.VarChar(1000)
+  coverUrl       String?      @map("cover_url")     @db.VarChar(1000)
+  bio            String?      @db.VarChar(500)
+  location       String?      @db.VarChar(100)
+  dateOfBirth    DateTime?    @map("date_of_birth") @db.Date
+  gender         UserGender?
+  website        String?      @db.VarChar(500)
+  /** JSON: { facebook, linkedin, zalo, github } */
+  socialLinks    Json?        @map("social_links")  @db.JsonB
+
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 

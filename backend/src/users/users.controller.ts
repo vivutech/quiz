@@ -1,9 +1,10 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { StorageService } from '../storage/storage.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { CreateUserDto } from './dto/create-user.dto';
 import { SetPasswordDto } from './dto/set-password.dto';
@@ -16,7 +17,10 @@ import { UsersService } from './users.service';
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth()
 export class UsersController {
-  constructor(private readonly users: UsersService) {}
+  constructor(
+    private readonly users: UsersService,
+    private readonly storage: StorageService,
+  ) {}
 
   @Get('me')
   @ApiOperation({ summary: 'Thông tin tài khoản hiện tại' })
@@ -34,6 +38,16 @@ export class UsersController {
   @ApiOperation({ summary: 'Đổi mật khẩu (yêu cầu mật khẩu hiện tại)' })
   changePassword(@CurrentUser('id') userId: string, @Body() dto: ChangePasswordDto) {
     return this.users.changePassword(userId, dto);
+  }
+
+  @Get('me/avatar-presign')
+  @ApiOperation({ summary: 'Lấy presigned URL để upload avatar lên MinIO/S3' })
+  async avatarPresign(
+    @CurrentUser('id') userId: string,
+    @Query('contentType') contentType = 'image/jpeg',
+  ) {
+    const key = `avatars/${userId}`;
+    return this.storage.getPresignedPutUrl(key, contentType, 900);
   }
 
   @Get()
