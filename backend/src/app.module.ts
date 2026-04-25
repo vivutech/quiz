@@ -24,6 +24,7 @@ import { SettingsModule } from './settings/settings.module';
 import { RbacModule } from './rbac/rbac.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { LeaderboardsModule } from './leaderboards/leaderboards.module';
 
 @Module({
   imports: [
@@ -59,6 +60,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     RealtimeModule,
     QueueModule,
     NotificationsModule,
+    LeaderboardsModule,
   ],
 })
 export class AppModule {}
