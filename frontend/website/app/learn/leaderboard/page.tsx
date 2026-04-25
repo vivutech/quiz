@@ -276,18 +276,6 @@ export default function LeaderboardPage() {
               }
             />
 
-            {/* If there are no entries at all */}
-            {rows.length === 0 && !me && (
-              <div
-                style={{ textAlign: 'center', color: 'rgba(0,0,0,0.4)', padding: '32px 0', fontSize: 13 }}
-              >
-                {scope === 'overall'
-                  ? 'Chưa có dữ liệu. Hãy hoàn thành ít nhất 1 đề thi!'
-                  : scope === 'exam'
-                    ? 'Chưa có học viên nào hoàn thành đề này.'
-                    : 'Chưa có kết quả cuộc thi.'}
-              </div>
-            )}
           </>
         )}
       </Card>

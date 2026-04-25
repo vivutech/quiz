@@ -420,7 +420,7 @@ export default function ProfilePage() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginTop: 12, flexWrap: 'wrap', gap: 12 }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ flex: 1, minWidth: 180 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <Typography.Title level={3} style={{ margin: 0 }}>{me.fullName}</Typography.Title>
                 <Tag color={roleInfo.color} style={{ margin: 0, borderRadius: 999, fontWeight: 600 }}>
