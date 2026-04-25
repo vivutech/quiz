@@ -574,7 +574,9 @@ export default function ContestPage() {
   }[tab];
 
   return (
-    <div className="lpShellPad" style={{ maxWidth: 1200, margin: '0 auto' }}>
+    // width: 100% locks cross-axis stretch inside the .learnContent flex column
+    // — without this, narrow tab content can pull the whole shell narrower.
+    <div className="mxShell" style={{ width: '100%' }}>
       <PageHeader
         title="Cuộc thi"
         subtitle="Tham gia theo đợt — điều kiện, thời gian cố định và bảng xếp hạng riêng."

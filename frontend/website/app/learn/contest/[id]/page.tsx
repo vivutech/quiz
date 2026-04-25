@@ -192,14 +192,14 @@ export default function ContestDetailPage() {
 
   if (loading) {
     return (
-      <div className="lpShellPad" style={{ maxWidth: 1100, margin: '0 auto' }}>
+      <div className="mxShell" style={{ width: '100%' }}>
         <Skeleton active paragraph={{ rows: 4 }} />
       </div>
     );
   }
   if (!data) {
     return (
-      <div className="lpShellPad" style={{ maxWidth: 1100, margin: '0 auto' }}>
+      <div className="mxShell" style={{ width: '100%' }}>
         <Empty description="Không tìm thấy cuộc thi" />
       </div>
     );
@@ -213,7 +213,7 @@ export default function ContestDetailPage() {
     data.status === 'UPCOMING' && data.allowPreRegister && Date.now() < regDeadline;
 
   return (
-    <div className="lpShellPad" style={{ maxWidth: 1100, margin: '0 auto' }}>
+    <div className="mxShell" style={{ width: '100%' }}>
       <PageHeader
         title={data.title}
         subtitle={data.shortDesc ?? undefined}
@@ -393,13 +393,18 @@ export default function ContestDetailPage() {
         <StatCard icon={<FireFilled style={{ color: ONGOING }} />} label="Số lượt tối đa / người" value={data.maxAttemptsPerUser ? `${data.maxAttemptsPerUser}` : 'Không giới hạn'} />
       </div>
 
-      {/* Content tabs */}
+      {/* Content tabs — width locked to 100% so panels never shrink to content size */}
       <Tabs
+        style={{ width: '100%' }}
         items={[
           {
             key: 'about',
             label: <span><InfoCircleOutlined /> Thông tin</span>,
-            children: <AboutTab data={data} regDeadline={regDeadline} />,
+            children: (
+              <div style={{ width: '100%' }}>
+                <AboutTab data={data} regDeadline={regDeadline} />
+              </div>
+            ),
           },
           {
             key: 'registrants',
@@ -410,10 +415,12 @@ export default function ContestDetailPage() {
               </span>
             ),
             children: (
-              <RegistrantsTab
-                showRegistrants={data.showRegistrants}
-                regs={regs}
-              />
+              <div style={{ width: '100%' }}>
+                <RegistrantsTab
+                  showRegistrants={data.showRegistrants}
+                  regs={regs}
+                />
+              </div>
             ),
           },
         ]}
