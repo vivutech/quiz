@@ -11,12 +11,11 @@ import {
   TeamOutlined,
   TrophyFilled,
 } from '@ant-design/icons';
-import { App, Avatar, Button, Empty, List, Skeleton, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { App, Avatar, Breadcrumb, Button, Empty, List, Skeleton, Tabs, Tag, Tooltip, Typography } from 'antd';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
-import { PageHeader } from '@/components/learn/PageHeader';
 
 // ── Types ──────────────────────────────────────────────────────────────────
 type ContestDetail = {
@@ -214,19 +213,27 @@ export default function ContestDetailPage() {
 
   return (
     <div className="mxShell" style={{ width: '100%' }}>
-      <PageHeader
-        title={data.title}
-        subtitle={data.shortDesc ?? undefined}
-        crumbs={[
-          { label: 'Cuộc thi', href: '/learn/contest' },
-          { label: data.code ? `#${data.code}` : data.title },
-        ]}
-        extra={
-          <Link href="/learn/contest">
-            <Button icon={<ArrowLeftOutlined />}>Quay lại</Button>
-          </Link>
-        }
-      />
+      {/* Compact breadcrumb row — title now lives inside the hero. */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 12,
+          marginBottom: 12,
+          flexWrap: 'wrap',
+        }}
+      >
+        <Breadcrumb
+          items={[
+            { title: <Link href="/learn/contest">Cuộc thi</Link> },
+            { title: data.code ? `#${data.code}` : data.title },
+          ]}
+        />
+        <Link href="/learn/contest">
+          <Button icon={<ArrowLeftOutlined />} size="small">Quay lại</Button>
+        </Link>
+      </div>
 
       {/* Hero */}
       <div
@@ -235,10 +242,10 @@ export default function ContestDetailPage() {
           borderRadius: 18,
           overflow: 'hidden',
           marginBottom: 16,
-          minHeight: 220,
+          minHeight: 280,
           background: data.bannerUrl
             ? `url(${data.bannerUrl}) center/cover no-repeat`
-            : 'linear-gradient(135deg, #0f6ca8 0%, #1d8fcf 55%, #2eabe2 100%)',
+            : 'linear-gradient(120deg, #0b4f80 0%, #0f6ca8 45%, #1d8fcf 100%)',
           color: '#fff',
           boxShadow: '0 8px 24px -16px rgba(15,108,168,0.55)',
         }}
@@ -249,6 +256,31 @@ export default function ContestDetailPage() {
             ? 'linear-gradient(180deg, rgba(15,23,42,0.10) 0%, rgba(15,23,42,0.72) 100%)'
             : 'transparent',
         }} />
+        {/* radial glow on the right side */}
+        <div
+          aria-hidden
+          style={{
+            position: 'absolute',
+            right: -120, top: -120,
+            width: 480, height: 480,
+            background: 'radial-gradient(circle, rgba(255,255,255,0.16) 0%, transparent 60%)',
+            pointerEvents: 'none',
+          }}
+        />
+        {/* Big decorative trophy watermark — fills the empty right space */}
+        {!data.bannerUrl && (
+          <TrophyFilled
+            aria-hidden
+            style={{
+              position: 'absolute',
+              right: -10, bottom: -30,
+              fontSize: 220,
+              color: 'rgba(255,255,255,0.10)',
+              transform: 'rotate(-8deg)',
+              pointerEvents: 'none',
+            }}
+          />
+        )}
         <div
           aria-hidden
           style={{
@@ -256,21 +288,22 @@ export default function ContestDetailPage() {
             backgroundImage:
               'repeating-linear-gradient(90deg, rgba(255,255,255,0.04) 0px, rgba(255,255,255,0.04) 1px, transparent 1px, transparent 24px), repeating-linear-gradient(0deg, rgba(255,255,255,0.04) 0px, rgba(255,255,255,0.04) 1px, transparent 1px, transparent 24px)',
             mixBlendMode: 'overlay',
+            pointerEvents: 'none',
           }}
         />
         <div
           style={{
             position: 'relative',
-            padding: '24px 28px',
+            padding: '26px 30px',
             display: 'flex',
             flexDirection: 'column',
-            gap: 14,
+            gap: 16,
             justifyContent: 'space-between',
-            minHeight: 220,
+            minHeight: 280,
           }}
         >
           {/* status pill */}
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <StatusPill status={data.status} />
             {data.isRegistered && (
               <span
@@ -288,12 +321,46 @@ export default function ContestDetailPage() {
             {data.code && (
               <span
                 style={{
-                  fontSize: 12, opacity: 0.85,
-                  alignSelf: 'center', fontWeight: 600,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: 'rgba(255,255,255,0.85)',
+                  padding: '3px 10px',
+                  borderRadius: 999,
+                  background: 'rgba(255,255,255,0.12)',
+                  border: '1px solid rgba(255,255,255,0.2)',
                 }}
               >
                 #{data.code}
               </span>
+            )}
+          </div>
+
+          {/* TITLE block — fills the empty middle */}
+          <div style={{ maxWidth: 760 }}>
+            <div
+              style={{
+                color: '#fff',
+                fontSize: 'clamp(22px, 2.6vw, 32px)',
+                fontWeight: 800,
+                lineHeight: 1.18,
+                letterSpacing: -0.5,
+                textShadow: '0 1px 2px rgba(0,0,0,0.18)',
+              }}
+            >
+              {data.title}
+            </div>
+            {data.shortDesc && (
+              <div
+                style={{
+                  marginTop: 8,
+                  fontSize: 14,
+                  color: 'rgba(255,255,255,0.92)',
+                  lineHeight: 1.55,
+                  maxWidth: 640,
+                }}
+              >
+                {data.shortDesc}
+              </div>
             )}
           </div>
 
