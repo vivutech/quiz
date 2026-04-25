@@ -46,10 +46,34 @@ export class ExamsController {
     return this.exams.findAllForUser(user, status, type);
   }
 
+  @Get('bookmarks/me')
+  @ApiOperation({ summary: 'Danh sách đề đã lưu của user hiện tại' })
+  listBookmarks(@CurrentUser() user: AuthUser) {
+    return this.exams.listBookmarks(user);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Chi tiết đề + phần + slot câu' })
   findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.exams.findOne(id, user);
+  }
+
+  @Post(':id/bookmark')
+  @ApiOperation({ summary: 'Ghim/lưu đề để ôn tập sau (idempotent)' })
+  bookmarkExam(
+    @Param('id', ParseUUIDPipe) examId: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.exams.bookmarkExam(userId, examId);
+  }
+
+  @Delete(':id/bookmark')
+  @ApiOperation({ summary: 'Bỏ ghim đề (idempotent)' })
+  unbookmarkExam(
+    @Param('id', ParseUUIDPipe) examId: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.exams.unbookmarkExam(userId, examId);
   }
 
   @Post()

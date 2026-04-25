@@ -36,6 +36,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { formatExamAvailability, formatExamDepartments } from '@/lib/learn-exam';
+import { BookmarkButton } from '@/components/learn/BookmarkButton';
 
 type ExamBrief = {
   id: string;
@@ -49,6 +50,7 @@ type ExamBrief = {
   availableUntil?: string | null;
   examDepartments?: { department: { id: string; name: string } }[];
   _count?: { attempts?: number };
+  isBookmarked?: boolean;
 };
 
 type MyAttempt = {
@@ -196,10 +198,16 @@ function ExamCard({
         border: '1px solid var(--learn-border)',
         height: '100%',
         background: '#ffffff',
+        position: 'relative',
       }}
       styles={{ body: { padding: 16, display: 'flex', flexDirection: 'column', gap: 10 } }}
     >
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+      <BookmarkButton
+        examId={exam.id}
+        initialBookmarked={exam.isBookmarked ?? false}
+        style={{ position: 'absolute', top: 8, right: 8, zIndex: 2 }}
+      />
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, paddingRight: 32 }}>
         <div
           style={{
             width: 40,

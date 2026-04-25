@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { formatExamAvailability } from '@/lib/learn-exam';
+import { BookmarkButton } from '@/components/learn/BookmarkButton';
 
 // ─── types ────────────────────────────────────────────────────────────────────
 
@@ -33,6 +34,7 @@ type ExamBrief = {
   examDepartments?: { department: { id: string; name: string } }[];
   _count?: { attempts?: number };
   createdAt?: string;
+  isBookmarked?: boolean;
 };
 
 // ─── category config ──────────────────────────────────────────────────────────
@@ -129,7 +131,12 @@ function ExamCard({ exam }: { exam: ExamBrief & { catKey: string } }) {
   const displayTitle = exam.title.replace(/^SEED:\s*/i, '');
 
   return (
-    <div className={`mxCard${locked ? ' mxCardLocked' : ''}`}>
+    <div className={`mxCard${locked ? ' mxCardLocked' : ''}`} style={{ position: 'relative' }}>
+      <BookmarkButton
+        examId={exam.id}
+        initialBookmarked={exam.isBookmarked ?? false}
+        style={{ position: 'absolute', top: 8, right: 8, zIndex: 2 }}
+      />
       {/* top row */}
       <div className="mxCardTop">
         <span
@@ -149,7 +156,7 @@ function ExamCard({ exam }: { exam: ExamBrief & { catKey: string } }) {
       </div>
 
       {/* title */}
-      <p className="mxCardTitle">{displayTitle}</p>
+      <p className="mxCardTitle" style={{ paddingRight: 32 }}>{displayTitle}</p>
 
       {/* meta row */}
       <div className="mxCardMeta">

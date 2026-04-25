@@ -19,6 +19,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { formatExamAvailability } from '@/lib/learn-exam';
+import { BookmarkButton } from '@/components/learn/BookmarkButton';
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -33,6 +34,7 @@ type ExamBrief = {
   availableFrom?: string | null;
   availableUntil?: string | null;
   examDepartments?: { department: { id: string; name: string } }[];
+  isBookmarked?: boolean;
 };
 
 type AttemptBrief = {
@@ -585,10 +587,15 @@ export default function LearnDashboardPage() {
               const modeLabel = DISPLAY_MODE_LABELS[e.displayMode] ?? e.displayMode;
               const dept      = e.examDepartments?.[0]?.department?.name;
               return (
-                <div key={e.id} className="bentoExamCard">
+                <div key={e.id} className="bentoExamCard" style={{ position: 'relative' }}>
+                  <BookmarkButton
+                    examId={e.id}
+                    initialBookmarked={e.isBookmarked ?? false}
+                    style={{ position: 'absolute', top: 8, right: 8, zIndex: 2 }}
+                  />
                   <div className="bentoExamCardTop">
                     <div className="bentoExamCardIcon">{icon}</div>
-                    <div className="bentoExamCardTitle">{e.title}</div>
+                    <div className="bentoExamCardTitle" style={{ paddingRight: 32 }}>{e.title}</div>
                   </div>
                   <div className="bentoExamCardTags">
                     {dept && <span className="bentoExamTag">{dept}</span>}

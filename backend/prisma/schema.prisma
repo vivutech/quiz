@@ -166,6 +166,7 @@ model User {
   media          Media[]
   mediaFolders   MediaFolder[]
   notifications  Notification[]
+  examBookmarks  ExamBookmark[]
 
   @@index([departmentId])
   @@index([role])
@@ -380,6 +381,7 @@ model Exam {
   examQuestions ExamQuestion[]
   attempts     ExamAttempt[]
   examDepartments ExamDepartment[]
+  bookmarks    ExamBookmark[]
 
   @@index([createdById])
   @@index([status])
@@ -387,6 +389,25 @@ model Exam {
   @@index([availableFrom])
   @@index([availableUntil])
   @@map("exams")
+}
+
+/**
+ * Đề được học viên ghim/lưu để ôn tập sau.
+ * Unique composite (user, exam) — mỗi user chỉ lưu một đề một lần.
+ */
+model ExamBookmark {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  examId    String   @map("exam_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exam Exam @relation(fields: [examId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, examId])
+  @@index([userId])
+  @@index([examId])
+  @@map("exam_bookmarks")
 }
 
 /** Đề thi áp dụng cho nhiều đơn vị. Rỗng = mọi đơn vị (và user chưa gán đơn vị vẫn thấy đề “mở”). */

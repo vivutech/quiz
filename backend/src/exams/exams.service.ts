@@ -54,7 +54,7 @@ export class ExamsService {
     if (type) {
       where.type = type;
     }
-    return this.prisma.exam.findMany({
+    const exams = await this.prisma.exam.findMany({
       where,
       orderBy: { updatedAt: 'desc' },
       select: {
@@ -77,6 +77,106 @@ export class ExamsService {
         _count: { select: { attempts: true } },
       },
     });
+
+    // Gắn cờ `isBookmarked` cho user hiện tại (STUDENT thường dùng; ADMIN/TEACHER
+    // cũng có thể ghim đề để xem lại — trả về nhất quán cho mọi role).
+    if (!exams.length) return exams.map((e) => ({ ...e, isBookmarked: false }));
+    const bookmarks = await this.prisma.examBookmark.findMany({
+      where: { userId: user.id, examId: { in: exams.map((e) => e.id) } },
+      select: { examId: true },
+    });
+    const bookmarkedSet = new Set(bookmarks.map((b) => b.examId));
+    return exams.map((e) => ({ ...e, isBookmarked: bookmarkedSet.has(e.id) }));
+  }
+
+  /**
+   * Lưu/ghim đề cho học viên — idempotent.
+   * Trả về record bookmark (hoặc existing nếu đã lưu trước đó).
+   */
+  async bookmarkExam(userId: string, examId: string) {
+    const exam = await this.prisma.exam.findUnique({
+      where: { id: examId },
+      select: { id: true, status: true, contestId: true },
+    });
+    if (!exam) throw new NotFoundException('Không tìm thấy đề');
+    // Không cho ghim đề internal của Contest (chỉ truy cập qua module Cuộc thi).
+    if (exam.contestId) throw new BadRequestException('Không thể ghim đề nội bộ của cuộc thi');
+
+    return this.prisma.examBookmark.upsert({
+      where: { userId_examId: { userId, examId } },
+      update: {},
+      create: { userId, examId },
+      select: { id: true, examId: true, createdAt: true },
+    });
+  }
+
+  /** Bỏ ghim đề — idempotent (không lỗi nếu chưa ghim). */
+  async unbookmarkExam(userId: string, examId: string) {
+    await this.prisma.examBookmark
+      .delete({ where: { userId_examId: { userId, examId } } })
+      .catch(() => null);
+    return { ok: true };
+  }
+
+  /**
+   * Danh sách đề đã lưu của user — chỉ trả đề PUBLISHED & trong department scope
+   * (tương tự findAllForUser). Đề đã ARCHIVED/DRAFT hay ngoài department sẽ ẩn.
+   */
+  async listBookmarks(user: AuthUser) {
+    const deptFilter: Prisma.ExamWhereInput =
+      user.role === 'STUDENT'
+        ? user.departmentId
+          ? {
+              OR: [
+                { examDepartments: { none: {} } },
+                { examDepartments: { some: { departmentId: user.departmentId } } },
+              ],
+            }
+          : { examDepartments: { none: {} } }
+        : {};
+
+    const rows = await this.prisma.examBookmark.findMany({
+      where: {
+        userId: user.id,
+        exam: {
+          contestId: null,
+          ...(user.role === 'STUDENT' ? { status: ExamStatus.PUBLISHED } : {}),
+          ...deptFilter,
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        createdAt: true,
+        exam: {
+          select: {
+            id: true,
+            title: true,
+            type: true,
+            status: true,
+            timeLimitMins: true,
+            maxAttemptsPerUser: true,
+            availableFrom: true,
+            availableUntil: true,
+            displayMode: true,
+            isDynamic: true,
+            updatedAt: true,
+            createdBy: { select: { id: true, fullName: true, email: true } },
+            examDepartments: {
+              select: { department: { select: { id: true, name: true } } },
+            },
+            _count: { select: { attempts: true } },
+          },
+        },
+      },
+    });
+
+    // Flatten: trả về array đề với cờ isBookmarked + bookmarkedAt
+    return rows.map((r) => ({
+      ...r.exam,
+      isBookmarked: true,
+      bookmarkedAt: r.createdAt,
+    }));
   }
 
   async findOne(id: string, user: AuthUser) {
