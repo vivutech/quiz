@@ -1,5 +1,13 @@
 # Hướng dẫn sử dụng sQUIZ SFB — Hướng dẫn dành cho người dùng (Tiếng Việt)
 
+> ⚠️ **Tài liệu này là bản tóm tắt cũ.** Bộ tài liệu chi tiết, được cập
+> nhật theo mọi module mới (Hồ sơ mạng xã hội, Cuộc thi tab/detail,
+> BXH 3 phạm vi, Đề đã lưu, Kết quả học tập, Preview mode cho giáo
+> viên…) đã được đưa sang **[docs/user-guide/](user-guide/README.md)**.
+>
+> Hãy mở [user-guide/README.md](user-guide/README.md) để chọn vai trò
+> (Học viên / Giáo viên) và đọc đúng tài liệu phù hợp.
+
 Mục tiêu: tài liệu ngắn gọn cho Học viên (người làm bài) mô tả cách truy cập, làm bài, nộp bài và xem kết quả. Phần hướng dẫn dành cho Giáo viên/Quản trị viên tách riêng trong CMS.
 
 ---
