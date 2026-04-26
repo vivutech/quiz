@@ -100,6 +100,8 @@ export class ExamAttemptsService {
     return this.prisma.examAttempt.findMany({
       where: { userId },
       orderBy: { startTime: 'desc' },
+      // include isPreview so the UI can render a "Preview" badge.
+      // Prisma includes the field by default since it's a scalar on the model.
       include: {
         exam: { select: { id: true, title: true, status: true, timeLimitMins: true } },
         departmentAtAttempt: { select: { id: true, name: true } },
@@ -119,8 +121,9 @@ export class ExamAttemptsService {
    */
   async getResultsSummary(userId: string) {
     // 1. Lấy tất cả lượt của user (không quá nhiều vì mỗi user chỉ có vài chục lượt)
+    //    Loại lượt PREVIEW của giáo viên — không tính vào thống kê.
     const attempts = await this.prisma.examAttempt.findMany({
-      where: { userId },
+      where: { userId, isPreview: false },
       orderBy: { startTime: 'desc' },
       select: {
         id: true,
@@ -682,6 +685,10 @@ export class ExamAttemptsService {
     opts: { fromContest?: boolean } = {},
   ) {
     const userId = user.id;
+    // TEACHER/ADMIN khi gọi endpoint này luôn được hiểu là "thi thử preview"
+    // — họ chỉ cần xem đề chạy đúng. Lượt này có cờ isPreview=true và sẽ bị
+    // loại khỏi BXH / thống kê.
+    const isPreview = user.role !== 'STUDENT';
     const exam = await this.prisma.exam.findUnique({
       where: { id: examId },
       include: {
@@ -711,38 +718,60 @@ export class ExamAttemptsService {
         contestId: exam.contestId,
       });
     }
-    if (!userCanAccessExamByDepartments(user.departmentId, exam.examDepartments)) {
-      throw new ForbiddenException('Bạn không thuộc đơn vị được phép thi đề này');
+    // Preview attempts (giáo viên/admin) bỏ qua các rule:
+    //   - giới hạn theo phòng ban (cần test xuyên đơn vị)
+    //   - cửa sổ availability (cần test trước/sau khi mở)
+    //   - giới hạn maxAttemptsPerUser (cần thử nhiều lần khi sửa đề)
+    //   - không kẹt vì attempt đang IN_PROGRESS của bài khác
+    if (!isPreview) {
+      if (!userCanAccessExamByDepartments(user.departmentId, exam.examDepartments)) {
+        throw new ForbiddenException('Bạn không thuộc đơn vị được phép thi đề này');
+      }
+      const availErr = availabilityErrorMessage(exam);
+      if (availErr) throw new BadRequestException(availErr);
     }
-    const availErr = availabilityErrorMessage(exam);
-    if (availErr) throw new BadRequestException(availErr);
 
     const existing = await this.prisma.examAttempt.findFirst({
-      where: { userId, examId, status: ExamAttemptStatus.IN_PROGRESS },
+      where: {
+        userId, examId,
+        status: ExamAttemptStatus.IN_PROGRESS,
+        // Cho phép chạy đồng thời 1 lượt PREVIEW và 1 lượt thật, nhưng cùng
+        // loại thì tiếp tục bài cũ.
+        isPreview,
+      },
     });
     if (existing) {
       return this.findOne(existing.id, userId, 'STUDENT');
     }
 
-    // Chặn gian lận: không cho bắt đầu bài mới khi đang có bài khác IN_PROGRESS.
-    const otherInProgress = await this.prisma.examAttempt.findFirst({
-      where: { userId, status: ExamAttemptStatus.IN_PROGRESS, examId: { not: examId } },
-      select: { id: true },
-    });
-    if (otherInProgress) {
-      throw new HttpException(
-        {
-          statusCode: HttpStatus.CONFLICT,
-          message: 'Bạn đang có 1 bài thi đang diễn ra. Vui lòng hoàn thành trước khi bắt đầu bài mới.',
-          activeAttemptId: otherInProgress.id,
+    if (!isPreview) {
+      // Chặn gian lận: không cho bắt đầu bài mới khi đang có bài khác IN_PROGRESS.
+      const otherInProgress = await this.prisma.examAttempt.findFirst({
+        where: {
+          userId,
+          status: ExamAttemptStatus.IN_PROGRESS,
+          examId: { not: examId },
+          isPreview: false,
         },
-        HttpStatus.CONFLICT,
-      );
-    }
+        select: { id: true },
+      });
+      if (otherInProgress) {
+        throw new HttpException(
+          {
+            statusCode: HttpStatus.CONFLICT,
+            message: 'Bạn đang có 1 bài thi đang diễn ra. Vui lòng hoàn thành trước khi bắt đầu bài mới.',
+            activeAttemptId: otherInProgress.id,
+          },
+          HttpStatus.CONFLICT,
+        );
+      }
 
-    const attemptCount = await this.prisma.examAttempt.count({ where: { userId, examId } });
-    if (exam.maxAttemptsPerUser != null && attemptCount >= exam.maxAttemptsPerUser) {
-      throw new BadRequestException('Đã hết số lượt thi cho phép');
+      const attemptCount = await this.prisma.examAttempt.count({
+        where: { userId, examId, isPreview: false },
+      });
+      if (exam.maxAttemptsPerUser != null && attemptCount >= exam.maxAttemptsPerUser) {
+        throw new BadRequestException('Đã hết số lượt thi cho phép');
+      }
     }
 
     const useMatrix = exam.isDynamic && exam.examQuestions.length === 0;
@@ -755,6 +784,7 @@ export class ExamAttemptsService {
           examId,
           status: ExamAttemptStatus.IN_PROGRESS,
           departmentIdAtAttempt: user.departmentId,
+          isPreview,
         },
       });
 

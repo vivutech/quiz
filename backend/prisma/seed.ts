@@ -298,6 +298,7 @@ async function main() {
     { key: 'attempts:start', name: 'Lượt thi - start' },
     { key: 'attempts:write', name: 'Lượt thi - lưu bài' },
     { key: 'attempts:submit', name: 'Lượt thi - nộp bài' },
+    { key: 'attempts:preview', name: 'Lượt thi - thi thử preview (giáo viên)' },
     { key: 'contests:view', name: 'Cuộc thi - xem' },
     { key: 'contests:create', name: 'Cuộc thi - tạo' },
     { key: 'contests:update', name: 'Cuộc thi - sửa' },
@@ -364,6 +365,12 @@ async function main() {
       'grading:read',
       'grading:write',
       'attempts:read',
+      // Teacher có thể thi thử (preview) đề mình tạo để kiểm tra. Cấp đủ
+      // start/write/submit + preview — service sẽ auto đánh dấu isPreview=true.
+      'attempts:preview',
+      'attempts:start',
+      'attempts:write',
+      'attempts:submit',
       'contests:view',
       'contests:create',
       'contests:update',

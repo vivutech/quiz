@@ -523,6 +523,12 @@ model ExamAttempt {
   endTime       DateTime?          @map("end_time") @db.Timestamptz(6)
   /** Snapshot đơn vị của user tại thời điểm bắt đầu lượt (thống kê theo phòng ban ổn định). */
   departmentIdAtAttempt String?   @map("department_id_at_attempt") @db.Uuid
+  /**
+   * Lượt thi "thử nghiệm" do giáo viên/admin chạy để kiểm tra đề. Loại
+   * khỏi thống kê (BXH, completedAttempts, results-summary). STUDENT
+   * không bao giờ có attempt với cờ này.
+   */
+  isPreview     Boolean            @default(false) @map("is_preview")
 
   user                 User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   exam                 Exam                   @relation(fields: [examId], references: [id], onDelete: Restrict)
@@ -535,6 +541,7 @@ model ExamAttempt {
   @@index([examId])
   @@index([status])
   @@index([departmentIdAtAttempt])
+  @@index([isPreview])
   @@map("exam_attempts")
 }
 

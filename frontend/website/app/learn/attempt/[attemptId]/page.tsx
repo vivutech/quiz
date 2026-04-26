@@ -43,6 +43,8 @@ type AttemptRes = {
   id: string;
   status: string;
   startTime?: string;
+  /** True when this attempt is a teacher/admin "test drive" of the exam. */
+  isPreview?: boolean;
   answersState: Record<string, unknown>;
   exam: { title: string; displayMode: string; timeLimitMins?: number | null };
   examAttemptQuestions: Eaq[];
@@ -770,8 +772,16 @@ export default function AttemptPage() {
   return (
     <div>
       <PageHeader
-        title={data.exam.title}
-        subtitle="Làm bài và nộp kết quả. Hệ thống tự lưu đáp án."
+        title={
+          data.isPreview
+            ? `[PREVIEW] ${data.exam.title}`
+            : data.exam.title
+        }
+        subtitle={
+          data.isPreview
+            ? 'Lượt thi thử nghiệm dành cho giáo viên — không tính vào BXH/thống kê.'
+            : 'Làm bài và nộp kết quả. Hệ thống tự lưu đáp án.'
+        }
         crumbs={[{ label: 'Ôn luyện', href: '/learn' }, { label: 'Làm bài' }]}
         extra={
           <Space wrap>
@@ -806,6 +816,24 @@ export default function AttemptPage() {
           </Space>
         }
       />
+
+      {data.isPreview && (
+        <Alert
+          style={{ marginBottom: 16 }}
+          type="warning"
+          showIcon
+          banner
+          message={
+            <span>
+              <strong>Chế độ thi thử (Preview)</strong> — bạn đang chạy đề ở chế
+              độ kiểm tra dành cho giáo viên/admin. Lượt thi này{' '}
+              <strong>không tính vào bảng xếp hạng</strong>, không cộng vào
+              thống kê học tập, và không bị giới hạn số lượt / cửa sổ thời gian.
+              Bạn có thể nộp bài để xem kết quả như học viên thật.
+            </span>
+          }
+        />
+      )}
 
       {!done && remainingSec != null && (
         <Alert

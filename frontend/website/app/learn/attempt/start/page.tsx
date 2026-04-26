@@ -14,8 +14,8 @@ import {
 import { Alert, Button, Spin, Tag, Typography } from 'antd';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useState } from 'react';
-import { apiFetch } from '@/lib/api';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { apiFetch, getSessionUser } from '@/lib/api';
 
 // ─── types ────────────────────────────────────────────────────────────────────
 
@@ -117,6 +117,13 @@ function StartInner() {
   const [loadError, setLoadError]       = useState<string | null>(null);
   const [startError, setStartError]     = useState<string | null>(null);
 
+  // Teacher/Admin landing on this page is implicitly in PREVIEW mode —
+  // the backend automatically marks any non-STUDENT attempt as isPreview.
+  const isPreviewMode = useMemo(() => {
+    const u = getSessionUser();
+    return !!u && u.role !== 'STUDENT';
+  }, []);
+
   useEffect(() => {
     if (!examId) {
       setLoadError('Thiếu mã đề (examId).');
@@ -169,7 +176,12 @@ function StartInner() {
   // ── contest exam guard ──
   // Đề thuộc cuộc thi là internal exam — không cho học viên start trực
   // tiếp, mà điều hướng sang trang Cuộc thi để gộp rule thời gian + BXH.
-  if (examInfo && (examInfo.contestId || examInfo.type === 'CONTEST')) {
+  // Giáo viên/admin (preview mode) được phép start trực tiếp để test đề.
+  if (
+    !isPreviewMode &&
+    examInfo &&
+    (examInfo.contestId || examInfo.type === 'CONTEST')
+  ) {
     return (
       <div className="examWelcomeWrap">
         <Link href="/learn" className="examWelcomeBack">
@@ -375,6 +387,25 @@ function StartInner() {
           </ul>
         </div>
 
+        {/* ── preview-mode banner for teacher/admin ── */}
+        {isPreviewMode && (
+          <Alert
+            type="warning"
+            showIcon
+            message="Chế độ thi thử (Preview) — dành cho giáo viên/admin"
+            description={
+              <span>
+                Bạn đang chuẩn bị chạy đề ở chế độ <strong>kiểm tra</strong>.
+                Lượt thi này <strong>không tính vào BXH/thống kê</strong>,
+                không bị giới hạn cửa sổ thời gian, phòng ban, hay số lượt
+                tối đa. Có thể chạy đi chạy lại để kiểm tra đề trước khi mở
+                cho học viên.
+              </span>
+            }
+            style={{ borderRadius: 10 }}
+          />
+        )}
+
         {/* ── alerts ── */}
         {activeOther && (
           <Alert
@@ -449,7 +480,11 @@ function StartInner() {
               disabled={blocked}
               onClick={handleStart}
             >
-              {isStarting ? 'Đang khởi tạo…' : 'Bắt Đầu Thi'}
+              {isStarting
+                ? 'Đang khởi tạo…'
+                : isPreviewMode
+                  ? 'Bắt Đầu Thi Thử (Preview)'
+                  : 'Bắt Đầu Thi'}
             </Button>
           )}
         </div>

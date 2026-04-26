@@ -597,17 +597,23 @@ export class ContestsService {
     if (contest.status !== ContestStatus.PUBLISHED) {
       throw new ForbiddenException('Cuộc thi chưa được mở');
     }
-    if (now < contest.startAt) {
-      throw new BadRequestException('Cuộc thi chưa bắt đầu');
-    }
-    if (now > contest.endAt) {
-      throw new BadRequestException('Cuộc thi đã kết thúc');
-    }
-    if (
-      contest.departmentIds.length > 0 &&
-      (!user.departmentId || !contest.departmentIds.includes(user.departmentId))
-    ) {
-      throw new ForbiddenException('Bạn không thuộc đơn vị được phép tham gia');
+    // TEACHER/ADMIN preview: bỏ qua mọi kiểm tra time-window/department —
+    // họ chỉ cần test đề chạy đúng. ExamAttemptsService.start() sẽ tự đánh
+    // dấu lượt là isPreview=true vì user.role !== 'STUDENT'.
+    const isPreview = user.role !== 'STUDENT';
+    if (!isPreview) {
+      if (now < contest.startAt) {
+        throw new BadRequestException('Cuộc thi chưa bắt đầu');
+      }
+      if (now > contest.endAt) {
+        throw new BadRequestException('Cuộc thi đã kết thúc');
+      }
+      if (
+        contest.departmentIds.length > 0 &&
+        (!user.departmentId || !contest.departmentIds.includes(user.departmentId))
+      ) {
+        throw new ForbiddenException('Bạn không thuộc đơn vị được phép tham gia');
+      }
     }
     if (!contest.internalExam) {
       throw new NotFoundException('Cuộc thi chưa có kho câu hỏi');

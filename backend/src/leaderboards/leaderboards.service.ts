@@ -78,6 +78,7 @@ export class LeaderboardsService {
     const attempts = await this.prisma.examAttempt.findMany({
       where: {
         status: ExamAttemptStatus.COMPLETED,
+        isPreview: false, // exclude teacher preview attempts
         ...(since ? { endTime: { gte: since } } : {}),
         ...(departmentId ? { departmentIdAtAttempt: departmentId } : {}),
         // Chỉ đề ngoài cuộc thi (contestId = null)
@@ -180,6 +181,7 @@ export class LeaderboardsService {
       where: {
         examId,
         status: ExamAttemptStatus.COMPLETED,
+        isPreview: false,
         ...(departmentId ? { departmentIdAtAttempt: departmentId } : {}),
       },
       select: {
@@ -283,7 +285,7 @@ export class LeaderboardsService {
     const examId = contest.internalExam.id;
 
     const attempts = await this.prisma.examAttempt.findMany({
-      where: { examId, status: ExamAttemptStatus.COMPLETED },
+      where: { examId, status: ExamAttemptStatus.COMPLETED, isPreview: false },
       select: {
         userId: true,
         totalScore: true,
