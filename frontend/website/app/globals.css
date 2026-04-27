@@ -3861,6 +3861,19 @@ body {
   box-shadow: none !important;
 }
 
+/* ─────────────────────────────────────────────────────────────────────────
+   GLOBAL FIX — disabled primary buttons với inline brand background
+   Khi `disabled=true`, Ant Design giảm opacity text (rgba(0,0,0,0.25)) nhưng
+   inline `style={{ background: ACCENT }}` ghi đè bg → chữ grey trên nền cyan.
+   Reset bg/border về Ant defaults khi disabled để contrast luôn rõ.
+   ───────────────────────────────────────────────────────────────────────── */
+.learnShell :where(.ant-btn-primary)[disabled],
+.learnShell :where(.ant-btn-primary).ant-btn-disabled {
+  background: rgba(0, 0, 0, 0.04) !important;
+  border-color: rgba(5, 5, 5, 0.06) !important;
+  color: rgba(0, 0, 0, 0.25) !important;
+}
+
 .bentoGrid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -4148,6 +4161,488 @@ body {
   font-variant-numeric: tabular-nums;
   min-width: 36px;
   text-align: right;
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   COMMAND PANEL — unified compact dashboard (replaces 3 stacked cards)
+   Editorial direction: wide horizontal strip · brand-cyan vertical accent
+   on left · generous typography · single visual unit instead of 3 boxes
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.cmdPanel {
+  grid-column: span 12;
+  position: relative;
+  background: #ffffff;
+  border: 1px solid var(--hairline);
+  border-radius: var(--bento-radius);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 200ms ease, box-shadow 200ms ease;
+}
+.cmdPanel:hover {
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: var(--shadow-md);
+}
+/* Brand-cyan vertical accent on the left — visual anchor */
+.cmdPanel::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 4px;
+  background: linear-gradient(180deg, var(--brand) 0%, var(--brand-strong) 100%);
+}
+/* Subtle radial glow top-right for depth */
+.cmdPanel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 95% 0%, rgba(29, 143, 207, 0.06) 0%, transparent 40%);
+  pointer-events: none;
+}
+
+.cmdPanelInner {
+  position: relative;
+  padding: 22px 28px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  z-index: 1;
+}
+
+/* ── Top row: greeting · level · CTAs ─────────────────────────────────── */
+.cmdPanelTop {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.cmdPanelGreet {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.cmdPanelGreetEmoji {
+  font-size: 32px;
+  line-height: 1;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.06));
+}
+.cmdPanelGreetText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.cmdPanelGreetTime {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+.cmdPanelTitle {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+
+/* Level / streak chip — clickable → daily quest */
+.cmdPanelLevel {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 8px 8px;
+  background: linear-gradient(135deg, rgba(29, 143, 207, 0.08) 0%, rgba(29, 143, 207, 0.02) 100%);
+  border: 1px solid rgba(29, 143, 207, 0.18);
+  border-radius: 999px;
+  text-decoration: none;
+  color: var(--ink);
+  flex-shrink: 0;
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+.cmdPanelLevel:hover {
+  transform: translateY(-1px);
+  border-color: rgba(29, 143, 207, 0.4);
+  box-shadow: 0 4px 12px -4px rgba(29, 143, 207, 0.25);
+  color: var(--ink) !important;
+}
+.cmdPanelLevelBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, var(--brand) 0%, var(--brand-strong) 100%);
+  color: #fff;
+  font-weight: 800;
+  font-size: 14px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+  box-shadow: 0 2px 6px -1px rgba(29, 143, 207, 0.3);
+  font-variant-numeric: tabular-nums;
+}
+.cmdPanelLevelInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.2;
+  padding-right: 4px;
+}
+.cmdPanelLevelXp {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.cmdPanelLevelXp span {
+  font-size: 10px;
+  color: var(--muted);
+  font-weight: 500;
+  margin-left: 2px;
+}
+.cmdPanelLevelStreak {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmdPanelCtas {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.cmdPanel .cmdPanelCtaPrimary.ant-btn {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: 14px;
+  height: 42px;
+  padding: 0 22px;
+  letter-spacing: 0.01em;
+  box-shadow: 0 4px 12px -4px rgba(29, 143, 207, 0.4);
+}
+.cmdPanel .cmdPanelCtaPrimary.ant-btn:hover {
+  background: var(--brand-strong) !important;
+  border-color: var(--brand-strong) !important;
+  box-shadow: 0 6px 16px -4px rgba(29, 143, 207, 0.5);
+}
+.cmdPanel .cmdPanelCtaGhost.ant-btn {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  color: var(--ink);
+  border-radius: 10px;
+  font-weight: 500;
+  font-size: 14px;
+  height: 42px;
+  padding: 0 18px;
+}
+.cmdPanel .cmdPanelCtaGhost.ant-btn:hover {
+  background: var(--wash) !important;
+  border-color: rgba(15, 23, 42, 0.18) !important;
+  color: var(--ink) !important;
+}
+
+/* ── Bottom row: 4 inline stats ────────────────────────────────────── */
+.cmdPanelStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin: 0 -28px -20px;
+  padding: 14px 28px 16px;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.012) 0%, rgba(15, 23, 42, 0.025) 100%);
+  border-top: 1px solid var(--hairline);
+}
+
+.cmdStat {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 18px;
+  position: relative;
+  text-decoration: none;
+  color: inherit;
+  transition: transform 180ms ease;
+  border-right: 1px solid var(--hairline);
+}
+.cmdStat:last-child {
+  border-right: none;
+}
+/* Subtle hairline divider between stats */
+.cmdStat:first-child {
+  padding-left: 0;
+}
+.cmdStat:last-child {
+  padding-right: 0;
+}
+
+/* Quest stat is clickable */
+.cmdStatQuest {
+  cursor: pointer;
+}
+.cmdStatQuest:hover {
+  transform: translateY(-1px);
+  color: inherit !important;
+}
+.cmdStatQuest:hover .cmdStatArrow {
+  opacity: 1;
+  transform: translateX(2px);
+}
+
+.cmdStatIcon {
+  font-size: 22px;
+  line-height: 1;
+  flex-shrink: 0;
+  filter: grayscale(0);
+}
+
+.cmdStatBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.cmdStatLabel {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmdStatValue {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--ink);
+  line-height: 1.2;
+  flex-wrap: wrap;
+}
+.cmdStatValue strong {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.cmdStatDim {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.cmdStatHint {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  margin-left: 2px;
+}
+
+.cmdStatArrow {
+  font-size: 16px;
+  color: var(--brand);
+  opacity: 0.5;
+  transition: opacity 180ms ease, transform 180ms ease;
+  flex-shrink: 0;
+}
+
+.cmdStatProgress {
+  margin-top: 6px;
+  height: 4px;
+  background: rgba(15, 23, 42, 0.08);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.cmdStatProgressFill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--brand) 0%, #22c55e 100%);
+  border-radius: inherit;
+  transition: width 400ms ease;
+}
+
+/* ── Responsive: stack to 2-col then 1-col on mobile ─────────────────── */
+@media (max-width: 1024px) {
+  .cmdPanelTop {
+    gap: 16px;
+  }
+  .cmdPanelTitle { font-size: 20px; }
+  .cmdPanelStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cmdStat {
+    padding: 8px 14px;
+  }
+  /* Reset row borders for 2x2 grid */
+  .cmdStat:nth-child(2n) { border-right: none; }
+  .cmdStat:nth-child(-n+2) { border-bottom: 1px solid var(--hairline); padding-bottom: 14px; }
+  .cmdStat:nth-child(n+3) { padding-top: 14px; }
+}
+
+@media (max-width: 640px) {
+  .cmdPanelInner { padding: 16px 18px 14px; }
+  .cmdPanelTop { flex-direction: column; align-items: stretch; }
+  .cmdPanelLevel, .cmdPanelCtas { align-self: flex-start; }
+  .cmdPanelCtas { width: 100%; }
+  .cmdPanel .cmdPanelCtaPrimary.ant-btn,
+  .cmdPanel .cmdPanelCtaGhost.ant-btn { flex: 1; }
+  .cmdPanelStats {
+    grid-template-columns: 1fr;
+    margin: 0 -18px -14px;
+    padding: 10px 18px 14px;
+  }
+  .cmdStat {
+    border-right: none !important;
+    border-bottom: 1px solid var(--hairline);
+    padding: 10px 0 !important;
+  }
+  .cmdStat:last-child { border-bottom: none; }
+}
+
+/* ─── QUICK TEST WIDGET (span 12, slim daily-challenge strip) ───
+   Sits between cmdPanel and the filter bar. Visually distinct from the
+   bento tiles via its warm amber/orange palette so users instantly see
+   "đây là daily challenge", không nhầm với card thi/ôn luyện.
+*/
+.qtWidget {
+  grid-column: span 12;
+  margin-top: 4px;
+}
+.qtWidgetLink {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  text-decoration: none;
+  transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
+  position: relative;
+  overflow: hidden;
+}
+.qtWidgetLink:hover {
+  transform: translateY(-1px);
+}
+/* — Active state (chưa làm hôm nay) — warm amber CTA */
+.qtWidgetActive {
+  background: linear-gradient(135deg, #fef3c7 0%, #fed7aa 100%);
+  border: 1px solid #fbbf24;
+  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.12);
+}
+.qtWidgetActive:hover {
+  box-shadow: 0 6px 20px rgba(245, 158, 11, 0.22);
+  border-color: #f59e0b;
+}
+.qtWidgetActive::before {
+  content: '⚡';
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  font-size: 110px;
+  line-height: 1;
+  opacity: 0.05;
+  transform: rotate(-15deg);
+  pointer-events: none;
+}
+/* — In progress — warning amber */
+.qtWidgetInProgress {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border: 1px solid #f59e0b;
+  border-left: 4px solid #f59e0b;
+}
+/* — Done — calmer green-tinted neutral */
+.qtWidgetDone {
+  background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%);
+  border: 1px solid #86efac;
+}
+.qtWidgetIcon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.7);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+.qtWidgetDone .qtWidgetIcon { background: #fff; }
+.qtWidgetBody {
+  flex: 1;
+  min-width: 0;
+}
+.qtWidgetTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 2px;
+}
+.qtWidgetBadge {
+  display: inline-block;
+  background: #f59e0b;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  letter-spacing: 0.5px;
+}
+.qtWidgetScore {
+  display: inline-block;
+  background: #15803d;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 6px;
+  letter-spacing: 0.3px;
+}
+.qtWidgetSub {
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.4;
+}
+.qtWidgetSub strong { color: #92400e; font-weight: 700; }
+.qtWidgetDone .qtWidgetSub strong { color: #15803d; }
+.qtWidgetCta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #f59e0b;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 10px 18px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.qtWidgetCtaWarn {
+  background: #d97706;
+}
+.qtWidgetCtaGhost {
+  background: rgba(255, 255, 255, 0.6);
+  color: #15803d;
+  border: 1px solid #86efac;
+}
+
+@media (max-width: 720px) {
+  .qtWidgetLink { flex-wrap: wrap; }
+  .qtWidgetCta { width: 100%; justify-content: center; }
 }
 
 /* ─── FILTER PILLS ROW (span 12) ─── */

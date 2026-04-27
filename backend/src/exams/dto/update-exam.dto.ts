@@ -82,4 +82,20 @@ export class UpdateExamDto {
   @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsDateString()
   availableUntil?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Cho phép xem đáp án sau khi nộp (true = mặc định, false = ẩn)',
+  })
+  @IsOptional()
+  @IsBoolean()
+  revealAnswersAfterSubmit?: boolean;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'ISO 8601 — thời điểm bắt đầu cho phép xem đáp án (chỉ áp dụng khi reveal=false)',
+  })
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsDateString()
+  revealAnswersAt?: string | null;
 }

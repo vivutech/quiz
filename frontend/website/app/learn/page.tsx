@@ -20,6 +20,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { formatExamAvailability } from '@/lib/learn-exam';
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
+import { DailyQuestWidget } from '@/components/learn/practice/DailyQuestWidget';
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -204,15 +205,34 @@ export default function LearnDashboardPage() {
   const [selectedDept, setSelectedDept] = useState<string>('ALL');
   const [countdown, setCountdown] = useState({ d: 0, h: 0, m: 0, s: 0 });
 
+  // Phase 2 gamification + quest snapshot for the compact command panel
+  const [gamification, setGamification] = useState<{ level: number; totalXp: number; xpInLevel: number; xpToNext: number; percentToNext: number; streakDays: number } | null>(null);
+  const [quests, setQuests] = useState<{ id: string; questType: string; status: string; rewardXp: number }[]>([]);
+
+  // Quick Test today status — gates widget state (notStarted | inProgress | completed)
+  const [quickTest, setQuickTest] = useState<
+    | { state: 'notStarted' }
+    | { state: 'inProgress'; sessionId: string }
+    | { state: 'completed'; sessionId: string; correctCount: number; totalQuestions: number; bonusXp: number }
+    | null
+  >(null);
+
   /* ── data load ── */
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [examsRes, attemptsRes, userRes, contestsRes] = await Promise.allSettled([
+      const [examsRes, attemptsRes, userRes, contestsRes, gamRes, questRes, qtRes] = await Promise.allSettled([
         apiFetch<ExamBrief[]>('/exams'),
         apiFetch<AttemptBrief[]>('/attempts/me'),
         apiFetch<UserProfile>('/users/me'),
         apiFetch<AvailableContests>('/contests/available'),
+        apiFetch<{ level: number; totalXp: number; xpInLevel: number; xpToNext: number; percentToNext: number; streakDays: number }>('/gamification/me'),
+        apiFetch<{ id: string; questType: string; status: string; rewardXp: number }[]>('/daily-quests/today'),
+        apiFetch<
+          | { state: 'notStarted' }
+          | { state: 'inProgress'; sessionId: string }
+          | { state: 'completed'; sessionId: string; correctCount: number; totalQuestions: number; bonusXp: number }
+        >('/quick-test/today'),
       ]);
       setExams(examsRes.status === 'fulfilled' ? examsRes.value : []);
       setAttempts(attemptsRes.status === 'fulfilled' ? attemptsRes.value : []);
@@ -222,6 +242,9 @@ export default function LearnDashboardPage() {
           ? contestsRes.value
           : { ongoing: [], upcoming: [] },
       );
+      setGamification(gamRes.status === 'fulfilled' ? gamRes.value : null);
+      setQuests(questRes.status === 'fulfilled' ? questRes.value : []);
+      setQuickTest(qtRes.status === 'fulfilled' ? qtRes.value : null);
     } finally {
       setLoading(false);
     }
@@ -434,86 +457,156 @@ export default function LearnDashboardPage() {
     <div className="bentoDash">
       <div className="bentoGrid">
 
-        {/* ─── HERO (span 8) ─── */}
-        <section className="bentoTile bentoHero" aria-label="Chào mừng">
-          <div className="bentoHeroBody">
-            <div className="bentoHeroGreet">
-              <span aria-hidden>
-                {new Date().getHours() < 12 ? '☀️' : new Date().getHours() < 18 ? '⛅' : '🌙'}
-              </span>
-              Xin chào, <strong>{displayName}</strong>! 👋
-            </div>
-            <h1 className="bentoHeroTitle">Hôm nay bạn muốn luyện gì?</h1>
-            <p className="bentoHeroSub">
-              Luyện tập mỗi ngày để nâng cao kiến thức và chinh phục mục tiêu của bạn!
-            </p>
-            <div className="bentoHeroCtas">
-              <Link href="/learn/practice">
-                <Button type="primary" size="large" className="bentoHeroBtnPrimary" icon={<AppstoreOutlined />}>
-                  Ôn luyện
-                </Button>
+        {/* ─── COMMAND PANEL — unified compact dashboard (Phase 4 redesign) ─── */}
+        <section className="cmdPanel" aria-label="Bảng điều khiển">
+          <div className="cmdPanelInner">
+            {/* Top row: greeting · level · streak · CTAs */}
+            <div className="cmdPanelTop">
+              <div className="cmdPanelGreet">
+                <span className="cmdPanelGreetEmoji" aria-hidden>
+                  {new Date().getHours() < 12 ? '☀️' : new Date().getHours() < 18 ? '⛅' : '🌙'}
+                </span>
+                <div className="cmdPanelGreetText">
+                  <span className="cmdPanelGreetTime">
+                    {new Date().getHours() < 12 ? 'Chào buổi sáng' : new Date().getHours() < 18 ? 'Chào buổi chiều' : 'Chào buổi tối'},
+                  </span>
+                  <h1 className="cmdPanelTitle">{displayName}</h1>
+                </div>
+              </div>
+
+              <Link href="/learn/daily-quest" className="cmdPanelLevel" aria-label="Xem chi tiết nhiệm vụ">
+                <div className="cmdPanelLevelBadge">Lv.{gamification?.level ?? 1}</div>
+                <div className="cmdPanelLevelInfo">
+                  <div className="cmdPanelLevelXp">{gamification?.totalXp ?? 0} <span>XP</span></div>
+                  <div className="cmdPanelLevelStreak">🔥 {gamification?.streakDays ?? 0} ngày</div>
+                </div>
               </Link>
-              <Link href="/learn/exams">
-                <Button size="large" className="bentoHeroBtnGhost" icon={<FileTextOutlined />}>
-                  Thi thử
-                </Button>
-              </Link>
+
+              <div className="cmdPanelCtas">
+                <Link href="/learn/practice">
+                  <Button type="primary" size="large" className="cmdPanelCtaPrimary" icon={<AppstoreOutlined />}>
+                    Ôn luyện
+                  </Button>
+                </Link>
+                <Link href="/learn/exams">
+                  <Button size="large" className="cmdPanelCtaGhost" icon={<FileTextOutlined />}>
+                    Thi thử
+                  </Button>
+                </Link>
+              </div>
             </div>
-          </div>
-          <div className="bentoHeroArt" aria-hidden>
-            <div className="bentoHeroArtBlob" />
-            <span className="bentoHeroArtEmoji">🎯</span>
+
+            {/* Bottom row: 4 inline stat chips */}
+            <div className="cmdPanelStats">
+              {/* Quest progress */}
+              <Link href="/learn/daily-quest" className="cmdStat cmdStatQuest">
+                <div className="cmdStatIcon">🎯</div>
+                <div className="cmdStatBody">
+                  <div className="cmdStatLabel">Nhiệm vụ hôm nay</div>
+                  <div className="cmdStatValue">
+                    <strong>{quests.filter((q) => q.status === 'COMPLETED').length}</strong>
+                    <span className="cmdStatDim">/{quests.length || 4}</span>
+                    <span className="cmdStatHint">+{quests.filter((q) => q.status === 'COMPLETED').reduce((s, q) => s + q.rewardXp, 0)}/{quests.reduce((s, q) => s + q.rewardXp, 0) || 140} XP</span>
+                  </div>
+                </div>
+                <div className="cmdStatArrow">→</div>
+              </Link>
+
+              {/* Total exams completed */}
+              <div className="cmdStat">
+                <div className="cmdStatIcon">📋</div>
+                <div className="cmdStatBody">
+                  <div className="cmdStatLabel">Đã hoàn thành</div>
+                  <div className="cmdStatValue">
+                    <strong>{stats.completed}</strong>
+                    <span className="cmdStatDim">đề</span>
+                    <span className="cmdStatHint">·  {stats.avgScore != null ? `${stats.avgScore}%` : '—'} đúng</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Time spent */}
+              <div className="cmdStat">
+                <div className="cmdStatIcon">⏱</div>
+                <div className="cmdStatBody">
+                  <div className="cmdStatLabel">Thời gian học</div>
+                  <div className="cmdStatValue">
+                    <strong>{timeSpentLabel}</strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* Weekly goal — with mini progress bar */}
+              <div className="cmdStat cmdStatGoal">
+                <div className="cmdStatIcon">🎓</div>
+                <div className="cmdStatBody">
+                  <div className="cmdStatLabel">Mục tiêu tuần</div>
+                  <div className="cmdStatValue">
+                    <strong>{weeklyDone}/{WEEKLY_GOAL}</strong>
+                    <span className="cmdStatDim">đề</span>
+                    <span className="cmdStatHint">·  {weeklyPct}%</span>
+                  </div>
+                  <div className="cmdStatProgress">
+                    <div className="cmdStatProgressFill" style={{ width: `${weeklyPct}%` }} />
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
-        {/* ─── PROGRESS OVERVIEW (span 4) ─── */}
-        <section className="bentoTile bentoOverview" aria-label="Tiến độ tổng quan">
-          <div className="bentoTileTitle">Tiến độ tổng quan</div>
-          <div className="bentoOverviewRow">
-            <div className="bentoOverviewStat">
-              <div className="bentoOverviewStatIcon bentoOverviewIconBlue">
-                <FileTextOutlined />
-              </div>
-              <div className="bentoOverviewStatText">
-                <div className="bentoOverviewStatLbl">Làm bài</div>
-                <div className="bentoOverviewStatVal">
-                  {stats.completed}<span>đề</span>
+        {/* ─── QUICK TEST WIDGET (span 12, slim daily challenge strip) ─── */}
+        <section className="qtWidget" aria-label="Quick Test hằng ngày">
+          {(!quickTest || quickTest.state === 'notStarted') && (
+            <Link href="/learn/quick-test" className="qtWidgetLink qtWidgetActive">
+              <div className="qtWidgetIcon" aria-hidden>⚡</div>
+              <div className="qtWidgetBody">
+                <div className="qtWidgetTitle">
+                  Quick Test hôm nay
+                  <span className="qtWidgetBadge">MỚI</span>
+                </div>
+                <div className="qtWidgetSub">
+                  5 câu · 60 giây · tối đa <strong>+50 XP</strong> — câu hỏi tự chọn theo lĩnh vực bạn quan tâm
                 </div>
               </div>
-            </div>
-            <div className="bentoOverviewStat">
-              <div className="bentoOverviewStatIcon bentoOverviewIconGreen">
-                <CheckCircleOutlined />
+              <div className="qtWidgetCta">
+                Bắt đầu <RightOutlined />
               </div>
-              <div className="bentoOverviewStatText">
-                <div className="bentoOverviewStatLbl">Đúng</div>
-                <div className="bentoOverviewStatVal">
-                  {stats.avgScore != null ? stats.avgScore : '—'}<span>%</span>
+            </Link>
+          )}
+
+          {quickTest?.state === 'inProgress' && (
+            <Link href={`/learn/quick-test/run/${quickTest.sessionId}`} className="qtWidgetLink qtWidgetInProgress">
+              <div className="qtWidgetIcon" aria-hidden>⚡</div>
+              <div className="qtWidgetBody">
+                <div className="qtWidgetTitle">Đang có Quick Test chưa kết thúc</div>
+                <div className="qtWidgetSub">Đồng hồ vẫn chạy — quay lại tiếp tục ngay nhé!</div>
+              </div>
+              <div className="qtWidgetCta qtWidgetCtaWarn">
+                Tiếp tục <RightOutlined />
+              </div>
+            </Link>
+          )}
+
+          {quickTest?.state === 'completed' && (
+            <Link href={`/learn/quick-test/result/${quickTest.sessionId}`} className="qtWidgetLink qtWidgetDone">
+              <div className="qtWidgetIcon" aria-hidden>✅</div>
+              <div className="qtWidgetBody">
+                <div className="qtWidgetTitle">
+                  Hoàn thành Quick Test hôm nay
+                  <span className="qtWidgetScore">
+                    {quickTest.correctCount}/{quickTest.totalQuestions} đúng
+                  </span>
+                </div>
+                <div className="qtWidgetSub">
+                  +{quickTest.bonusXp} XP đã cộng vào tài khoản · Quick Test mới reset lúc 0h ngày mai 🌙
                 </div>
               </div>
-            </div>
-            <div className="bentoOverviewStat">
-              <div className="bentoOverviewStatIcon bentoOverviewIconOrange">
-                <ClockCircleOutlined />
+              <div className="qtWidgetCta qtWidgetCtaGhost">
+                Xem chi tiết <RightOutlined />
               </div>
-              <div className="bentoOverviewStatText">
-                <div className="bentoOverviewStatLbl">Thời gian</div>
-                <div className="bentoOverviewStatVal bentoOverviewStatValSm">
-                  {timeSpentLabel}
-                </div>
-              </div>
-            </div>
-          </div>
-          <div className="bentoOverviewGoal">
-            <div className="bentoOverviewGoalHead">
-              <span>Mục tiêu tuần</span>
-              <strong>{weeklyDone}/{WEEKLY_GOAL} đề</strong>
-            </div>
-            <div className="bentoOverviewGoalBar">
-              <div className="bentoOverviewGoalBarFill" style={{ width: `${weeklyPct}%` }} />
-            </div>
-            <div className="bentoOverviewGoalPct">{weeklyPct}%</div>
-          </div>
+            </Link>
+          )}
         </section>
 
         {/* ─── FILTER PILLS (span 12, standalone row) ─── */}

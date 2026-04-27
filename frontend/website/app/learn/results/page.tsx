@@ -17,6 +17,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { AccuracyBars } from '@/components/learn/results/AccuracyBars';
 import { TrendChart } from '@/components/learn/results/TrendChart';
+import { PassPredictionCard } from '@/components/learn/results/PassPredictionCard';
 
 // ── Types (khớp với response backend) ─────────────────────────
 
@@ -157,6 +158,9 @@ export default function LearningResultsPage() {
         </Card>
       ) : (
         <>
+          {/* Phase 3 — Pass prediction card (top of analytics) */}
+          <PassPredictionCard />
+
           {/* Section 1: Overview stats */}
           <div
             style={{

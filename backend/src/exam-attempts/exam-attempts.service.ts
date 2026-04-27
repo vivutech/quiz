@@ -646,7 +646,17 @@ export class ExamAttemptsService {
     const att = await this.prisma.examAttempt.findUnique({
       where: { id: attemptId },
       include: {
-        exam: { select: { id: true, title: true, status: true, displayMode: true, timeLimitMins: true } },
+        exam: {
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            displayMode: true,
+            timeLimitMins: true,
+            revealAnswersAfterSubmit: true,
+            revealAnswersAt: true,
+          },
+        },
         user: { select: { id: true, email: true, fullName: true, role: true } },
         examAttemptQuestions: {
           orderBy: { orderIndex: 'asc' },
@@ -669,12 +679,25 @@ export class ExamAttemptsService {
     if (role === 'STUDENT' && att.userId !== userId) {
       throw new ForbiddenException();
     }
-    // Chỉ ẩn đáp án đúng khi học viên đang làm bài (IN_PROGRESS).
-    // Sau khi nộp/đã chấm, cho phép xem correctAnswer để đối chiếu.
-    const stripCorrect = role === 'STUDENT' && att.status === ExamAttemptStatus.IN_PROGRESS;
+    // Logic ẩn đáp án — 3 lý do strip cho học viên:
+    //   1. Đang làm bài (IN_PROGRESS) → luôn ẩn để tránh peek
+    //   2. Đề có revealAnswersAfterSubmit=false → ẩn vĩnh viễn (chống share đáp án)
+    //   3. Đề có revealAnswersAt set + chưa tới giờ → ẩn cho đến thời điểm đó
+    // TEACHER/ADMIN luôn thấy đáp án (để đối chiếu khi học viên báo lỗi).
+    const now = new Date();
+    const exam = att.exam;
+    const revealGateClosed =
+      exam &&
+      !exam.revealAnswersAfterSubmit &&
+      (!exam.revealAnswersAt || exam.revealAnswersAt > now);
+    const stripCorrect =
+      role === 'STUDENT' &&
+      (att.status === ExamAttemptStatus.IN_PROGRESS || revealGateClosed === true);
     const presented = this.presentAttempt(att, stripCorrect);
     return {
       ...presented,
+      // Expose flag cho FE biết hiển thị banner "Đáp án sẽ công bố sau" khi gate closed
+      answersHidden: stripCorrect && att.status !== ExamAttemptStatus.IN_PROGRESS,
       startTime: att.startTime.toISOString(),
     };
   }
@@ -1005,11 +1028,18 @@ export class ExamAttemptsService {
       ...row,
       snapshot: strip ? stripSnapshotForStudent(row.snapshot) : row.snapshot,
     }));
+    // Khi `strip=true` cho lượt đã nộp (revealGateClosed) → ẩn cả isCorrect/teacherComment
+    // để học viên không suy ra đáp án qua kết quả từng câu.
+    const attemptDetails = (att.attemptDetails || []).map((d: any) =>
+      strip
+        ? { ...d, isCorrect: null, teacherComment: null }
+        : d,
+    );
     const submissionFiles = (att.submissionFiles || []).map((f: any) => ({
       ...f,
       // Prisma BigInt không serialize được qua JSON → convert sang string.
       sizeBytes: typeof f.sizeBytes === 'bigint' ? f.sizeBytes.toString() : f.sizeBytes,
     }));
-    return { ...att, examAttemptQuestions: eaq, submissionFiles };
+    return { ...att, examAttemptQuestions: eaq, attemptDetails, submissionFiles };
   }
 }

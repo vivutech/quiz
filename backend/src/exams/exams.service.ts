@@ -45,9 +45,16 @@ export class ExamsService {
       // Học viên chỉ xem được PRACTICE + MOCK. CONTEST-type exams giờ là
       // internal (đã bị filter ở contestId=null phía trên), nên nhánh này
       // chỉ còn là lớp bảo vệ thừa.
+      // USER_CUSTOM (Phase 3): chỉ thấy ở `/learn/my-exams` qua endpoint riêng,
+      // không xuất hiện ở danh sách public.
       if (!type) {
         where.type = { in: [ExamType.PRACTICE, ExamType.MOCK] };
       }
+      // Phase 3 — visibility filter:
+      //   PUBLIC: ai cũng thấy (default cho đề legacy)
+      //   DEPARTMENT: chỉ user cùng dept
+      //   PRIVATE: chỉ creator (nhưng học viên đã bị giới hạn ở danh sách này)
+      where.visibility = { in: ['PUBLIC', 'DEPARTMENT'] as const };
     } else if (status) {
       where.status = status;
     }
@@ -68,6 +75,8 @@ export class ExamsService {
         availableUntil: true,
         displayMode: true,
         isDynamic: true,
+        revealAnswersAfterSubmit: true,
+        revealAnswersAt: true,
         createdAt: true,
         updatedAt: true,
         createdBy: { select: { id: true, fullName: true, email: true } },
@@ -237,6 +246,8 @@ export class ExamsService {
         isDynamic: dto.isDynamic ?? false,
         matrixConfig: dto.matrixConfig as Prisma.InputJsonValue | undefined,
         displayMode: dto.displayMode ?? 'ONE_BY_ONE',
+        revealAnswersAfterSubmit: dto.revealAnswersAfterSubmit ?? true,
+        revealAnswersAt: dto.revealAnswersAt ? new Date(dto.revealAnswersAt) : null,
         createdById,
         examDepartments: deptIds.length
           ? { create: deptIds.map((departmentId) => ({ departmentId })) }
@@ -246,6 +257,124 @@ export class ExamsService {
         examDepartments: { include: { department: { select: { id: true, name: true } } } },
       },
     });
+  }
+
+  // ── Phase 3: User-created exams ───────────────────────────────────────────
+
+  /**
+   * Tạo đề thi tự custom cho học viên.
+   * - type = USER_CUSTOM, status = PUBLISHED (auto), visibility = PRIVATE
+   * - Không cần workflow publish
+   * - Không lên BXH chính (filter trong leaderboards service đã bỏ USER_CUSTOM)
+   * - Lưu vĩnh viễn — user có thể làm đi làm lại
+   *
+   * Tự build sections + examQuestions từ danh sách questionIds user pick.
+   */
+  async createUserCustomExam(args: {
+    userId: string;
+    title: string;
+    description?: string;
+    questionIds: string[];
+    timeLimitMins?: number | null;
+    revealAnswersAfterSubmit?: boolean;
+    visibility?: 'PRIVATE' | 'DEPARTMENT' | 'PUBLIC';
+  }) {
+    if (args.questionIds.length < 1) {
+      throw new BadRequestException('Đề phải có ít nhất 1 câu.');
+    }
+    if (args.questionIds.length > 200) {
+      throw new BadRequestException('Đề tối đa 200 câu.');
+    }
+
+    // Verify all questions exist
+    const questions = await this.prisma.question.findMany({
+      where: { id: { in: args.questionIds } },
+      select: { id: true },
+    });
+    if (questions.length !== args.questionIds.length) {
+      throw new BadRequestException('Một hoặc nhiều câu hỏi không tồn tại.');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      // Tạo đề
+      const exam = await tx.exam.create({
+        data: {
+          title: args.title.trim(),
+          instruction: args.description?.trim() ?? null,
+          type: ExamType.USER_CUSTOM,
+          status: ExamStatus.PUBLISHED,  // auto-publish — user dùng ngay
+          displayMode: 'ONE_BY_ONE',
+          timeLimitMins: args.timeLimitMins ?? null,
+          maxAttemptsPerUser: null,  // không giới hạn lượt cho đề tự tạo
+          revealAnswersAfterSubmit: args.revealAnswersAfterSubmit ?? true,
+          visibility: args.visibility ?? 'PRIVATE',
+          createdById: args.userId,
+        },
+      });
+
+      // Tạo 1 section default
+      const section = await tx.examSection.create({
+        data: {
+          examId: exam.id,
+          orderIndex: 0,
+          code: 'P1',
+          title: 'Phần 1',
+        },
+      });
+
+      // Tạo examQuestions theo thứ tự user gửi
+      await tx.examQuestion.createMany({
+        data: args.questionIds.map((questionId, idx) => ({
+          examId: exam.id,
+          sectionId: section.id,
+          questionId,
+          orderIndex: idx,
+          points: new Prisma.Decimal(1),
+        })),
+      });
+
+      return exam;
+    });
+  }
+
+  /**
+   * Liệt kê đề user đã tự tạo (USER_CUSTOM + creator = userId).
+   */
+  async listMyCreatedExams(userId: string) {
+    return this.prisma.exam.findMany({
+      where: {
+        createdById: userId,
+        type: ExamType.USER_CUSTOM,
+      },
+      orderBy: { updatedAt: 'desc' },
+      select: {
+        id: true,
+        title: true,
+        instruction: true,
+        timeLimitMins: true,
+        visibility: true,
+        revealAnswersAfterSubmit: true,
+        createdAt: true,
+        updatedAt: true,
+        _count: { select: { examQuestions: true, attempts: true } },
+      },
+    });
+  }
+
+  /** Xoá đề user tự tạo (chỉ creator được xoá). */
+  async deleteMyCustomExam(examId: string, userId: string) {
+    const exam = await this.prisma.exam.findUnique({
+      where: { id: examId },
+      select: { id: true, createdById: true, type: true },
+    });
+    if (!exam) throw new NotFoundException('Không tìm thấy đề');
+    if (exam.type !== ExamType.USER_CUSTOM) {
+      throw new ForbiddenException('Chỉ được xoá đề tự tạo (USER_CUSTOM).');
+    }
+    if (exam.createdById !== userId) {
+      throw new ForbiddenException('Bạn không phải người tạo đề này.');
+    }
+    return this.prisma.exam.delete({ where: { id: examId } });
   }
 
   async update(id: string, dto: UpdateExamDto) {
@@ -307,6 +436,12 @@ export class ExamsService {
     }
     if (dto.availableUntil !== undefined) {
       data.availableUntil = dto.availableUntil ? new Date(dto.availableUntil) : null;
+    }
+    if (dto.revealAnswersAfterSubmit !== undefined) {
+      data.revealAnswersAfterSubmit = dto.revealAnswersAfterSubmit;
+    }
+    if (dto.revealAnswersAt !== undefined) {
+      data.revealAnswersAt = dto.revealAnswersAt ? new Date(dto.revealAnswersAt) : null;
     }
 
     // Run exam update and department replacement atomically so a partial

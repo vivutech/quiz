@@ -1,0 +1,97 @@
+[
+  {
+    "key": "login",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/01-login.png",
+    "filename": "01-login.png"
+  },
+  {
+    "key": "home",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/02-home.png",
+    "filename": "02-home.png"
+  },
+  {
+    "key": "exams",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/03-exams.png",
+    "filename": "03-exams.png"
+  },
+  {
+    "key": "attemptStart",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/04-attempt-start.png",
+    "filename": "04-attempt-start.png"
+  },
+  {
+    "key": "contestList",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/06-contest-list.png",
+    "filename": "06-contest-list.png"
+  },
+  {
+    "key": "contestListScroll",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/06b-contest-list-scroll.png",
+    "filename": "06b-contest-list-scroll.png"
+  },
+  {
+    "key": "contestDetail",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/07-contest-detail.png",
+    "filename": "07-contest-detail.png"
+  },
+  {
+    "key": "contestRegistrants",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/07b-contest-registrants.png",
+    "filename": "07b-contest-registrants.png"
+  },
+  {
+    "key": "leaderboard",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/08-leaderboard.png",
+    "filename": "08-leaderboard.png"
+  },
+  {
+    "key": "leaderboardFull",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/08b-leaderboard-full.png",
+    "filename": "08b-leaderboard-full.png"
+  },
+  {
+    "key": "profile",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/09-profile.png",
+    "filename": "09-profile.png"
+  },
+  {
+    "key": "profileEdit",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/09b-profile-edit.png",
+    "filename": "09b-profile-edit.png"
+  },
+  {
+    "key": "history",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/10-history.png",
+    "filename": "10-history.png"
+  },
+  {
+    "key": "results",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/11-results-summary.png",
+    "filename": "11-results-summary.png"
+  },
+  {
+    "key": "saved",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/12-saved-exams.png",
+    "filename": "12-saved-exams.png"
+  },
+  {
+    "key": "notifications",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/13-notifications.png",
+    "filename": "13-notifications.png"
+  },
+  {
+    "key": "teacherHome",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/14-teacher-home.png",
+    "filename": "14-teacher-home.png"
+  },
+  {
+    "key": "teacherExams",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/15-teacher-exams.png",
+    "filename": "15-teacher-exams.png"
+  },
+  {
+    "key": "teacherPreviewStart",
+    "filepath": "/Users/motbit/quiz/docs/screenshots/16-teacher-preview-start.png",
+    "filename": "16-teacher-preview-start.png"
+  }
+]

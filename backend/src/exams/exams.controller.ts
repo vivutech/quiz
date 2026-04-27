@@ -52,6 +52,42 @@ export class ExamsController {
     return this.exams.listBookmarks(user);
   }
 
+  // ── Phase 3: User-created exams ─────────────────────────────────────────
+
+  @Get('user-custom/mine')
+  @ApiOperation({ summary: 'Đề tự tạo của tôi (USER_CUSTOM)' })
+  listMyCustom(@CurrentUser('id') userId: string) {
+    return this.exams.listMyCreatedExams(userId);
+  }
+
+  @Post('user-custom')
+  @ApiOperation({
+    summary: 'Tạo đề thi tự custom từ ngân hàng câu hỏi (auto PUBLISHED, type=USER_CUSTOM)',
+  })
+  createUserCustom(
+    @CurrentUser('id') userId: string,
+    @Body()
+    dto: {
+      title: string;
+      description?: string;
+      questionIds: string[];
+      timeLimitMins?: number | null;
+      revealAnswersAfterSubmit?: boolean;
+      visibility?: 'PRIVATE' | 'DEPARTMENT' | 'PUBLIC';
+    },
+  ) {
+    return this.exams.createUserCustomExam({ ...dto, userId });
+  }
+
+  @Delete('user-custom/:id')
+  @ApiOperation({ summary: 'Xoá đề tự tạo (chỉ creator)' })
+  deleteUserCustom(
+    @Param('id', ParseUUIDPipe) examId: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.exams.deleteMyCustomExam(examId, userId);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Chi tiết đề + phần + slot câu' })
   findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {

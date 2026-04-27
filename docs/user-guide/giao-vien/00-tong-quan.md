@@ -84,7 +84,7 @@ thật ở các điểm:
 | Khoá khi đề thuộc cuộc thi (`contestId != null`)? | ❌ Không | ✅ Có (phải vào qua /contest) |
 | Tính vào BXH? | ❌ Không | ✅ Có |
 | Tính vào `completedAttempts` của user? | ❌ Không | ✅ Có |
-| Hiển thị trong `/learn/results-summary`? | ❌ Không | ✅ Có |
+| Hiển thị trong `/learn/results`? | ❌ Không | ✅ Có |
 | Hiển thị trong `/learn/history`? | ✅ Có (kèm tag `[PREVIEW]`) | ✅ Có |
 | Lưu trên DB? | ✅ Có | ✅ Có |
 

@@ -25,6 +25,12 @@ import { RbacModule } from './rbac/rbac.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { LeaderboardsModule } from './leaderboards/leaderboards.module';
+import { PracticeSessionsModule } from './practice-sessions/practice-sessions.module';
+import { MasteryModule } from './mastery/mastery.module';
+import { GamificationModule } from './gamification/gamification.module';
+import { DailyQuestsModule } from './daily-quests/daily-quests.module';
+import { PredictionsModule } from './predictions/predictions.module';
+import { QuickTestModule } from './quick-test/quick-test.module';
 
 @Module({
   imports: [
@@ -61,6 +67,12 @@ import { LeaderboardsModule } from './leaderboards/leaderboards.module';
     QueueModule,
     NotificationsModule,
     LeaderboardsModule,
+    PracticeSessionsModule,
+    MasteryModule,
+    GamificationModule,
+    DailyQuestsModule,
+    PredictionsModule,
+    QuickTestModule,
   ],
 })
 export class AppModule {}

@@ -45,8 +45,20 @@ type AttemptRes = {
   startTime?: string;
   /** True when this attempt is a teacher/admin "test drive" of the exam. */
   isPreview?: boolean;
+  /**
+   * True khi đề có `revealAnswersAfterSubmit=false` (hoặc `revealAnswersAt` chưa đến).
+   * Backend đã strip correctAnswer + isCorrect + teacherComment trong response.
+   * Frontend chỉ cần hiện banner thông báo cho học viên.
+   */
+  answersHidden?: boolean;
   answersState: Record<string, unknown>;
-  exam: { title: string; displayMode: string; timeLimitMins?: number | null };
+  exam: {
+    title: string;
+    displayMode: string;
+    timeLimitMins?: number | null;
+    revealAnswersAfterSubmit?: boolean;
+    revealAnswersAt?: string | null;
+  };
   examAttemptQuestions: Eaq[];
   totalScore?: string | null;
   attemptDetails?: {
@@ -887,6 +899,21 @@ export default function AttemptPage() {
                 : `Trạng thái: ${data.status} (có phần cần chấm tay)`
           }
           showIcon
+        />
+      )}
+
+      {/* Phase 1 — Banner khi đề ẩn đáp án sau nộp */}
+      {done && data.answersHidden && (
+        <Alert
+          style={{ marginBottom: 16, borderLeft: '4px solid #f59e0b' }}
+          type="warning"
+          showIcon
+          message="Đáp án bị ẩn cho đề thi này"
+          description={
+            data.exam?.revealAnswersAt
+              ? `Đáp án sẽ được công bố sau ${new Date(data.exam.revealAnswersAt).toLocaleString('vi-VN')}. Bạn có thể quay lại sau thời điểm này để xem.`
+              : 'Đề này được cấu hình để KHÔNG hiển thị đáp án sau khi nộp. Vui lòng liên hệ giáo viên/quản trị nếu bạn cần xem đáp án.'
+          }
         />
       )}
 
