@@ -35,7 +35,7 @@ import {
   Typography,
 } from 'antd';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 
@@ -56,12 +56,24 @@ type Category = {
 
 export default function PracticeSetupPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+
+  // Preset từ query — cho phép home shortcut deep-link với số câu định sẵn.
+  // VD: /learn/practice/setup?totalQuestions=10 → user chỉ cần chọn topic.
+  const presetTotal = (() => {
+    const raw = searchParams.get('totalQuestions');
+    if (!raw) return null;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return null;
+    return Math.min(100, Math.max(5, Math.round(n)));
+  })();
+
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
   const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
-  const [totalQuestions, setTotalQuestions] = useState(10);
+  const [totalQuestions, setTotalQuestions] = useState(presetTotal ?? 10);
   const [difficultyMix, setDifficultyMix] = useState({ EASY: 30, MEDIUM: 50, HARD: 20 });
   const [hasTimer, setHasTimer] = useState(false);
   const [timeLimitMins, setTimeLimitMins] = useState(15);

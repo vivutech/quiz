@@ -555,8 +555,12 @@ export default function LearnDashboardPage() {
           </div>
         </section>
 
-        {/* ─── QUICK TEST WIDGET (span 12, slim daily challenge strip) ─── */}
-        <section className="qtWidget" aria-label="Quick Test hằng ngày">
+        {/* ─── DAILY ACTIONS ROW (span 12) ───
+            2 widget song song: Quick Test (1/ngày, 5câu/60s) + Ôn nhanh 10 câu
+            (shortcut tới setup với count preset). Trên mobile xếp dọc.
+        */}
+        <section className="dailyActionsRow" aria-label="Hành động nhanh hôm nay">
+          {/* Widget 1 — Quick Test (3 trạng thái) */}
           {(!quickTest || quickTest.state === 'notStarted') && (
             <Link href="/learn/quick-test" className="qtWidgetLink qtWidgetActive">
               <div className="qtWidgetIcon" aria-hidden>⚡</div>
@@ -566,7 +570,7 @@ export default function LearnDashboardPage() {
                   <span className="qtWidgetBadge">MỚI</span>
                 </div>
                 <div className="qtWidgetSub">
-                  5 câu · 60 giây · tối đa <strong>+50 XP</strong> — câu hỏi tự chọn theo lĩnh vực bạn quan tâm
+                  5 câu · 60s · tối đa <strong>+50 XP</strong>
                 </div>
               </div>
               <div className="qtWidgetCta">
@@ -579,8 +583,8 @@ export default function LearnDashboardPage() {
             <Link href={`/learn/quick-test/run/${quickTest.sessionId}`} className="qtWidgetLink qtWidgetInProgress">
               <div className="qtWidgetIcon" aria-hidden>⚡</div>
               <div className="qtWidgetBody">
-                <div className="qtWidgetTitle">Đang có Quick Test chưa kết thúc</div>
-                <div className="qtWidgetSub">Đồng hồ vẫn chạy — quay lại tiếp tục ngay nhé!</div>
+                <div className="qtWidgetTitle">Quick Test chưa kết thúc</div>
+                <div className="qtWidgetSub">Đồng hồ vẫn chạy — quay lại ngay!</div>
               </div>
               <div className="qtWidgetCta qtWidgetCtaWarn">
                 Tiếp tục <RightOutlined />
@@ -593,13 +597,13 @@ export default function LearnDashboardPage() {
               <div className="qtWidgetIcon" aria-hidden>✅</div>
               <div className="qtWidgetBody">
                 <div className="qtWidgetTitle">
-                  Hoàn thành Quick Test hôm nay
+                  Quick Test xong hôm nay
                   <span className="qtWidgetScore">
-                    {quickTest.correctCount}/{quickTest.totalQuestions} đúng
+                    {quickTest.correctCount}/{quickTest.totalQuestions}
                   </span>
                 </div>
                 <div className="qtWidgetSub">
-                  +{quickTest.bonusXp} XP đã cộng vào tài khoản · Quick Test mới reset lúc 0h ngày mai 🌙
+                  +{quickTest.bonusXp} XP · Reset 0h ngày mai 🌙
                 </div>
               </div>
               <div className="qtWidgetCta qtWidgetCtaGhost">
@@ -607,6 +611,26 @@ export default function LearnDashboardPage() {
               </div>
             </Link>
           )}
+
+          {/* Widget 2 — Ôn nhanh 10 câu (shortcut tới setup với count preset) */}
+          <Link
+            href="/learn/practice/setup?totalQuestions=10"
+            className="qtWidgetLink practice10Widget"
+          >
+            <div className="qtWidgetIcon" aria-hidden>📝</div>
+            <div className="qtWidgetBody">
+              <div className="qtWidgetTitle">
+                Ôn nhanh 10 câu
+                <span className="practice10Badge">KHÔNG GIỚI HẠN</span>
+              </div>
+              <div className="qtWidgetSub">
+                Chọn chủ đề bạn quan tâm · chấm + giải thích từng câu
+              </div>
+            </div>
+            <div className="qtWidgetCta practice10Cta">
+              Tạo phiên <RightOutlined />
+            </div>
+          </Link>
         </section>
 
         {/* ─── FILTER PILLS (span 12, standalone row) ─── */}

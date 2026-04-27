@@ -4509,11 +4509,23 @@ body {
   .cmdStat:last-child { border-bottom: none; }
 }
 
-/* ─── QUICK TEST WIDGET (span 12, slim daily-challenge strip) ───
-   Sits between cmdPanel and the filter bar. Visually distinct from the
-   bento tiles via its warm amber/orange palette so users instantly see
-   "đây là daily challenge", không nhầm với card thi/ôn luyện.
+/* ─── DAILY ACTIONS ROW (span 12) ───
+   Container 2 cột (Quick Test + Ôn nhanh 10 câu) trên desktop, xếp dọc trên mobile.
+   Mỗi widget cùng cấu trúc DOM (.qtWidgetLink + .qtWidgetIcon/Body/Cta) nhưng khác
+   palette để user nhận biết: amber = daily challenge, blue = practice shortcut.
 */
+.dailyActionsRow {
+  grid-column: span 12;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 4px;
+}
+@media (max-width: 720px) {
+  .dailyActionsRow { grid-template-columns: 1fr; }
+}
+
+/* Legacy single-column wrapper (giữ lại cho backward-compat nếu có nơi nào dùng) */
 .qtWidget {
   grid-column: span 12;
   margin-top: 4px;
@@ -4638,6 +4650,47 @@ body {
   background: rgba(255, 255, 255, 0.6);
   color: #15803d;
   border: 1px solid #86efac;
+}
+
+/* — Widget Ôn nhanh 10 câu — cool blue palette để phân biệt với Quick Test amber */
+.practice10Widget {
+  background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%);
+  border: 1px solid #60a5fa;
+  box-shadow: 0 2px 8px rgba(29, 143, 207, 0.10);
+}
+.practice10Widget:hover {
+  box-shadow: 0 6px 20px rgba(29, 143, 207, 0.20);
+  border-color: #1d8fcf;
+}
+.practice10Widget::before {
+  content: '📚';
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  font-size: 110px;
+  line-height: 1;
+  opacity: 0.05;
+  transform: rotate(-12deg);
+  pointer-events: none;
+}
+.practice10Widget .qtWidgetIcon {
+  background: rgba(255, 255, 255, 0.85);
+}
+.practice10Badge {
+  display: inline-block;
+  background: #1d8fcf;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  letter-spacing: 0.5px;
+}
+.practice10Cta {
+  background: #1d8fcf;
+}
+.practice10Widget:hover .practice10Cta {
+  background: #1e7bb0;
 }
 
 @media (max-width: 720px) {
