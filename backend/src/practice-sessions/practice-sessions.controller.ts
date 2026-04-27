@@ -62,14 +62,6 @@ export class PracticeSessionsController {
     return this.practice.createTopicSession(userId, dto);
   }
 
-  @Post('custom')
-  @ApiOperation({
-    summary: 'Tạo phiên tuỳ biến (mode=CUSTOM) — học viên tự chọn cấu hình',
-  })
-  createCustom(@CurrentUser('id') userId: string, @Body() dto: CreateTopicSessionDto) {
-    return this.practice.createCustomSession(userId, dto);
-  }
-
   @Get('wrong-review/count')
   @ApiOperation({
     summary: 'Số câu cần ôn lại hôm nay (cho widget trang chủ + nút "Ôn câu sai")',

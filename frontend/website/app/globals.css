@@ -4525,11 +4525,6 @@ body {
   .dailyActionsRow { grid-template-columns: 1fr; }
 }
 
-/* Legacy single-column wrapper (giữ lại cho backward-compat nếu có nơi nào dùng) */
-.qtWidget {
-  grid-column: span 12;
-  margin-top: 4px;
-}
 .qtWidgetLink {
   display: flex;
   align-items: center;

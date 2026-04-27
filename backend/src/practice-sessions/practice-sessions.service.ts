@@ -336,17 +336,6 @@ export class PracticeSessionsService {
     return this.toClientShape(session);
   }
 
-  /** Tạo phiên tuỳ biến (mode=CUSTOM) — same logic, label khác. */
-  async createCustomSession(userId: string, dto: CreateTopicSessionDto) {
-    const session = await this.createTopicSession(userId, dto);
-    // Update mode after creation
-    await this.prisma.practiceSession.update({
-      where: { id: session.id },
-      data: { mode: PracticeMode.CUSTOM },
-    });
-    return { ...session, mode: PracticeMode.CUSTOM };
-  }
-
   // ── B. Lấy / list phiên ──────────────────────────────────────────────────
 
   async getSession(userId: string, sessionId: string) {

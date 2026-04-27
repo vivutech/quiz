@@ -154,7 +154,7 @@ async function run() {
   screenshots.history = await shot(sp, '10-history.png');
 
   // Results summary
-  await sp.goto(`${BASE_URL}/learn/results-summary`, { waitUntil: 'networkidle' });
+  await sp.goto(`${BASE_URL}/learn/results`, { waitUntil: 'networkidle' });
   screenshots.results = await shot(sp, '11-results-summary.png');
 
   // Saved exams
