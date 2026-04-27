@@ -15,26 +15,11 @@ import {
 import { GamificationService } from '../gamification/gamification.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PracticeSessionsService } from '../practice-sessions/practice-sessions.service';
+import { shuffle, todayDateOnly } from '../common/utils/quiz-grading.util';
 
 const QUICK_TEST_QUESTION_COUNT = 5;
 const QUICK_TEST_BONUS_XP_PER_CORRECT = 10;
 const HISTORY_WINDOW_DAYS = 30;
-const FRESH_TOPIC_LOOKBACK_DAYS = 30;
-
-function shuffle<T>(arr: T[]): T[] {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
-function todayDateOnly(): Date {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
 
 /**
  * Quick Test — phiên 5 câu / 60 giây hằng ngày.

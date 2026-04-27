@@ -1,6 +1,7 @@
 import { ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { availabilityErrorMessage, userCanAccessExamByDepartments } from '../common/utils/exam-access.util';
+import { answerMatches, pickRandom, shuffle } from '../common/utils/quiz-grading.util';
 import {
   ExamAttemptStatus,
   ExamStatus,
@@ -23,21 +24,6 @@ const AUTO_TYPES: QuestionType[] = [
   'OFFICE_TASK',
 ];
 
-function shuffle<T>(arr: T[]): T[] {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
-function pickRandom<T>(arr: T[], n: number): T[] {
-  if (n <= 0) return [];
-  const s = shuffle(arr);
-  return s.slice(0, Math.min(n, s.length));
-}
-
 function buildSnapshot(q: Question): Prisma.InputJsonValue {
   return {
     type: q.type,
@@ -53,24 +39,6 @@ function stripSnapshotForStudent(snap: unknown): unknown {
   const o = { ...(snap as Record<string, unknown>) };
   delete o.correctAnswer;
   return o;
-}
-
-function jsonEqual(a: unknown, b: unknown): boolean {
-  try {
-    return JSON.stringify(a) === JSON.stringify(b);
-  } catch {
-    return false;
-  }
-}
-
-function answerMatches(student: unknown, correct: unknown, qType?: QuestionType): boolean {
-  if (qType === 'MULTI_CHOICE' && Array.isArray(correct)) {
-    const s = Array.isArray(student) ? student : [];
-    const a = [...s].map(String).sort();
-    const b = [...correct].map(String).sort();
-    return JSON.stringify(a) === JSON.stringify(b);
-  }
-  return jsonEqual(student, correct);
 }
 
 @Injectable()

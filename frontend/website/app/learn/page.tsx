@@ -19,6 +19,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { formatExamAvailability } from '@/lib/learn-exam';
+import { pad2 } from '@/lib/quiz';
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
 import { DailyQuestWidget } from '@/components/learn/practice/DailyQuestWidget';
 
@@ -121,10 +122,6 @@ function statusLabel(s: string): string {
   if (s === 'PENDING_GRADING') return 'Chờ chấm';
   if (s === 'EXPIRED')         return 'Hết hạn';
   return s;
-}
-
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
 }
 
 const DISPLAY_MODE_LABELS: Record<string, string> = {

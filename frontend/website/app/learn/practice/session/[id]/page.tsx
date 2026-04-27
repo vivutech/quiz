@@ -21,6 +21,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { normalizeOptions } from '@/lib/quiz';
 import { ExplanationRenderer } from '@/components/learn/practice/ExplanationRenderer';
 
 const { Title, Paragraph, Text } = Typography;
@@ -42,20 +43,6 @@ type QuestionSnapshot = {
   correctAnswer?: unknown;
   explanation?: string | null;
 };
-
-/** Normalize options: convert array of strings → [{ key: 'A', label: '...' }] */
-function normalizeOptions(opts: QuestionSnapshot['options']): { key: string; label: string }[] {
-  if (!Array.isArray(opts) || opts.length === 0) return [];
-  // Already structured?
-  if (typeof opts[0] === 'object' && opts[0] !== null && 'key' in (opts[0] as object)) {
-    return opts as { key: string; label: string }[];
-  }
-  // Array of strings → use letters as keys
-  return (opts as string[]).map((label, i) => ({
-    key: String.fromCharCode(65 + i),
-    label,
-  }));
-}
 
 type SessionQuestion = {
   id: string;

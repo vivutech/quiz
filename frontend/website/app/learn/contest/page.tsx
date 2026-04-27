@@ -14,6 +14,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { pad2 } from '@/lib/quiz';
 import { PageHeader } from '@/components/learn/PageHeader';
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -75,8 +76,6 @@ function useCountdown(targetIso: string | null): {
     expired: diff <= 0,
   };
 }
-
-function pad2(n: number) { return n < 10 ? `0${n}` : String(n); }
 
 function fmtDateTime(iso: string) {
   return new Date(iso).toLocaleString('vi-VN', {

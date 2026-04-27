@@ -16,6 +16,7 @@ import { Alert, Button, Spin, Typography } from 'antd';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { normalizeOptions } from '@/lib/quiz';
 
 const { Text } = Typography;
 
@@ -60,17 +61,6 @@ type AnswerResult = {
   position: number;
   isCorrect: boolean | null;
 };
-
-function normalizeOptions(opts: QuestionSnapshot['options']): { key: string; label: string }[] {
-  if (!Array.isArray(opts) || opts.length === 0) return [];
-  if (typeof opts[0] === 'object' && opts[0] !== null && 'key' in (opts[0] as object)) {
-    return opts as { key: string; label: string }[];
-  }
-  return (opts as string[]).map((label, i) => ({
-    key: String.fromCharCode(65 + i),
-    label,
-  }));
-}
 
 export default function QuickTestRunnerPage() {
   const params = useParams();

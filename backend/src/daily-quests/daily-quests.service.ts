@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { DailyQuestStatus, DailyQuestType, PracticeMode, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { GamificationService } from '../gamification/gamification.service';
+import { todayDateOnly } from '../common/utils/quiz-grading.util';
 
 /**
  * Cấu hình quest mặc định mỗi ngày — 4 quest 1 user.
@@ -38,12 +39,6 @@ export const QUEST_CONFIG: Record<
 };
 
 const QUEST_ORDER: DailyQuestType[] = ['QUICK_TEST', 'PRACTICE_N', 'NEW_TOPIC', 'STREAK_KEEP'];
-
-function todayDateOnly(): Date {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
 
 @Injectable()
 export class DailyQuestsService {

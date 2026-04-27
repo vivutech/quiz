@@ -16,6 +16,7 @@ import { DailyQuestsService } from '../daily-quests/daily-quests.service';
 import { GamificationService } from '../gamification/gamification.service';
 import { MasteryService } from '../mastery/mastery.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { answerMatches, shuffle } from '../common/utils/quiz-grading.util';
 import {
   CreateTopicSessionDto,
   DifficultyMixDto,
@@ -30,33 +31,7 @@ const XP_PER_ANSWER = 1;
 const DEFAULT_DIFFICULTY_MIX: DifficultyMixDto = { EASY: 30, MEDIUM: 50, HARD: 20 };
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
-function shuffle<T>(arr: T[]): T[] {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
-function jsonEqual(a: unknown, b: unknown): boolean {
-  try {
-    return JSON.stringify(a) === JSON.stringify(b);
-  } catch {
-    return false;
-  }
-}
-
-/** So sánh đáp án — copy từ exam-attempts để giữ logic giống nhau. */
-function answerMatches(student: unknown, correct: unknown, qType?: QuestionType): boolean {
-  if (qType === 'MULTI_CHOICE' && Array.isArray(correct)) {
-    const s = Array.isArray(student) ? student : [];
-    const a = [...s].map(String).sort();
-    const b = [...correct].map(String).sort();
-    return JSON.stringify(a) === JSON.stringify(b);
-  }
-  return jsonEqual(student, correct);
-}
+// shuffle, jsonEqual, answerMatches: shared trong common/utils/quiz-grading.util.
 
 /** Snapshot câu hỏi để lưu kèm phiên (giữ nguyên dù câu gốc bị sửa sau này). */
 function buildSnapshot(q: Question): Prisma.InputJsonValue {

@@ -16,6 +16,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { pad2 } from '@/lib/quiz';
 
 // ── Types ──────────────────────────────────────────────────────────────────
 type ContestDetail = {
@@ -81,8 +82,6 @@ function useCountdown(targetIso: string | null) {
     expired: diff <= 0,
   };
 }
-function pad2(n: number) { return n < 10 ? `0${n}` : String(n); }
-
 const RANK_LABEL: Record<ContestDetail['rankCriteria'], string> = {
   SCORE: 'Điểm cao nhất → Thời gian ngắn nhất',
   TIME: 'Thời gian ngắn nhất → Điểm cao nhất',
