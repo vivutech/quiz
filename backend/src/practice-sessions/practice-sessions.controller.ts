@@ -62,6 +62,18 @@ export class PracticeSessionsController {
     return this.practice.createTopicSession(userId, dto);
   }
 
+  @Get('topics/recommended')
+  @ApiOperation({
+    summary: 'Top topic gợi ý ôn tiếp — dựa lịch sử 30d (weak topic ưu tiên)',
+  })
+  recommendedTopics(
+    @CurrentUser('id') userId: string,
+    @Query('limit') limit?: string,
+  ) {
+    const n = limit ? Math.min(20, Math.max(1, Number(limit))) : 4;
+    return this.practice.listRecommendedTopics(userId, n);
+  }
+
   @Get('wrong-review/count')
   @ApiOperation({
     summary: 'Số câu cần ôn lại hôm nay (cho widget trang chủ + nút "Ôn câu sai")',

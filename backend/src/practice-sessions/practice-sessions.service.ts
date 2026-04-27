@@ -149,6 +149,84 @@ export class PracticeSessionsService {
   }
 
   /**
+   * Topic được đề xuất ôn tiếp — dựa trên lịch sử 30 ngày.
+   *
+   * Trả về top N topic user đã ôn nhiều nhất, kèm accuracy + số câu đã làm.
+   * Được dùng cho tile "Chủ đề bạn nên ôn tiếp" trên home dashboard.
+   *
+   * Sort: ưu tiên topic có nhiều câu sai (accuracy thấp) + đã làm ≥ 5 câu;
+   * fallback sang topic làm nhiều nhất nếu user chưa có data đủ chín.
+   */
+  async listRecommendedTopics(userId: string, limit = 4) {
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+
+    const psqs = await this.prisma.practiceSessionQuestion.findMany({
+      where: {
+        session: { userId, startedAt: { gte: since } },
+        answeredAt: { not: null },
+      },
+      select: { questionSnapshot: true, isCorrect: true },
+    });
+
+    // Aggregate by topicId
+    const stats = new Map<string, { total: number; correct: number }>();
+    for (const psq of psqs) {
+      const snap = psq.questionSnapshot as Record<string, unknown> | null;
+      const tid = snap?.topicId as string | undefined;
+      if (!tid) continue;
+      const e = stats.get(tid) ?? { total: 0, correct: 0 };
+      e.total += 1;
+      if (psq.isCorrect === true) e.correct += 1;
+      stats.set(tid, e);
+    }
+
+    if (stats.size === 0) return [];
+
+    // Sort: weak topics (accuracy thấp & total ≥ 5) lên đầu, sau đó theo total desc
+    const ranked = Array.from(stats.entries())
+      .map(([id, s]) => ({
+        topicId: id,
+        total: s.total,
+        correct: s.correct,
+        accuracy: s.total > 0 ? Math.round((s.correct / s.total) * 100) : 0,
+        weak: s.total >= 5 && s.correct / s.total < 0.7,
+      }))
+      .sort((a, b) => {
+        if (a.weak !== b.weak) return a.weak ? -1 : 1; // weak first
+        return b.total - a.total; // then by activity
+      })
+      .slice(0, limit);
+
+    // Resolve topic + category names
+    const topicIds = ranked.map((r) => r.topicId);
+    const topics = await this.prisma.topic.findMany({
+      where: { id: { in: topicIds } },
+      select: {
+        id: true,
+        name: true,
+        category: { select: { id: true, name: true } },
+      },
+    });
+    const tmap = new Map(topics.map((t) => [t.id, t]));
+
+    return ranked
+      .map((r) => {
+        const t = tmap.get(r.topicId);
+        if (!t) return null;
+        return {
+          topicId: r.topicId,
+          topicName: t.name,
+          categoryId: t.category.id,
+          categoryName: t.category.name,
+          accuracy: r.accuracy,
+          doneCount: r.total,
+          weak: r.weak,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }
+
+  /**
    * Lấy danh sách category + topic + số câu hỏi mỗi topic (theo dept của user nếu cần).
    * Endpoint công khai cho học viên (không cần permission categories:read).
    * Chỉ trả các topic có ít nhất 1 câu hỏi.

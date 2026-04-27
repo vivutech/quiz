@@ -184,14 +184,40 @@ function SvgLineChart({ data }: { data: { label: string; count: number }[] }) {
   );
 }
 
-/* ── RECOMMENDED TOPICS (static mock) ───────────────────── */
+/* ── RECOMMENDED TOPICS — pick deterministic emoji per topicId ────────────── */
 
-const RECOMMEND_TOPICS = [
-  { icon: '💻', label: 'Tin học văn phòng',    accuracy: 78, doneCount: 15 },
-  { icon: '📊', label: 'Kế toán cơ bản',       accuracy: 72, doneCount: 12 },
-  { icon: '⚖️', label: 'Pháp lý – Quy định',   accuracy: 68, doneCount:  9 },
-  { icon: '📝', label: 'Anh văn chuyên ngành', accuracy: 75, doneCount: 10 },
-];
+const TOPIC_EMOJI_POOL = ['📚', '💡', '🎯', '🧠', '⚖️', '📊', '💻', '📝', '🔬', '🌐', '🎨', '🏛️'];
+
+function emojiForTopic(topicId: string): string {
+  let h = 0;
+  for (const c of topicId) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return TOPIC_EMOJI_POOL[h % TOPIC_EMOJI_POOL.length];
+}
+
+type RecommendedTopic = {
+  topicId: string;
+  topicName: string;
+  categoryId: string;
+  categoryName: string;
+  accuracy: number;
+  doneCount: number;
+  weak: boolean;
+};
+
+type LeaderboardEntry = {
+  rank: number;
+  userId: string;
+  fullName: string;
+  departmentName: string | null;
+  score: number;
+  isMe: boolean;
+};
+
+type LeaderboardResult = {
+  rows: LeaderboardEntry[];
+  me: LeaderboardEntry | null;
+  total: number;
+};
 
 /* ── Component ───────────────────────────────────────────── */
 
@@ -217,11 +243,17 @@ export default function LearnDashboardPage() {
     | null
   >(null);
 
+  // Recommended topics for "Chủ đề bạn nên ôn tiếp" tile (real data, 30d history).
+  const [recommendedTopics, setRecommendedTopics] = useState<RecommendedTopic[]>([]);
+
+  // Real leaderboard for "Xếp hạng" tile — top 5 + isMe highlight.
+  const [leaderboard, setLeaderboard] = useState<LeaderboardResult | null>(null);
+
   /* ── data load ── */
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [examsRes, attemptsRes, userRes, contestsRes, gamRes, questRes, qtRes] = await Promise.allSettled([
+      const [examsRes, attemptsRes, userRes, contestsRes, gamRes, questRes, qtRes, topicsRes, lbRes] = await Promise.allSettled([
         apiFetch<ExamBrief[]>('/exams'),
         apiFetch<AttemptBrief[]>('/attempts/me'),
         apiFetch<UserProfile>('/users/me'),
@@ -233,6 +265,8 @@ export default function LearnDashboardPage() {
           | { state: 'inProgress'; sessionId: string }
           | { state: 'completed'; sessionId: string; correctCount: number; totalQuestions: number; bonusXp: number }
         >('/quick-test/today'),
+        apiFetch<RecommendedTopic[]>('/practice/sessions/topics/recommended?limit=4'),
+        apiFetch<LeaderboardResult>('/leaderboards/overall?period=30d&limit=5'),
       ]);
       setExams(examsRes.status === 'fulfilled' ? examsRes.value : []);
       setAttempts(attemptsRes.status === 'fulfilled' ? attemptsRes.value : []);
@@ -245,6 +279,8 @@ export default function LearnDashboardPage() {
       setGamification(gamRes.status === 'fulfilled' ? gamRes.value : null);
       setQuests(questRes.status === 'fulfilled' ? questRes.value : []);
       setQuickTest(qtRes.status === 'fulfilled' ? qtRes.value : null);
+      setRecommendedTopics(topicsRes.status === 'fulfilled' ? topicsRes.value : []);
+      setLeaderboard(lbRes.status === 'fulfilled' ? lbRes.value : null);
     } finally {
       setLoading(false);
     }
@@ -372,44 +408,22 @@ export default function LearnDashboardPage() {
     });
   }, [attempts]);
 
-  /* Leaderboard mock */
-  const leaderboard = useMemo(() => {
-    const myXp = stats.completed * 100 + (stats.avgScore ?? 0) * 5;
-    return [
-      { id: 'u1', name: 'Trần Minh An',    xp: myXp + 420, rank: 1 },
-      { id: 'u2', name: 'Nguyễn Thu Bình', xp: myXp + 180, rank: 2 },
-      { id: 'me', name: displayName,        xp: myXp,       rank: 3 },
-      { id: 'u3', name: 'Phạm Hoàng Cường', xp: Math.max(0, myXp - 95),  rank: 4 },
-      { id: 'u4', name: 'Lê Quỳnh Dao',    xp: Math.max(0, myXp - 220), rank: 5 },
-    ];
-  }, [stats, displayName]);
-
-  /* XP progress to next level */
-  const { myXp, xpPct } = useMemo(() => {
-    const xp    = stats.completed * 100 + (stats.avgScore ?? 0) * 5;
-    const floor = Math.floor(xp / 500) * 500;
-    const pct   = Math.round(((xp - floor) / 500) * 100);
-    return { myXp: xp, xpPct: pct };
-  }, [stats]);
-
-  /* streak */
-  const streak = useMemo(() => {
-    let s = 0;
-    const now = new Date();
-    for (let i = 0; i < 30; i++) {
-      const d = new Date(now);
-      d.setDate(d.getDate() - i);
-      const hasAttempt = attempts.some(a => {
-        const da = new Date(a.startTime);
-        return da.getFullYear() === d.getFullYear() &&
-               da.getMonth()    === d.getMonth()    &&
-               da.getDate()     === d.getDate();
-      });
-      if (!hasAttempt && i > 0) break;
-      if (hasAttempt) s++;
+  /* Leaderboard rows + me — real data from /leaderboards/overall */
+  const leaderboardRows = useMemo<LeaderboardEntry[]>(() => {
+    if (!leaderboard) return [];
+    // Backend đã sort + đánh rank; merge `me` vào top nếu user nằm ngoài top-N
+    const rows = leaderboard.rows.slice();
+    if (leaderboard.me && !rows.some((r) => r.isMe)) {
+      rows.push(leaderboard.me);
     }
-    return s;
-  }, [attempts]);
+    return rows.slice(0, 5);
+  }, [leaderboard]);
+
+  /* XP / streak — single source of truth là gamification API (không tự tính nữa) */
+  const myXp = gamification?.totalXp ?? 0;
+  const xpPct = gamification?.percentToNext ?? 0;
+  const xpToNextThreshold = (gamification?.xpToNext ?? 100) - (gamification?.xpInLevel ?? 0);
+  const streak = gamification?.streakDays ?? 0;
 
   /* weekly goal */
   const weeklyDone = useMemo(() => {
@@ -877,8 +891,10 @@ export default function LearnDashboardPage() {
 
           <div className="bentoAchieveXp">
             <div className="bentoAchieveXpHead">
-              <span>✨ {myXp} XP</span>
-              <span className="bentoAchieveXpNext">Cấp tiếp: {Math.ceil(myXp / 500) * 500} XP</span>
+              <span>✨ {myXp} XP · Lv.{gamification?.level ?? 1}</span>
+              <span className="bentoAchieveXpNext">
+                Còn {Math.max(0, xpToNextThreshold)} XP lên cấp
+              </span>
             </div>
             <Progress
               percent={xpPct}
@@ -890,16 +906,18 @@ export default function LearnDashboardPage() {
           </div>
 
           <div className="bentoAchieveLboardHead">
-            <span>Xếp hạng lớp</span>
+            <span>Xếp hạng (30 ngày)</span>
             <Link href="/learn/leaderboard" className="bentoTileLink">
               Xem bảng xếp hạng
             </Link>
           </div>
           <div className="bentoAchieveLboard">
-            {leaderboard.slice(0, 3).map(entry => (
+            {leaderboardRows.length === 0 ? (
+              <div className="bentoEmptyInline">Chưa có dữ liệu BXH</div>
+            ) : leaderboardRows.slice(0, 3).map(entry => (
               <div
-                key={entry.id}
-                className={`bentoLeaderRow${entry.id === 'me' ? ' bentoLeaderRowMe' : ''}`}
+                key={entry.userId}
+                className={`bentoLeaderRow${entry.isMe ? ' bentoLeaderRowMe' : ''}`}
               >
                 <span className={`bentoLeaderRank${entry.rank <= 3 ? ' bentoLeaderRankTop' : ''}`}>
                   {entry.rank === 1 ? '🥇' : entry.rank === 2 ? '🥈' : entry.rank === 3 ? '🥉' : entry.rank}
@@ -908,18 +926,18 @@ export default function LearnDashboardPage() {
                   size={26}
                   style={{
                     flexShrink: 0,
-                    background: entry.id === 'me' ? 'var(--brand, #1d8fcf)' : 'rgba(15,23,42,0.08)',
-                    color: entry.id === 'me' ? '#fff' : 'rgba(15,23,42,0.6)',
+                    background: entry.isMe ? 'var(--brand, #1d8fcf)' : 'rgba(15,23,42,0.08)',
+                    color: entry.isMe ? '#fff' : 'rgba(15,23,42,0.6)',
                     fontSize: 11,
                     fontWeight: 600,
                   }}
                 >
-                  {entry.name.charAt(0).toUpperCase()}
+                  {entry.fullName.charAt(0).toUpperCase()}
                 </Avatar>
                 <span className="bentoLeaderName">
-                  {entry.id === 'me' ? `${entry.name} (bạn)` : entry.name}
+                  {entry.isMe ? `${entry.fullName} (bạn)` : entry.fullName}
                 </span>
-                <span className="bentoLeaderXp">{entry.xp} XP</span>
+                <span className="bentoLeaderXp">{Math.round(entry.score)} điểm</span>
               </div>
             ))}
           </div>
@@ -932,31 +950,54 @@ export default function LearnDashboardPage() {
               <BulbOutlined />
               <span>Chủ đề bạn nên ôn tiếp</span>
             </span>
-            <Link href="/learn/practice" className="bentoTileLink">
-              Xem tất cả
+            <Link href="/learn/practice/setup" className="bentoTileLink">
+              Tạo phiên ôn
             </Link>
           </div>
-          <div className="bentoTopicsGrid">
-            {RECOMMEND_TOPICS.map(t => (
-              <div
-                key={t.label}
-                className="bentoTopicCard"
-                role="button"
-                tabIndex={0}
-              >
-                <span className="bentoTopicIcon" aria-hidden>{t.icon}</span>
-                <div className="bentoTopicBody">
-                  <div className="bentoTopicLabel">{t.label}</div>
-                  <div className="bentoTopicStats">
-                    Tỉ lệ đúng: <strong>{t.accuracy}%</strong>
-                    <span aria-hidden> · </span>
-                    {t.doneCount} đề đã làm
+          {recommendedTopics.length === 0 ? (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={
+                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                  Chưa có dữ liệu — hãy ôn vài câu để hệ thống gợi ý chủ đề phù hợp
+                </Typography.Text>
+              }
+              style={{ padding: '12px 0' }}
+            />
+          ) : (
+            <div className="bentoTopicsGrid">
+              {recommendedTopics.map(t => (
+                <Link
+                  key={t.topicId}
+                  href={`/learn/practice/setup?totalQuestions=10`}
+                  className="bentoTopicCard"
+                >
+                  <span className="bentoTopicIcon" aria-hidden>
+                    {t.weak ? '🎯' : emojiForTopic(t.topicId)}
+                  </span>
+                  <div className="bentoTopicBody">
+                    <div className="bentoTopicLabel">
+                      {t.topicName}
+                      {t.weak && (
+                        <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: '#dc2626' }}>
+                          · YẾU
+                        </span>
+                      )}
+                    </div>
+                    <div className="bentoTopicStats">
+                      <span style={{ color: t.accuracy >= 70 ? '#15803d' : t.accuracy >= 50 ? '#a16207' : '#dc2626' }}>
+                        {t.accuracy}%
+                      </span>{' '}
+                      đúng <span aria-hidden> · </span>
+                      {t.doneCount} câu đã làm <span aria-hidden> · </span>
+                      <span style={{ color: '#64748b' }}>{t.categoryName}</span>
+                    </div>
                   </div>
-                </div>
-                <RightOutlined className="bentoTopicArrow" aria-hidden />
-              </div>
-            ))}
-          </div>
+                  <RightOutlined className="bentoTopicArrow" aria-hidden />
+                </Link>
+              ))}
+            </div>
+          )}
         </section>
 
       </div>
