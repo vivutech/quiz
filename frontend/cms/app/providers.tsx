@@ -1,12 +1,17 @@
 'use client';
 
+// Patch antd v5 cho React 19 — phải import TRƯỚC AntdRegistry/antd để
+// unstableSetRender áp dụng kịp, nếu không sẽ thấy warning
+// "[Ant Design CSS-in-JS] cleanup function after unmount".
 import '@ant-design/v5-patch-for-react-19';
+import { AntdRegistry } from '@ant-design/nextjs-registry';
 import { App, ConfigProvider } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import React from 'react';
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
+    <AntdRegistry>
     <ConfigProvider
       locale={viVN}
       theme={{
@@ -113,5 +118,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
     >
       <App>{children}</App>
     </ConfigProvider>
+    </AntdRegistry>
   );
 }
