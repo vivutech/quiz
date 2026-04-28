@@ -21,7 +21,6 @@ import { apiFetch } from '@/lib/api';
 import { formatExamAvailability, isAttemptStillActive } from '@/lib/learn-exam';
 import { pad2 } from '@/lib/quiz';
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
-import { DailyQuestWidget } from '@/components/learn/practice/DailyQuestWidget';
 import { TodayHero } from '@/components/learn/home/TodayHero';
 import { DailyActionsRow } from '@/components/learn/home/DailyActionsRow';
 
@@ -47,7 +46,7 @@ type AttemptBrief = {
   startTime: string;
   endTime: string | null;
   totalScore: string | null;
-  exam: { title: string; timeLimitMins?: number | null };
+  exam: { id: string; title: string; timeLimitMins?: number | null };
 };
 
 type UserProfile = {
@@ -363,7 +362,9 @@ export default function LearnDashboardPage() {
       if (activeTab === 'topic' && e.type && e.type !== 'PRACTICE') return false;
       if (activeTab === 'exam' && e.type && e.type !== 'MOCK') return false;
       if (activeTab === 'inprogress') {
-        const inProg = attempts.some(a => a.exam.title === e.title && a.status === 'IN_PROGRESS');
+        // Match by examId — multiple exams can share a title, matching on
+        // title would collapse them and falsely promote unrelated attempts.
+        const inProg = attempts.some(a => a.exam.id === e.id && a.status === 'IN_PROGRESS');
         if (!inProg) return false;
       }
       if (selectedDept !== 'ALL') {
@@ -416,8 +417,9 @@ export default function LearnDashboardPage() {
 
   // First exam never attempted — for "Đề mới" priority
   const newExam = useMemo(() => {
-    const attemptedTitles = new Set(attempts.map((a) => a.exam.title));
-    return exams.find((e) => !attemptedTitles.has(e.title)) ?? null;
+    // Match by examId — title can collide across exams.
+    const attemptedExamIds = new Set(attempts.map((a) => a.exam.id));
+    return exams.find((e) => !attemptedExamIds.has(e.id)) ?? null;
   }, [exams, attempts]);
 
   // Has any activity today? — for streak-keep priority

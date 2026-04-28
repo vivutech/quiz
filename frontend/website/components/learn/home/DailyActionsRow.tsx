@@ -25,7 +25,21 @@ import {
   ThunderboltOutlined,
 } from '@ant-design/icons';
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import type { FocusEvent, MouseEvent, ReactNode } from 'react';
+
+/** Card hover/focus helpers. Both mouse hover AND keyboard focus trigger the
+ *  same lift effect — without onFocus, tab-navigated users got no
+ *  affordance that the card was active. */
+function liftCardActive(e: MouseEvent<HTMLAnchorElement> | FocusEvent<HTMLAnchorElement>) {
+  e.currentTarget.style.boxShadow = 'var(--shadow-raised)';
+  e.currentTarget.style.transform = 'translateY(-1px)';
+  e.currentTarget.style.borderColor = 'rgba(29, 143, 207, 0.45)';
+}
+function liftCardRest(e: MouseEvent<HTMLAnchorElement> | FocusEvent<HTMLAnchorElement>) {
+  e.currentTarget.style.boxShadow = 'var(--shadow-flat)';
+  e.currentTarget.style.transform = 'translateY(0)';
+  e.currentTarget.style.borderColor = 'var(--border-subtle)';
+}
 
 interface DailyActionsRowProps {
   /** Number of practice attempts completed by user (lifetime / aggregate). */
@@ -92,16 +106,10 @@ function Practice10Card() {
                      transform var(--duration-base) var(--ease-out),
                      border-color var(--duration-base) var(--ease-out)`,
       }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.boxShadow = 'var(--shadow-raised)';
-        e.currentTarget.style.transform = 'translateY(-1px)';
-        e.currentTarget.style.borderColor = 'rgba(29, 143, 207, 0.45)';
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.boxShadow = 'var(--shadow-flat)';
-        e.currentTarget.style.transform = 'translateY(0)';
-        e.currentTarget.style.borderColor = 'var(--border-subtle)';
-      }}
+      onMouseEnter={liftCardActive}
+      onMouseLeave={liftCardRest}
+      onFocus={liftCardActive}
+      onBlur={liftCardRest}
     >
       {/* Decorative top stripe — pure brand (action card) */}
       <div
@@ -325,16 +333,10 @@ function OverviewCard({
                      transform var(--duration-base) var(--ease-out),
                      border-color var(--duration-base) var(--ease-out)`,
       }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.boxShadow = 'var(--shadow-raised)';
-        e.currentTarget.style.transform = 'translateY(-1px)';
-        e.currentTarget.style.borderColor = 'rgba(29, 143, 207, 0.45)';
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.boxShadow = 'var(--shadow-flat)';
-        e.currentTarget.style.transform = 'translateY(0)';
-        e.currentTarget.style.borderColor = 'var(--border-subtle)';
-      }}
+      onMouseEnter={liftCardActive}
+      onMouseLeave={liftCardRest}
+      onFocus={liftCardActive}
+      onBlur={liftCardRest}
     >
       {/* Decorative top stripe — editorial brand accent (matches TodayHero eyebrow) */}
       <div
@@ -448,11 +450,13 @@ function OverviewCard({
           </span>
         </div>
 
-        {/* Slim segmented bar — 1 segment per goal-unit; filled = done */}
+        {/* Slim segmented bar — 1 segment per goal-unit; filled = done.
+            Defensive: if a caller passes weeklyGoal <= 0 we'd end up with
+            `repeat(0, 1fr)` which is invalid CSS — fall back to 1 segment. */}
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: `repeat(${weeklyGoal}, 1fr)`,
+            gridTemplateColumns: `repeat(${Math.max(1, weeklyGoal)}, 1fr)`,
             gap: 3,
           }}
           role="progressbar"

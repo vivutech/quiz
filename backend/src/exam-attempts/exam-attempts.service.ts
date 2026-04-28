@@ -482,7 +482,12 @@ export class ExamAttemptsService {
     return this.findOne(attemptId, _graderId, 'TEACHER');
   }
 
-  /** Hết giờ làm bài (theo time_limit_mins của đề) → EXPIRED */
+  /**
+   * Hết giờ làm bài (theo time_limit_mins của đề). Auto-submit (chấm trắc
+   * nghiệm + chuyển sang COMPLETED hoặc PENDING_GRADING nếu có ESSAY).
+   * Không ghi EXPIRED status mới — branch ở saveAnswers/submit dưới giữ lại
+   * cho legacy data (từ trước thay đổi behaviour).
+   */
   private async applyAttemptExpiryIfOverdue(attemptId: string): Promise<void> {
     const row = await this.prisma.examAttempt.findUnique({
       where: { id: attemptId },
