@@ -6,13 +6,14 @@ import {
   GlobalOutlined,
   TrophyOutlined,
 } from '@ant-design/icons';
-import { App, Card, Select, Skeleton, Tabs, Typography } from 'antd';
+import { App, Card, Select, Skeleton, Tabs } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { LeaderboardTable } from '@/components/learn/leaderboard/LeaderboardTable';
 import { LockedLeaderboardCard } from '@/components/learn/leaderboard/LockedLeaderboardCard';
 import { PeriodFilter } from '@/components/learn/leaderboard/PeriodFilter';
 import { PodiumTop3 } from '@/components/learn/leaderboard/PodiumTop3';
+import { PageHero, PageShell } from '@/components/learn/shell';
 import type {
   AvailableContest,
   AvailableExam,
@@ -119,21 +120,15 @@ export default function LeaderboardPage() {
   const isGated = scope === 'contest' && contestData?.gated === true;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* Header */}
-      <div>
-        <Typography.Title
-          level={3}
-          style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}
-        >
-          <TrophyOutlined style={{ color: '#f59e0b' }} />
-          Bảng xếp hạng
-        </Typography.Title>
-        <Typography.Text type="secondary">
-          So tài với học viên khác — điểm thi, tỉ lệ đúng và thành tích cuộc thi.
-        </Typography.Text>
-      </div>
+    <PageShell>
+      <PageHero
+        icon={<TrophyOutlined />}
+        eyebrow="THÀNH TÍCH"
+        title="Bảng xếp hạng"
+        subtitle="So tài với học viên khác — điểm thi, tỉ lệ đúng và thành tích cuộc thi."
+      />
 
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
       {/* Scope tabs */}
       <Tabs
         activeKey={scope}
@@ -307,6 +302,7 @@ export default function LeaderboardPage() {
           </div>
         </Card>
       )}
-    </div>
+      </div>
+    </PageShell>
   );
 }

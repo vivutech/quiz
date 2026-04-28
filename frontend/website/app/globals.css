@@ -51,11 +51,11 @@ body {
      PHASE 1 — UNIFIED DESIGN TOKENS
      ────────────────────────────────────────────────────────────────────────
      New system replacing 8 max-widths, 9 border-radius values, 45+ hardcoded
-     #1d8fcf, and 3 CSS naming schemes (lp* / mx* / examWelcome*).
+     #1d8fcf, and 3 CSS naming schemes (lp-, mx-, examWelcome- prefixed).
 
      Old tokens above are kept for backward compatibility — pages will be
-     migrated to use these in Phase 2-5. Do NOT introduce new lp* / mx* /
-     examWelcome* classes; use these tokens instead.
+     migrated to use these in Phase 2-5. Do NOT introduce new lp-, mx-, or
+     examWelcome- prefixed classes; use these tokens instead.
      ════════════════════════════════════════════════════════════════════════ */
 
   /* ── Brand semantic ─────────────────────────────────────────────────── */
@@ -3345,82 +3345,9 @@ body {
   padding-inline: 10px;
 }
 
-/* ═══════════════════════════════════════════════════════════════════════════
-   Compact page header — dùng cho /learn/practice, /learn/exams, /learn/contest
-   Mobile-first: giảm chiều cao, icon nhỏ hơn, subtitle có thể ẩn/rút gọn để
-   header + bộ lọc không chiếm hết khung hình khi mở trên điện thoại.
-   ═════════════════════════════════════════════════════════════════════════ */
-.lpHeader {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: var(--r-lg);
-  margin-bottom: 12px;
-  border: 1px solid var(--learn-border);
-  background: #ffffff;
-}
-.lpHeaderIcon {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--r-md);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-  flex-shrink: 0;
-}
-.lpHeaderBody {
-  min-width: 0;
-  flex: 1;
-}
-.lpHeaderTitle {
-  margin: 0;
-  /* Tăng heading để phần "Tên trang / Tên đề" nổi bật hơn. */
-  font-size: 19px;
-  line-height: 1.2;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  color: var(--ink-800);
-}
-.lpHeaderSub {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  line-height: 1.35;
-  color: var(--ink-500);
-  /* Giới hạn 1 dòng trên mobile, ellipsis để không chiếm dọc */
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.lpShellPad {
-  padding: 12px 14px 24px;
-}
-
-/* Màn rộng: header có thể thoáng hơn một chút */
-@media (min-width: 768px) {
-  .lpHeader {
-    gap: 14px;
-    padding: 14px 18px;
-    margin-bottom: 16px;
-  }
-  .lpHeaderIcon {
-    width: 42px;
-    height: 42px;
-    font-size: 20px;
-  }
-  .lpHeaderTitle {
-    font-size: 22px;
-  }
-  .lpHeaderSub {
-    font-size: 13px;
-    -webkit-line-clamp: 2;
-  }
-  .lpShellPad {
-    padding: 16px 16px 28px;
-  }
-}
+/* Phase 5 cleanup: removed orphaned .lpHeader / .lpHeaderIcon /
+   .lpHeaderBody / .lpHeaderTitle / .lpHeaderSub / .lpShellPad rules.
+   Replaced by PageShell + PageHero in Phase 2. */
 
 /* ═══════════════════════════════════════════════════════════════════════════
    MOBILE COMPACTNESS PASS — header + bộ lọc không chiếm hết khung màn hình.
@@ -3513,30 +3440,6 @@ body {
     font-size: 14px !important;
   }
 
-  /* Practice / Contest / Exams page header */
-  .lpHeader {
-    padding: 10px 12px !important;
-    margin-bottom: 10px !important;
-    border-radius: 12px !important;
-    gap: 10px !important;
-  }
-  .lpHeaderIcon {
-    width: 32px !important;
-    height: 32px !important;
-    font-size: 16px !important;
-    border-radius: 8px !important;
-  }
-  .lpHeaderTitle {
-    font-size: 16px !important;
-    line-height: 1.2 !important;
-  }
-  .lpHeaderSub {
-    font-size: 11.5px !important;
-    margin-top: 1px !important;
-  }
-  .lpShellPad {
-    padding: 10px 12px 20px !important;
-  }
 }
 
 @media (max-width: 420px) {
@@ -3558,23 +3461,9 @@ body {
     padding: 5px 11px !important;
     font-size: 11.5px !important;
   }
-  .lpHeaderSub {
-    display: none !important;
-  }
 }
 
-/* Segmented sort (practice/exams/contest) — trên mobile bớt cao & chữ bớt to */
-@media (max-width: 640px) {
-  .lpShellPad .ant-segmented {
-    padding: 2px !important;
-  }
-  .lpShellPad .ant-segmented .ant-segmented-item-label {
-    padding-inline: 6px !important;
-    min-height: 28px !important;
-    line-height: 28px !important;
-    font-size: 11.5px !important;
-  }
-}
+/* Phase 5 cleanup: removed orphaned .lpShellPad mobile segmented overrides. */
 
 /* =============================================
    NOTIFICATION BELL — popover + list rows
@@ -3739,48 +3628,8 @@ body {
    NOTIFICATIONS PAGE — /learn/notifications
    ============================================= */
 
-.notifPage {
-  max-width: 880px;
-  margin: 0 auto;
-  padding: 20px 16px 48px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.notifPageHead {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.notifPageHeadLeft {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  min-width: 0;
-}
-
-.notifPageIcon {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, rgba(29, 143, 207, 0.12), rgba(29, 143, 207, 0.04));
-  color: var(--brand-primary, #1d8fcf);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 20px;
-  flex-shrink: 0;
-}
-
-.notifPageTitle.ant-typography {
-  margin: 0 0 2px !important;
-  font-size: 20px !important;
-  line-height: 1.25 !important;
-}
+/* Phase 5 cleanup: removed orphaned .notifPage / .notifPageHead* /
+   .notifPageIcon / .notifPageTitle rules. Replaced by PageShell + PageHero. */
 
 .notifPageToolbar {
   overflow-x: auto;
@@ -3797,14 +3646,6 @@ body {
   border-radius: 14px;
   min-height: 220px;
   overflow: hidden;
-}
-
-.notifPageLoading,
-.notifPageEmpty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 48px 16px;
 }
 
 .notifPageRows {
@@ -3916,20 +3757,6 @@ body {
 }
 
 @media (max-width: 640px) {
-  .notifPage {
-    padding: 14px 12px 36px;
-  }
-  .notifPageHead {
-    gap: 12px;
-  }
-  .notifPageIcon {
-    width: 38px;
-    height: 38px;
-    font-size: 18px;
-  }
-  .notifPageTitle.ant-typography {
-    font-size: 18px !important;
-  }
   .notifRow {
     padding: 12px 12px 12px 26px;
   }
@@ -4286,190 +4113,13 @@ body {
 }
 
 /* ═════════════════════════════════════════════════════════════════════════
-   COMMAND PANEL — unified compact dashboard (replaces 3 stacked cards)
-   Editorial direction: wide horizontal strip · brand-cyan vertical accent
-   on left · generous typography · single visual unit instead of 3 boxes
+   COMMAND PANEL — Phase 3b cleanup
+   The .cmdPanel + .cmdPanelInner + .cmdPanelTop + .cmdPanelGreet* +
+   .cmdPanelLevel* + .cmdPanelCta* rules were removed when the home
+   restructured to use TodayHero (components/learn/home/TodayHero.tsx).
+   The Tier 2 stat strip below (.cmdPanelStats + .cmdStat*) is still in use.
    ═════════════════════════════════════════════════════════════════════════ */
 
-.cmdPanel {
-  grid-column: span 12;
-  position: relative;
-  background: #ffffff;
-  border: 1px solid var(--hairline);
-  border-radius: var(--bento-radius);
-  overflow: hidden;
-  box-shadow: var(--shadow-sm);
-  transition: border-color 200ms ease, box-shadow 200ms ease;
-}
-.cmdPanel:hover {
-  border-color: rgba(15, 23, 42, 0.12);
-  box-shadow: var(--shadow-md);
-}
-/* Brand-cyan vertical accent on the left — visual anchor */
-.cmdPanel::before {
-  content: '';
-  position: absolute;
-  left: 0; top: 0; bottom: 0;
-  width: 4px;
-  background: linear-gradient(180deg, var(--brand) 0%, var(--brand-strong) 100%);
-}
-/* Subtle radial glow top-right for depth */
-.cmdPanel::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at 95% 0%, rgba(29, 143, 207, 0.06) 0%, transparent 40%);
-  pointer-events: none;
-}
-
-.cmdPanelInner {
-  position: relative;
-  padding: 22px 28px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  z-index: 1;
-}
-
-/* ── Top row: greeting · level · CTAs ─────────────────────────────────── */
-.cmdPanelTop {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  flex-wrap: wrap;
-}
-
-.cmdPanelGreet {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.cmdPanelGreetEmoji {
-  font-size: 32px;
-  line-height: 1;
-  flex-shrink: 0;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.06));
-}
-.cmdPanelGreetText {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.cmdPanelGreetTime {
-  font-size: 13px;
-  color: var(--muted);
-  font-weight: 500;
-  letter-spacing: 0.01em;
-}
-.cmdPanelTitle {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--ink);
-  line-height: 1.2;
-  letter-spacing: -0.015em;
-}
-
-/* Level / streak chip — clickable → daily quest */
-.cmdPanelLevel {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 14px 8px 8px;
-  background: linear-gradient(135deg, rgba(29, 143, 207, 0.08) 0%, rgba(29, 143, 207, 0.02) 100%);
-  border: 1px solid rgba(29, 143, 207, 0.18);
-  border-radius: 999px;
-  text-decoration: none;
-  color: var(--ink);
-  flex-shrink: 0;
-  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
-}
-.cmdPanelLevel:hover {
-  transform: translateY(-1px);
-  border-color: rgba(29, 143, 207, 0.4);
-  box-shadow: 0 4px 12px -4px rgba(29, 143, 207, 0.25);
-  color: var(--ink) !important;
-}
-.cmdPanelLevelBadge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, var(--brand) 0%, var(--brand-strong) 100%);
-  color: #fff;
-  font-weight: 800;
-  font-size: 14px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  letter-spacing: 0.02em;
-  box-shadow: 0 2px 6px -1px rgba(29, 143, 207, 0.3);
-  font-variant-numeric: tabular-nums;
-}
-.cmdPanelLevelInfo {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  line-height: 1.2;
-  padding-right: 4px;
-}
-.cmdPanelLevelXp {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.cmdPanelLevelXp span {
-  font-size: 10px;
-  color: var(--muted);
-  font-weight: 500;
-  margin-left: 2px;
-}
-.cmdPanelLevelStreak {
-  font-size: 11px;
-  color: var(--muted);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
-.cmdPanelCtas {
-  display: flex;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.cmdPanel .cmdPanelCtaPrimary.ant-btn {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: #fff;
-  border-radius: 10px;
-  font-weight: 600;
-  font-size: 14px;
-  height: 42px;
-  padding: 0 22px;
-  letter-spacing: 0.01em;
-  box-shadow: 0 4px 12px -4px rgba(29, 143, 207, 0.4);
-}
-.cmdPanel .cmdPanelCtaPrimary.ant-btn:hover {
-  background: var(--brand-strong) !important;
-  border-color: var(--brand-strong) !important;
-  box-shadow: 0 6px 16px -4px rgba(29, 143, 207, 0.5);
-}
-.cmdPanel .cmdPanelCtaGhost.ant-btn {
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  color: var(--ink);
-  border-radius: 10px;
-  font-weight: 500;
-  font-size: 14px;
-  height: 42px;
-  padding: 0 18px;
-}
-.cmdPanel .cmdPanelCtaGhost.ant-btn:hover {
-  background: var(--wash) !important;
-  border-color: rgba(15, 23, 42, 0.18) !important;
-  color: var(--ink) !important;
-}
 
 /* ── Bottom row: 4 inline stats ────────────────────────────────────── */
 .cmdPanelStats {
@@ -4595,10 +4245,6 @@ body {
 
 /* ── Responsive: stack to 2-col then 1-col on mobile ─────────────────── */
 @media (max-width: 1024px) {
-  .cmdPanelTop {
-    gap: 16px;
-  }
-  .cmdPanelTitle { font-size: 20px; }
   .cmdPanelStats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -4612,12 +4258,6 @@ body {
 }
 
 @media (max-width: 640px) {
-  .cmdPanelInner { padding: 16px 18px 14px; }
-  .cmdPanelTop { flex-direction: column; align-items: stretch; }
-  .cmdPanelLevel, .cmdPanelCtas { align-self: flex-start; }
-  .cmdPanelCtas { width: 100%; }
-  .cmdPanel .cmdPanelCtaPrimary.ant-btn,
-  .cmdPanel .cmdPanelCtaGhost.ant-btn { flex: 1; }
   .cmdPanelStats {
     grid-template-columns: 1fr;
     margin: 0 -18px -14px;
@@ -4631,189 +4271,6 @@ body {
   .cmdStat:last-child { border-bottom: none; }
 }
 
-/* ─── DAILY ACTIONS ROW (span 12) ───
-   Container 2 cột (Quick Test + Ôn nhanh 10 câu) trên desktop, xếp dọc trên mobile.
-   Mỗi widget cùng cấu trúc DOM (.qtWidgetLink + .qtWidgetIcon/Body/Cta) nhưng khác
-   palette để user nhận biết: amber = daily challenge, blue = practice shortcut.
-*/
-.dailyActionsRow {
-  grid-column: span 12;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  margin-top: 4px;
-}
-@media (max-width: 720px) {
-  .dailyActionsRow { grid-template-columns: 1fr; }
-}
-
-.qtWidgetLink {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 18px;
-  border-radius: 16px;
-  text-decoration: none;
-  transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
-  position: relative;
-  overflow: hidden;
-}
-.qtWidgetLink:hover {
-  transform: translateY(-1px);
-}
-/* — Active state (chưa làm hôm nay) — warm amber CTA */
-.qtWidgetActive {
-  background: linear-gradient(135deg, #fef3c7 0%, #fed7aa 100%);
-  border: 1px solid #fbbf24;
-  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.12);
-}
-.qtWidgetActive:hover {
-  box-shadow: 0 6px 20px rgba(245, 158, 11, 0.22);
-  border-color: #f59e0b;
-}
-.qtWidgetActive::before {
-  content: '⚡';
-  position: absolute;
-  top: -10px;
-  right: -10px;
-  font-size: 110px;
-  line-height: 1;
-  opacity: 0.05;
-  transform: rotate(-15deg);
-  pointer-events: none;
-}
-/* — In progress — warning amber */
-.qtWidgetInProgress {
-  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
-  border: 1px solid #f59e0b;
-  border-left: 4px solid #f59e0b;
-}
-/* — Done — calmer green-tinted neutral */
-.qtWidgetDone {
-  background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%);
-  border: 1px solid #86efac;
-}
-.qtWidgetIcon {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.7);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-  flex-shrink: 0;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
-}
-.qtWidgetDone .qtWidgetIcon { background: #fff; }
-.qtWidgetBody {
-  flex: 1;
-  min-width: 0;
-}
-.qtWidgetTitle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  font-size: 15px;
-  font-weight: 700;
-  color: #0f172a;
-  margin-bottom: 2px;
-}
-.qtWidgetBadge {
-  display: inline-block;
-  background: #f59e0b;
-  color: #fff;
-  font-size: 10px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 6px;
-  letter-spacing: 0.5px;
-}
-.qtWidgetScore {
-  display: inline-block;
-  background: #15803d;
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 3px 9px;
-  border-radius: 6px;
-  letter-spacing: 0.3px;
-}
-.qtWidgetSub {
-  font-size: 13px;
-  color: #475569;
-  line-height: 1.4;
-}
-.qtWidgetSub strong { color: #92400e; font-weight: 700; }
-.qtWidgetDone .qtWidgetSub strong { color: #15803d; }
-.qtWidgetCta {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: #f59e0b;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 700;
-  padding: 10px 18px;
-  border-radius: 10px;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.qtWidgetCtaWarn {
-  background: #d97706;
-}
-.qtWidgetCtaGhost {
-  background: rgba(255, 255, 255, 0.6);
-  color: #15803d;
-  border: 1px solid #86efac;
-}
-
-/* — Widget Ôn nhanh 10 câu — cool blue palette để phân biệt với Quick Test amber */
-.practice10Widget {
-  background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%);
-  border: 1px solid #60a5fa;
-  box-shadow: 0 2px 8px rgba(29, 143, 207, 0.10);
-}
-.practice10Widget:hover {
-  box-shadow: 0 6px 20px rgba(29, 143, 207, 0.20);
-  border-color: #1d8fcf;
-}
-.practice10Widget::before {
-  content: '📚';
-  position: absolute;
-  top: -10px;
-  right: -10px;
-  font-size: 110px;
-  line-height: 1;
-  opacity: 0.05;
-  transform: rotate(-12deg);
-  pointer-events: none;
-}
-.practice10Widget .qtWidgetIcon {
-  background: rgba(255, 255, 255, 0.85);
-}
-.practice10Badge {
-  display: inline-block;
-  background: #1d8fcf;
-  color: #fff;
-  font-size: 10px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 6px;
-  letter-spacing: 0.5px;
-}
-.practice10Cta {
-  background: #1d8fcf;
-}
-.practice10Widget:hover .practice10Cta {
-  background: #1e7bb0;
-}
-
-@media (max-width: 720px) {
-  .qtWidgetLink { flex-wrap: wrap; }
-  .qtWidgetCta { width: 100%; justify-content: center; }
-}
 
 /* ─── FILTER PILLS ROW (span 12) ─── */
 .bentoFilterBar {
@@ -5469,14 +4926,7 @@ body {
    Exam Welcome / Start Screen
    ═══════════════════════════════════════════════════════════════════════════ */
 
-.examWelcomeLoader {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 60vh;
-  gap: 16px;
-}
+/* .examWelcomeLoader removed in Phase 5 — replaced by LoadingPlaceholder. */
 
 .examWelcomeWrap {
   max-width: 720px;
@@ -5754,97 +5204,9 @@ body {
 
 /* =============================================================
    MOCK EXAMS PAGE  (mx*)
+   .mxShell + .mxHero* removed in Phase 5 — replaced by PageShell +
+   PageHero + StatCard. Card grid + filter classes below still used.
    ============================================================= */
-
-.mxShell {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 24px 24px 48px;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-/* ── hero ── */
-.mxHero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  background: #fff;
-  border: 1px solid rgba(15, 23, 42, 0.07);
-  border-radius: 18px;
-  padding: 22px 28px;
-  position: relative;
-  overflow: hidden;
-}
-.mxHero::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 3px;
-  background: linear-gradient(90deg, #f59e0b, #ef4444, #8b5cf6);
-}
-.mxHeroLeft {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-width: 0;
-}
-.mxHeroIcon {
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  background: #fff7ed;
-  color: #f59e0b;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-  flex-shrink: 0;
-  border: 1px solid #fde68a;
-}
-.mxHeroTitle {
-  font-size: 22px;
-  font-weight: 800;
-  color: var(--ink-800);
-  margin: 0 0 3px 0;
-  letter-spacing: -0.02em;
-}
-.mxHeroSub {
-  font-size: 13px;
-  color: rgba(15, 23, 42, 0.55);
-  margin: 0;
-}
-.mxHeroStats {
-  display: flex;
-  align-items: center;
-  gap: 0;
-  flex-shrink: 0;
-}
-.mxHeroStat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 0 20px;
-}
-.mxHeroStatVal {
-  font-size: 22px;
-  font-weight: 800;
-  color: var(--ink-800);
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-}
-.mxHeroStatLbl {
-  font-size: 12px;
-  color: rgba(15, 23, 42, 0.5);
-  margin-top: 2px;
-}
-.mxHeroStatDiv {
-  width: 1px;
-  height: 32px;
-  background: rgba(15, 23, 42, 0.08);
-}
 
 /* ── filters ── */
 .mxFilters {
@@ -6101,11 +5463,6 @@ body {
 
 /* ── responsive ── */
 @media (max-width: 768px) {
-  .mxShell { padding: 16px 16px 36px; gap: 14px; }
-  .mxHero { flex-direction: column; align-items: flex-start; padding: 18px 20px; }
-  .mxHeroStats { width: 100%; justify-content: flex-start; padding-top: 4px; }
-  .mxHeroStat { padding: 0 16px; }
-  .mxHeroStat:first-child { padding-left: 0; }
   .mxFilters { gap: 8px; }
   .mxFilterControls { width: 100%; }
   .mxSearchInput { flex: 1; width: auto; }

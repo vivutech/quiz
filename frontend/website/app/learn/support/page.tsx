@@ -26,6 +26,7 @@ import {
 } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { PageHero, PageShell } from '@/components/learn/shell';
 
 type FeedbackItem = {
   id: string;
@@ -122,49 +123,18 @@ export default function SupportPage() {
   const pendingCount = items.filter(i => i.status === 'PENDING').length;
 
   return (
-    <div style={{ maxWidth: 1120, margin: '0 auto', padding: isMobile ? '12px 8px' : '20px 12px' }}>
-      <div
-        style={{
-          borderRadius: 16,
-          padding: isMobile ? '18px 16px' : '22px 24px',
-          background: 'linear-gradient(135deg, #eaf4fb 0%, #ffffff 65%)',
-          border: '1px solid #e6f1fa',
-          marginBottom: 16,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 14,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div
-          style={{
-            width: 48,
-            height: 48,
-            borderRadius: 12,
-            background: '#d6ecfb',
-            color: '#1d8fcf',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 22,
-          }}
-        >
-          <CustomerServiceOutlined />
-        </div>
-        <div style={{ flex: 1, minWidth: 220 }}>
-          <Typography.Title level={3} style={{ margin: 0 }}>
-            Hỗ trợ &amp; phản hồi
-          </Typography.Title>
-          <Typography.Text type="secondary">
-            Gửi góp ý, báo lỗi hoặc đề xuất tới quản trị viên. Chúng tôi sẽ phản hồi sớm nhất có thể.
-          </Typography.Text>
-        </div>
-        <Space>
+    <PageShell>
+      <PageHero
+        icon={<CustomerServiceOutlined />}
+        eyebrow="HỖ TRỢ"
+        title="Hỗ trợ & phản hồi"
+        subtitle="Gửi góp ý, báo lỗi hoặc đề xuất tới quản trị viên. Chúng tôi sẽ phản hồi sớm nhất có thể."
+        actions={
           <Badge count={pendingCount} overflowCount={99}>
             <Tag style={{ padding: '4px 10px', fontSize: 13 }}>Phản hồi của bạn</Tag>
           </Badge>
-        </Space>
-      </div>
+        }
+      />
 
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={10}>
@@ -292,6 +262,6 @@ export default function SupportPage() {
           </Card>
         </Col>
       </Row>
-    </div>
+    </PageShell>
   );
 }

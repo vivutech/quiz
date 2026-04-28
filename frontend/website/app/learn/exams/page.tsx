@@ -12,12 +12,17 @@ import {
   TeamOutlined,
   TrophyOutlined,
 } from '@ant-design/icons';
-import { Button, Empty, Input, Select, Spin, Tag } from 'antd';
+import { Button, Col, Empty, Input, Row, Select, Spin, Tag } from 'antd';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { formatExamAvailability } from '@/lib/learn-exam';
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
+import {
+  PageHero,
+  PageShell,
+  StatCard,
+} from '@/components/learn/shell';
 
 // ─── types ────────────────────────────────────────────────────────────────────
 
@@ -281,39 +286,26 @@ export default function ExamsPage() {
   const catList = CATS.filter((c) => c.key === 'all' || (catCounts[c.key] ?? 0) > 0);
 
   return (
-    <div className="mxShell">
+    <PageShell>
+      <PageHero
+        icon={<FileTextOutlined />}
+        eyebrow="THI THỬ"
+        title="Thi thử"
+        subtitle="Mô phỏng kỳ thi thật với thời gian và điều kiện nghiêm túc."
+      />
 
-      {/* ── HERO ── */}
-      <div className="mxHero">
-        <div className="mxHeroLeft">
-          <div className="mxHeroIcon">
-            <FileTextOutlined />
-          </div>
-          <div>
-            <h1 className="mxHeroTitle">Thi thử</h1>
-            <p className="mxHeroSub">
-              Mô phỏng kỳ thi thật với thời gian và điều kiện nghiêm túc.
-            </p>
-          </div>
-        </div>
-
-        <div className="mxHeroStats">
-          <div className="mxHeroStat">
-            <span className="mxHeroStatVal">{exams.length}</span>
-            <span className="mxHeroStatLbl">đề thi</span>
-          </div>
-          <div className="mxHeroStatDiv" />
-          <div className="mxHeroStat">
-            <span className="mxHeroStatVal">{avgMins}m</span>
-            <span className="mxHeroStatLbl">trung bình</span>
-          </div>
-          <div className="mxHeroStatDiv" />
-          <div className="mxHeroStat">
-            <span className="mxHeroStatVal">{catList.length - 1}</span>
-            <span className="mxHeroStatLbl">chủ đề</span>
-          </div>
-        </div>
-      </div>
+      {/* ── KPI strip — replaces inline mxHeroStats ── */}
+      <Row gutter={[12, 12]} style={{ marginBottom: 'var(--space-4)' }}>
+        <Col xs={8}>
+          <StatCard icon={<FileTextOutlined />} label="Đề thi" value={exams.length} tone="brand" />
+        </Col>
+        <Col xs={8}>
+          <StatCard icon={<ClockCircleOutlined />} label="Trung bình" value={`${avgMins}m`} tone="neutral" />
+        </Col>
+        <Col xs={8}>
+          <StatCard icon={<AppstoreOutlined />} label="Chủ đề" value={catList.length - 1} tone="success" />
+        </Col>
+      </Row>
 
       {/* ── FILTERS ── */}
       <div className="mxFilters">
@@ -419,6 +411,6 @@ export default function ExamsPage() {
           ))}
         </div>
       )}
-    </div>
+    </PageShell>
   );
 }

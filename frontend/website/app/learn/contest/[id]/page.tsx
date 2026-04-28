@@ -17,6 +17,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { pad2 } from '@/lib/quiz';
+import { EmptyState, PageShell } from '@/components/learn/shell';
 
 // ── Types ──────────────────────────────────────────────────────────────────
 type ContestDetail = {
@@ -190,16 +191,24 @@ export default function ContestDetailPage() {
 
   if (loading) {
     return (
-      <div className="mxShell" style={{ width: '100%' }}>
+      <PageShell>
         <Skeleton active paragraph={{ rows: 4 }} />
-      </div>
+      </PageShell>
     );
   }
   if (!data) {
     return (
-      <div className="mxShell" style={{ width: '100%' }}>
-        <Empty description="Không tìm thấy cuộc thi" />
-      </div>
+      <PageShell>
+        <EmptyState
+          title="Không tìm thấy cuộc thi"
+          description="Cuộc thi có thể đã bị xoá hoặc bạn không có quyền truy cập."
+          action={
+            <Link href="/learn/contest">
+              <Button type="primary">Về danh sách cuộc thi</Button>
+            </Link>
+          }
+        />
+      </PageShell>
     );
   }
 
@@ -211,7 +220,7 @@ export default function ContestDetailPage() {
     data.status === 'UPCOMING' && data.allowPreRegister && Date.now() < regDeadline;
 
   return (
-    <div className="mxShell" style={{ width: '100%' }}>
+    <PageShell>
       {/* Compact breadcrumb row — title now lives inside the hero. */}
       <div
         style={{
@@ -491,7 +500,7 @@ export default function ContestDetailPage() {
           },
         ]}
       />
-    </div>
+    </PageShell>
   );
 }
 

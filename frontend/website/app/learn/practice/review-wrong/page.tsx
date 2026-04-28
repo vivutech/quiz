@@ -9,19 +9,22 @@
  */
 
 import {
-  ArrowLeftOutlined,
   PlayCircleOutlined,
   ReadOutlined,
   RedoOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Card, Empty, Spin, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Tag, Typography } from 'antd';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import {
+  EmptyState,
+  LoadingPlaceholder,
+  PageShell,
+} from '@/components/learn/shell';
 
 const { Title, Paragraph, Text } = Typography;
-const ACCENT = '#1d8fcf';
 
 export default function ReviewWrongPage() {
   const router = useRouter();
@@ -57,15 +60,15 @@ export default function ReviewWrongPage() {
   };
 
   if (count === null) {
-    return <div style={{ display: 'flex', justifyContent: 'center', padding: 80 }}><Spin size="large" /></div>;
+    return (
+      <PageShell width="narrow">
+        <LoadingPlaceholder size="lg" />
+      </PageShell>
+    );
   }
 
   return (
-    <div style={{ width: '100%', maxWidth: 800, margin: '0 auto', padding: '16px 12px 80px' }}>
-      <div style={{ marginBottom: 12 }}>
-        <Link href="/learn/practice"><Button type="text" icon={<ArrowLeftOutlined />}>Ôn luyện</Button></Link>
-      </div>
-
+    <PageShell width="narrow">
       <Card
         style={{
           borderRadius: 20,
@@ -93,24 +96,22 @@ export default function ReviewWrongPage() {
       </Card>
 
       {count === 0 ? (
-        <Card style={{ borderRadius: 16, textAlign: 'center', padding: '40px 20px' }}>
-          <Empty
-            description={
-              <div>
-                <Text strong style={{ fontSize: 16 }}>Tuyệt vời! Bạn không có câu nào cần ôn hôm nay.</Text>
-                <br />
-                <Text type="secondary">Hãy ôn luyện thêm để hệ thống biết câu nào bạn còn yếu.</Text>
-              </div>
+        <Card style={{ borderRadius: 'var(--radius-lg)' }}>
+          <EmptyState
+            icon={<RedoOutlined />}
+            title="Tuyệt vời! Không có câu nào cần ôn hôm nay"
+            description="Hãy ôn luyện thêm để hệ thống biết câu nào bạn còn yếu."
+            action={
+              <Link href="/learn/practice/setup">
+                <Button type="primary" icon={<PlayCircleOutlined />}>
+                  Bắt đầu ôn luyện
+                </Button>
+              </Link>
             }
           />
-          <Link href="/learn/practice/setup">
-            <Button type="primary" size="large" icon={<PlayCircleOutlined />} style={{ background: ACCENT, borderColor: ACCENT, marginTop: 16, borderRadius: 12 }}>
-              Bắt đầu ôn luyện
-            </Button>
-          </Link>
         </Card>
       ) : (
-        <Card title="Cấu hình phiên ôn câu sai" style={{ borderRadius: 16 }}>
+        <Card title="Cấu hình phiên ôn câu sai" style={{ borderRadius: 'var(--radius-lg)' }}>
           {err && (
             <Alert type="error" showIcon message={err} closable onClose={() => setErr(null)} style={{ marginBottom: 16 }} />
           )}
@@ -126,7 +127,6 @@ export default function ReviewWrongPage() {
                   disabled={disabled}
                   type={batchSize === n ? 'primary' : 'default'}
                   onClick={() => setBatchSize(n)}
-                  style={batchSize === n ? { background: ACCENT, borderColor: ACCENT } : {}}
                 >
                   {n} câu{disabled ? ` (chỉ có ${count})` : ''}
                 </Button>
@@ -140,12 +140,12 @@ export default function ReviewWrongPage() {
             icon={<RedoOutlined />}
             loading={submitting}
             onClick={startReview}
-            style={{ background: '#ef4444', borderColor: '#ef4444', height: 56, fontSize: 17, borderRadius: 16 }}
+            style={{ background: 'var(--accent-danger)', borderColor: 'var(--accent-danger)', height: 56, fontSize: 17, borderRadius: 'var(--radius-lg)' }}
           >
             Bắt đầu ôn {Math.min(batchSize, count)} câu sai
           </Button>
         </Card>
       )}
-    </div>
+    </PageShell>
   );
 }

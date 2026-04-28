@@ -15,7 +15,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { pad2 } from '@/lib/quiz';
-import { PageHeader } from '@/components/learn/PageHeader';
+import { PageHero, PageShell } from '@/components/learn/shell';
 
 // ── Types ──────────────────────────────────────────────────────────────────
 type ContestBrief = {
@@ -573,10 +573,10 @@ export default function ContestPage() {
   }[tab];
 
   return (
-    // width: 100% locks cross-axis stretch inside the .learnContent flex column
-    // — without this, narrow tab content can pull the whole shell narrower.
-    <div className="mxShell" style={{ width: '100%' }}>
-      <PageHeader
+    <PageShell>
+      <PageHero
+        icon={<TrophyFilled />}
+        eyebrow="CUỘC THI"
         title="Cuộc thi"
         subtitle="Tham gia theo đợt — điều kiện, thời gian cố định và bảng xếp hạng riêng."
       />
@@ -657,7 +657,7 @@ export default function ContestPage() {
           ))}
         </div>
       )}
-    </div>
+    </PageShell>
   );
 }
 

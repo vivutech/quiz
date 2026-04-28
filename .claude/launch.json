@@ -22,7 +22,8 @@
       "runtimeExecutable": "/Users/motbit/.nvm/versions/node/v20.19.5/bin/npm",
       "runtimeArgs": ["run", "dev"],
       "cwd": "${workspaceRoot}/frontend/website",
-      "port": 3002
+      "port": 3002,
+      "autoPort": true
     },
     {
       "name": "Full Stack (API + CMS + Website)",

@@ -14,7 +14,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiFetch } from '@/lib/api';
 import { attemptStatusLabel } from '@/lib/learn-exam';
-import { PageHeader } from '@/components/learn/PageHeader';
+import { PageHero, PageShell } from '@/components/learn/shell';
 
 type Row = {
   id: string;
@@ -130,11 +130,13 @@ export default function HistoryPage() {
   const hasFilters = Boolean(q.trim()) || status !== 'ALL';
 
   return (
-    <div>
-      <PageHeader
+    <PageShell>
+      <PageHero
+        back={{ href: '/learn', label: 'Trang chủ' }}
+        icon={<HistoryOutlined />}
+        eyebrow="LỊCH SỬ"
         title="Lịch sử luyện tập"
         subtitle="Các lượt thi đã tạo. Mở xem để xem đáp án đã nộp / điểm / nhận xét."
-        crumbs={[{ label: 'Ôn luyện', href: '/learn' }, { label: 'Lịch sử' }]}
       />
 
       <Space direction="vertical" style={{ width: '100%' }} size={14}>
@@ -454,6 +456,6 @@ export default function HistoryPage() {
         </Space>
       </Card>
       </Space>
-    </div>
+    </PageShell>
   );
 }
