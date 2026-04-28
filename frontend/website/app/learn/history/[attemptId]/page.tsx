@@ -1,12 +1,12 @@
 'use client';
 
-import { ArrowLeftOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, FileTextOutlined } from '@ant-design/icons';
 import { Button, Card, Col, Descriptions, Divider, Drawer, Grid, Progress, Row, Segmented, Space, Statistic, Tag, Typography } from 'antd';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
-import { PageHeader } from '@/components/learn/PageHeader';
+import { PageHero, PageShell } from '@/components/learn/shell';
 
 type Snap = {
   type?: string;
@@ -286,19 +286,14 @@ export default function AttemptHistoryDetailPage() {
   const st = statusLabel(data.status);
 
   return (
-    <div>
-      <PageHeader
+    <PageShell width="wide">
+      <PageHero
+        back={{ href: '/learn/history', label: 'Lịch sử' }}
+        icon={<FileTextOutlined />}
+        eyebrow="CHI TIẾT KẾT QUẢ"
         title={data.exam.title}
         subtitle="Báo cáo kết quả: tổng quan, tiến độ, đáp án và nhận xét theo từng phần."
-        crumbs={[{ label: 'Ôn luyện', href: '/learn' }, { label: 'Lịch sử', href: '/learn/history' }, { label: 'Chi tiết' }]}
-        extra={
-          <Space wrap>
-            <Button icon={<ArrowLeftOutlined />} onClick={() => router.push('/learn/history')}>
-              Quay lại lịch sử
-            </Button>
-            <Button onClick={() => setTocOpen(true)}>Mục lục</Button>
-          </Space>
-        }
+        actions={<Button onClick={() => setTocOpen(true)}>Mục lục</Button>}
       />
 
       <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
@@ -629,7 +624,7 @@ export default function AttemptHistoryDetailPage() {
             </Space>
           </Card>
         ))}
-    </div>
+    </PageShell>
   );
 }
 

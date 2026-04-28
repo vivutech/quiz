@@ -11,13 +11,19 @@ import {
   ThunderboltOutlined,
   TrophyOutlined,
 } from '@ant-design/icons';
-import { App, Button, Card, Empty, Spin, Tag, Typography } from 'antd';
+import { App, Button, Card, Empty, Tag, Typography } from 'antd';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { AccuracyBars } from '@/components/learn/results/AccuracyBars';
 import { TrendChart } from '@/components/learn/results/TrendChart';
 import { PassPredictionCard } from '@/components/learn/results/PassPredictionCard';
+import {
+  EmptyState,
+  LoadingPlaceholder,
+  PageHero,
+  PageShell,
+} from '@/components/learn/shell';
 
 // ── Types (khớp với response backend) ─────────────────────────
 
@@ -101,37 +107,42 @@ export default function LearningResultsPage() {
 
   if (loading) {
     return (
-      <div style={{ textAlign: 'center', padding: '80px 0' }}>
-        <Spin />
-      </div>
+      <PageShell>
+        <LoadingPlaceholder size="lg" />
+      </PageShell>
     );
   }
 
   if (!data) {
     return (
-      <Card style={{ borderRadius: 12 }}>
-        <Empty description="Không tải được dữ liệu kết quả học tập." />
-      </Card>
+      <PageShell>
+        <PageHero
+          icon={<LineChartOutlined />}
+          eyebrow="KẾT QUẢ"
+          title="Kết quả học tập"
+          subtitle="Tổng hợp tiến độ, điểm số và phần kiến thức cần ôn thêm."
+        />
+        <EmptyState
+          title="Chưa có dữ liệu"
+          description="Không tải được kết quả học tập. Vui lòng thử lại sau."
+        />
+      </PageShell>
     );
   }
 
   const hasCompleted = data.overview.completedAttempts > 0;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* Header */}
-      <div>
-        <Typography.Title
-          level={3}
-          style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}
-        >
-          <LineChartOutlined style={{ color: '#2563eb' }} />
-          Kết quả học tập
-        </Typography.Title>
-        <Typography.Text type="secondary">
-          Tổng hợp tiến độ, điểm số và phần kiến thức cần ôn thêm.
-        </Typography.Text>
-      </div>
+    <PageShell>
+      <PageHero
+        back={{ href: '/learn', label: 'Trang chủ' }}
+        icon={<LineChartOutlined />}
+        eyebrow="KẾT QUẢ"
+        title="Kết quả học tập"
+        subtitle="Tổng hợp tiến độ, điểm số và phần kiến thức cần ôn thêm."
+      />
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
 
       {/* Empty state nếu chưa có COMPLETED */}
       {!hasCompleted ? (
@@ -392,7 +403,8 @@ export default function LearningResultsPage() {
           </Card>
         </>
       )}
-    </div>
+      </div>
+    </PageShell>
   );
 }
 

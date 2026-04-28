@@ -39,6 +39,7 @@ import dayjs from 'dayjs';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, getToken } from '@/lib/api';
+import { ErrorState, PageShell } from '@/components/learn/shell';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -365,23 +366,29 @@ export default function ProfilePage() {
 
   if (loading) {
     return (
-      <div style={{ maxWidth: 860, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <Card style={{ borderRadius: 16 }} styles={{ body: { padding: 0 } }}>
-          <Skeleton.Image active style={{ width: '100%', height: 160 }} />
-          <div style={{ padding: '60px 24px 20px' }}>
-            <Skeleton avatar={{ size: 80 }} active paragraph={{ rows: 2 }} />
-          </div>
-        </Card>
-        <Skeleton active />
-      </div>
+      <PageShell width="narrow">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <Card style={{ borderRadius: 16 }} styles={{ body: { padding: 0 } }}>
+            <Skeleton.Image active style={{ width: '100%', height: 160 }} />
+            <div style={{ padding: '60px 24px 20px' }}>
+              <Skeleton avatar={{ size: 80 }} active paragraph={{ rows: 2 }} />
+            </div>
+          </Card>
+          <Skeleton active />
+        </div>
+      </PageShell>
     );
   }
 
   if (!me) {
     return (
-      <Card style={{ borderRadius: 16, textAlign: 'center', padding: 32 }}>
-        <Typography.Text type="secondary">Không tải được hồ sơ. Vui lòng thử lại.</Typography.Text>
-      </Card>
+      <PageShell width="narrow">
+        <ErrorState
+          title="Không tải được hồ sơ"
+          description="Vui lòng thử lại sau hoặc kiểm tra kết nối mạng."
+          onRetry={() => window.location.reload()}
+        />
+      </PageShell>
     );
   }
 
@@ -390,7 +397,8 @@ export default function ProfilePage() {
   const hasInfo = !!(me.phone || me.gender || me.dateOfBirth || me.location || me.website);
 
   return (
-    <div style={{ maxWidth: 860, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <PageShell width="narrow">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
 
       {/* ── Hero card ── */}
       <Card style={{ borderRadius: 16, overflow: 'hidden' }} styles={{ body: { padding: 0 } }}>
@@ -632,6 +640,7 @@ export default function ProfilePage() {
           </Typography.Text>
         </Form>
       </Drawer>
-    </div>
+      </div>
+    </PageShell>
   );
 }
