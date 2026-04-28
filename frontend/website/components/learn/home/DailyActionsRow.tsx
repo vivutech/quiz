@@ -23,7 +23,7 @@ import {
   RightOutlined,
 } from '@ant-design/icons';
 import Link from 'next/link';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 interface DailyActionsRowProps {
   /** Number of practice attempts completed by user (lifetime / aggregate). */
@@ -202,174 +202,239 @@ function OverviewCard({
   weeklyGoal,
 }: OverviewCardProps) {
   const weeklyPct = Math.min(100, Math.round((weeklyDone / Math.max(1, weeklyGoal)) * 100));
+  const goalReached = weeklyPct >= 100;
 
   return (
     <div
       style={{
+        position: 'relative',
         display: 'flex',
         flexDirection: 'column',
-        gap: 'var(--space-2)',
-        padding: '10px 14px',
+        gap: 10,
+        padding: '12px 16px 14px',
         borderRadius: 'var(--radius-lg)',
         background: 'var(--surface-base)',
         border: '1px solid var(--border-subtle)',
         boxShadow: 'var(--shadow-flat)',
+        overflow: 'hidden',
       }}
     >
-      {/* Top row: title + 3 inline stats — single horizontal line on desktop */}
+      {/* Decorative top stripe — editorial brand accent (matches TodayHero eyebrow) */}
+      <div
+        aria-hidden
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 3,
+          background:
+            'linear-gradient(90deg, var(--brand-primary) 0%, var(--brand-primary-light) 50%, var(--accent-success) 100%)',
+          opacity: 0.85,
+        }}
+      />
+
+      {/* Eyebrow micro-label — same family as TodayHero/PageHero eyebrows */}
       <div
         style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 'var(--space-3)',
-          flexWrap: 'wrap',
+          fontSize: 11,
+          lineHeight: '14px',
+          fontWeight: 700,
+          letterSpacing: 1.4,
+          textTransform: 'uppercase',
+          color: 'var(--brand-primary)',
         }}
       >
-        <div
-          style={{
-            fontSize: 'var(--text-body-lg)',
-            lineHeight: '20px',
-            fontWeight: 700,
-            color: 'var(--ink-900)',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          Tiến độ tổng quan
-        </div>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 'var(--space-3)',
-            flexWrap: 'wrap',
-          }}
-        >
-          <Stat icon={<FileTextOutlined />} label="Làm bài" value={completedCount} unit="đề" />
-          <Stat
-            icon={<CheckCircleOutlined />}
-            label="Đúng"
-            value={avgAccuracyPercent != null ? avgAccuracyPercent : '—'}
-            unit={avgAccuracyPercent != null ? '%' : ''}
-          />
-          <Stat icon={<ClockCircleOutlined />} label="Thời gian" value={timeSpentLabel} />
-        </div>
+        Tiến độ tổng quan
       </div>
 
-      {/* Weekly goal: label · value · % inline + thin bar below */}
+      {/* 3 KPI columns — big numbers, tiny uppercase labels */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+          gap: 10,
+        }}
+      >
+        <Kpi icon={<FileTextOutlined />} label="Làm bài" value={completedCount} unit="đề" />
+        <Kpi
+          icon={<CheckCircleOutlined />}
+          label="Đúng"
+          value={avgAccuracyPercent != null ? avgAccuracyPercent : '—'}
+          unit={avgAccuracyPercent != null ? '%' : ''}
+          valueColor={
+            avgAccuracyPercent == null
+              ? undefined
+              : avgAccuracyPercent >= 70
+              ? 'var(--accent-success)'
+              : avgAccuracyPercent >= 50
+              ? '#a16207'
+              : 'var(--accent-danger)'
+          }
+        />
+        <Kpi icon={<ClockCircleOutlined />} label="Thời gian" value={timeSpentLabel} />
+      </div>
+
+      {/* Hairline divider */}
+      <div style={{ height: 1, background: 'var(--ink-100)', margin: '2px -2px 0' }} aria-hidden />
+
+      {/* Weekly goal: label/value on top, slim bar with % chip on right */}
       <div>
         <div
           style={{
             display: 'flex',
             alignItems: 'baseline',
-            gap: 6,
-            fontSize: 'var(--text-caption)',
-            lineHeight: '16px',
+            justifyContent: 'space-between',
+            gap: 8,
+            marginBottom: 6,
           }}
         >
-          <span style={{ color: 'var(--ink-500)' }}>Mục tiêu tuần</span>
           <span
             style={{
-              fontWeight: 700,
-              color: 'var(--ink-900)',
-              fontVariantNumeric: 'tabular-nums',
+              fontSize: 11,
+              fontWeight: 600,
+              letterSpacing: 0.8,
+              textTransform: 'uppercase',
+              color: 'var(--ink-500)',
             }}
           >
-            {weeklyDone}/{weeklyGoal} đề
+            Mục tiêu tuần
           </span>
-          <span style={{ color: 'var(--ink-400)' }}>·</span>
           <span
             style={{
-              color: weeklyPct >= 100 ? 'var(--accent-success)' : 'var(--brand-primary)',
-              fontWeight: 700,
+              display: 'inline-flex',
+              alignItems: 'baseline',
+              gap: 6,
+              fontSize: 'var(--text-caption)',
+              lineHeight: '16px',
               fontVariantNumeric: 'tabular-nums',
-              marginLeft: 'auto',
             }}
           >
-            {weeklyPct}%
+            <strong style={{ color: 'var(--ink-900)', fontSize: 13 }}>
+              {weeklyDone}
+              <span style={{ color: 'var(--ink-400)', fontWeight: 500 }}>/{weeklyGoal}</span>
+            </strong>
+            <span style={{ color: 'var(--ink-500)' }}>đề</span>
+            <span
+              style={{
+                marginLeft: 4,
+                background: goalReached ? 'var(--accent-success)' : 'var(--brand-primary)',
+                color: '#fff',
+                fontSize: 10,
+                fontWeight: 700,
+                padding: '2px 7px',
+                borderRadius: 'var(--radius-sm)',
+              }}
+            >
+              {weeklyPct}%
+            </span>
           </span>
         </div>
+
+        {/* Slim segmented bar — 1 segment per goal-unit; filled = done */}
         <div
           style={{
-            position: 'relative',
-            height: 4,
-            borderRadius: 'var(--radius-pill)',
-            background: 'var(--ink-100)',
-            overflow: 'hidden',
-            marginTop: 4,
+            display: 'grid',
+            gridTemplateColumns: `repeat(${weeklyGoal}, 1fr)`,
+            gap: 3,
           }}
+          role="progressbar"
+          aria-valuenow={weeklyPct}
+          aria-valuemin={0}
+          aria-valuemax={100}
         >
-          <div
-            style={{
-              width: `${weeklyPct}%`,
-              height: '100%',
-              background:
-                weeklyPct >= 100
-                  ? 'linear-gradient(90deg, var(--brand-primary), var(--accent-success))'
-                  : 'var(--brand-primary)',
-              transition: 'width var(--duration-slow) var(--ease-out)',
-            }}
-          />
+          {Array.from({ length: weeklyGoal }).map((_, i) => {
+            const filled = i < weeklyDone;
+            return (
+              <div
+                key={i}
+                style={{
+                  height: 6,
+                  borderRadius: 999,
+                  background: filled
+                    ? goalReached
+                      ? 'var(--accent-success)'
+                      : 'var(--brand-primary)'
+                    : 'var(--ink-100)',
+                  transition: `background var(--duration-slow) var(--ease-out) ${i * 30}ms`,
+                }}
+              />
+            );
+          })}
         </div>
       </div>
     </div>
   );
 }
 
-interface StatProps {
+interface KpiProps {
   icon: ReactNode;
   label: string;
   value: ReactNode;
   unit?: string;
+  valueColor?: string;
 }
 
-function Stat({ icon, label, value, unit }: StatProps) {
-  const wrap: CSSProperties = {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    minWidth: 0,
-    whiteSpace: 'nowrap',
-  };
+function Kpi({ icon, label, value, unit, valueColor }: KpiProps) {
   return (
-    <div style={wrap}>
-      <span
-        aria-hidden
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+      <div
         style={{
-          color: 'var(--brand-primary)',
-          fontSize: 14,
           display: 'inline-flex',
           alignItems: 'center',
-          flexShrink: 0,
-        }}
-      >
-        {icon}
-      </span>
-      <span
-        style={{
-          fontSize: 'var(--text-caption)',
+          gap: 5,
+          fontSize: 10,
+          lineHeight: '14px',
+          fontWeight: 600,
+          letterSpacing: 0.8,
+          textTransform: 'uppercase',
           color: 'var(--ink-500)',
         }}
       >
+        <span
+          aria-hidden
+          style={{
+            color: 'var(--brand-primary)',
+            fontSize: 11,
+            display: 'inline-flex',
+            alignItems: 'center',
+          }}
+        >
+          {icon}
+        </span>
         {label}
-      </span>
-      <span
+      </div>
+      <div
         style={{
-          display: 'inline-flex',
+          display: 'flex',
           alignItems: 'baseline',
-          gap: 2,
-          fontSize: 'var(--text-body-lg)',
-          lineHeight: 1,
-          fontWeight: 700,
-          color: 'var(--ink-900)',
+          gap: 3,
+          fontSize: 22,
+          lineHeight: '26px',
+          fontWeight: 800,
+          letterSpacing: '-0.02em',
+          color: valueColor ?? 'var(--ink-900)',
           fontVariantNumeric: 'tabular-nums',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
         }}
       >
         {value}
         {unit && (
-          <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--ink-500)' }}>{unit}</span>
+          <span
+            style={{
+              fontSize: 11,
+              fontWeight: 500,
+              color: 'var(--ink-500)',
+              letterSpacing: 0,
+            }}
+          >
+            {unit}
+          </span>
         )}
-      </span>
+      </div>
     </div>
   );
 }
+
