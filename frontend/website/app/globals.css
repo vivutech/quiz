@@ -4329,10 +4329,31 @@ body {
 .bentoTopics {
   grid-column: span 12;
 }
-.bentoTopicsGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+/* Horizontal slider — 3 cards per view, scroll-snap */
+.bentoTopicsSlider {
+  display: flex;
   gap: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline) transparent;
+  padding-bottom: 4px;
+  margin: 0 -2px;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+.bentoTopicsSlider::-webkit-scrollbar { height: 6px; }
+.bentoTopicsSlider::-webkit-scrollbar-track { background: transparent; }
+.bentoTopicsSlider::-webkit-scrollbar-thumb {
+  background: var(--hairline);
+  border-radius: 999px;
+}
+.bentoTopicsSlider .bentoTopicCard {
+  /* 3 per view: a third of the slider minus 2/3 of the 12px gap */
+  flex: 0 0 calc((100% - 24px) / 3);
+  scroll-snap-align: start;
 }
 .bentoTopicCard {
   display: flex;
@@ -4372,9 +4393,12 @@ body {
   font-weight: 500;
   color: var(--ink);
   line-height: 1.3;
+  /* Wrap up to 2 lines so long topic names aren't cut mid-word */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-word;
 }
 .bentoTopicStats {
   font-size: var(--fs-sm);
@@ -4430,6 +4454,8 @@ body {
     pointer-events: none;
   }
   .bentoHeroArtEmoji { font-size: 48px; }
+  /* Topics slider: 2 per view on tablet portrait */
+  .bentoTopicsSlider .bentoTopicCard { flex: 0 0 calc((100% - 12px) / 2); }
   .bentoRecent { grid-column: span 12; }
   .bentoChart  { grid-column: span 12; }
 }
@@ -4446,8 +4472,9 @@ body {
   .bentoHeroArt { width: 80px; height: 80px; margin-top: -60px; }
   .bentoHeroArtEmoji { font-size: 38px; }
   .bentoOverviewRow { grid-template-columns: 1fr; gap: 12px; }
-  /* Slider drops to 1 card per view on mobile so titles never get cropped */
+  /* Sliders drop to 1 card per view on mobile so titles never get cropped */
   .bentoExamsSlider .bentoExamCard { flex: 0 0 calc(100% - 4px); }
+  .bentoTopicsSlider .bentoTopicCard { flex: 0 0 calc(100% - 4px); }
   .bentoFilterBar { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
   .bentoPill { padding: 8px 12px; flex-shrink: 0; }
   .bentoCountdownUnit { padding: 8px 2px; }

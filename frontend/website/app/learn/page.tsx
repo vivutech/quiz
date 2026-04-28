@@ -249,15 +249,27 @@ export default function LearnDashboardPage() {
   // Real leaderboard for "Xếp hạng" tile — top 5 + isMe highlight.
   const [leaderboard, setLeaderboard] = useState<LeaderboardResult | null>(null);
 
-  // Featured-exams horizontal slider
-  const examsSliderRef = useRef<HTMLDivElement>(null);
-  const scrollExams = useCallback((dir: 'prev' | 'next') => {
-    const el = examsSliderRef.current;
-    if (!el) return;
-    const slide = el.querySelector<HTMLElement>('.bentoExamCard');
-    const step = slide ? slide.offsetWidth + 16 /* gap */ : el.clientWidth / 2;
-    el.scrollBy({ left: dir === 'next' ? step : -step, behavior: 'smooth' });
-  }, []);
+  // Generic horizontal-slider scroller — used by featured-exams and
+  // recommended-topics tiles. Steps by one card (slide width + gap).
+  const examsSliderRef  = useRef<HTMLDivElement>(null);
+  const topicsSliderRef = useRef<HTMLDivElement>(null);
+  const scrollSlider = useCallback(
+    (
+      ref: React.RefObject<HTMLDivElement | null>,
+      slideSelector: string,
+      gap: number,
+      dir: 'prev' | 'next',
+    ) => {
+      const el = ref.current;
+      if (!el) return;
+      const slide = el.querySelector<HTMLElement>(slideSelector);
+      const step = slide ? slide.offsetWidth + gap : el.clientWidth / 2;
+      el.scrollBy({ left: dir === 'next' ? step : -step, behavior: 'smooth' });
+    },
+    [],
+  );
+  const scrollExams  = useCallback((dir: 'prev' | 'next') => scrollSlider(examsSliderRef,  '.bentoExamCard',  16, dir), [scrollSlider]);
+  const scrollTopics = useCallback((dir: 'prev' | 'next') => scrollSlider(topicsSliderRef, '.bentoTopicCard', 12, dir), [scrollSlider]);
 
   /* ── data load ── */
   const load = useCallback(async () => {
@@ -291,7 +303,7 @@ export default function LearnDashboardPage() {
     void Promise.allSettled([
       apiFetch<AvailableContests>('/contests/available'),
       apiFetch<{ id: string; questType: string; status: string; rewardXp: number }[]>('/daily-quests/today'),
-      apiFetch<RecommendedTopic[]>('/practice/sessions/topics/recommended?limit=4'),
+      apiFetch<RecommendedTopic[]>('/practice/sessions/topics/recommended?limit=9'),
       apiFetch<LeaderboardResult>('/leaderboards/overall?period=30d&limit=5'),
     ]).then(([contestsRes, questRes, topicsRes, lbRes]) => {
       setContests(
@@ -871,9 +883,21 @@ export default function LearnDashboardPage() {
               <BulbOutlined />
               <span>Chủ đề bạn nên ôn tiếp</span>
             </span>
-            <Link href="/learn/practice/setup" className="bentoTileLink">
-              Tạo phiên ôn
-            </Link>
+            <div className="bentoExamsHeadRight">
+              {recommendedTopics.length > 3 && (
+                <div className="bentoExamsNav" role="group" aria-label="Điều hướng chủ đề">
+                  <button type="button" onClick={() => scrollTopics('prev')} aria-label="Chủ đề trước">
+                    <LeftOutlined />
+                  </button>
+                  <button type="button" onClick={() => scrollTopics('next')} aria-label="Chủ đề tiếp theo">
+                    <RightOutlined />
+                  </button>
+                </div>
+              )}
+              <Link href="/learn/practice/setup" className="bentoTileLink">
+                Tạo phiên ôn
+              </Link>
+            </div>
           </div>
           {recommendedTopics.length === 0 ? (
             <Empty
@@ -886,7 +910,7 @@ export default function LearnDashboardPage() {
               style={{ padding: '12px 0' }}
             />
           ) : (
-            <div className="bentoTopicsGrid">
+            <div ref={topicsSliderRef} className="bentoTopicsSlider">
               {recommendedTopics.map(t => (
                 <Link
                   key={t.topicId}
