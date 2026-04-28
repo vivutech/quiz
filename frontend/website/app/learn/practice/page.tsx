@@ -38,6 +38,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { formatExamAvailability, formatExamDepartments } from '@/lib/learn-exam';
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
+import { PageHero, PageShell } from '@/components/learn/shell';
 
 type ExamBrief = {
   id: string;
@@ -590,29 +591,18 @@ export default function PracticeHubPage() {
   }, [exams, statsByExam]);
 
   return (
-    <div className="lpShellPad" style={{ maxWidth: 1200, margin: '0 auto' }}>
-      {/* Hero header */}
-      <div
-        className="lpHeader"
-        style={{
-          background: `linear-gradient(135deg, ${ACCENT}14 0%, #ffffff 80%)`,
-          borderColor: `${ACCENT}22`,
-        }}
-      >
-        <div className="lpHeaderIcon" style={{ background: `${ACCENT}1a`, color: ACCENT }}>
-          <AimOutlined />
-        </div>
-        <div className="lpHeaderBody">
-          <h2 className="lpHeaderTitle">Trung tâm Ôn luyện</h2>
-          <p className="lpHeaderSub">
-            Theo dõi tiến độ, tiếp tục bài đang làm và khám phá đề phù hợp — làm tự do, không giới hạn lượt.
-          </p>
-        </div>
-      </div>
+    <PageShell width="wide">
+      <PageHero
+        icon={<AimOutlined />}
+        eyebrow="ÔN LUYỆN"
+        title="Trung tâm Ôn luyện"
+        subtitle="Theo dõi tiến độ, tiếp tục bài đang làm và khám phá đề phù hợp — làm tự do, không giới hạn lượt."
+        variant="accent"
+      />
 
       {/* CTA grid: Phiên mới + Ôn câu sai + Đề của tôi (Phase 1+2+3)
           marginBottom: 20 để khớp khoảng cách với Space size={20} ở khối dưới — tránh đè lên KPI row */}
-      <Row gutter={[12, 12]} style={{ marginTop: 16, marginBottom: 20 }}>
+      <Row gutter={[12, 12]} style={{ marginBottom: 20 }}>
         <Col xs={24} md={24}>
           <Card
             style={{
@@ -900,6 +890,6 @@ export default function PracticeHubPage() {
           </section>
         </Space>
       )}
-    </div>
+    </PageShell>
   );
 }

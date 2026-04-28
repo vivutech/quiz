@@ -9,11 +9,17 @@ import {
   TeamOutlined,
   TrophyOutlined,
 } from '@ant-design/icons';
-import { App, Card, Empty, Input, Segmented, Spin, Tag, Typography } from 'antd';
+import { App, Card, Input, Segmented, Tag, Typography } from 'antd';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
+import {
+  EmptyState,
+  LoadingPlaceholder,
+  PageHero,
+  PageShell,
+} from '@/components/learn/shell';
 import { formatExamAvailability, formatExamDepartments } from '@/lib/learn-exam';
 
 type SavedExam = {
@@ -79,21 +85,22 @@ export default function SavedExamsPage() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div>
-        <Typography.Title level={3} style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
-          <HeartOutlined style={{ color: '#ef4444' }} />
-          Đề đã lưu
-        </Typography.Title>
-        <Typography.Text type="secondary">
-          Các đề bạn đánh dấu để làm lại hoặc ôn tập sau.
-        </Typography.Text>
-      </div>
+    <PageShell>
+      <PageHero
+        icon={<HeartOutlined />}
+        eyebrow="ĐÃ LƯU"
+        title="Đề đã lưu"
+        subtitle="Các đề bạn đánh dấu để làm lại hoặc ôn tập sau."
+      />
 
       {/* Filter bar */}
       <Card
         styles={{ body: { padding: 12 } }}
-        style={{ borderRadius: 12, border: '1px solid var(--learn-border)' }}
+        style={{
+          borderRadius: 'var(--radius-md)',
+          border: '1px solid var(--border-subtle)',
+          marginBottom: 'var(--space-4)',
+        }}
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
           <Segmented
@@ -117,32 +124,28 @@ export default function SavedExamsPage() {
 
       {/* List */}
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '64px 0' }}>
-          <Spin />
-        </div>
+        <LoadingPlaceholder size="md" />
       ) : filtered.length === 0 ? (
-        <Card style={{ borderRadius: 12 }}>
-          <Empty
-            description={
-              items.length === 0 ? (
-                <span>
-                  Chưa có đề nào được lưu. Vào <Link href="/learn">Trang chủ</Link>,{' '}
-                  <Link href="/learn/practice">Ôn luyện</Link> hoặc{' '}
-                  <Link href="/learn/exams">Thi thử</Link> và bấm <HeartOutlined style={{ color: '#ef4444' }} /> trên
-                  card để lưu đề.
-                </span>
-              ) : (
-                'Không có đề nào khớp với bộ lọc hiện tại.'
-              )
-            }
-          />
-        </Card>
+        <EmptyState
+          icon={<HeartOutlined />}
+          title={items.length === 0 ? 'Chưa có đề nào được lưu' : 'Không có kết quả'}
+          description={
+            items.length === 0 ? (
+              <span>
+                Vào <Link href="/learn">Trang chủ</Link>, <Link href="/learn/practice">Ôn luyện</Link> hoặc{' '}
+                <Link href="/learn/exams">Thi thử</Link> và bấm <HeartOutlined /> trên card để lưu đề.
+              </span>
+            ) : (
+              'Không có đề nào khớp với bộ lọc hiện tại.'
+            )
+          }
+        />
       ) : (
         <div
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-            gap: 14,
+            gap: 'var(--space-3)',
           }}
         >
           {filtered.map((e) => (
@@ -150,7 +153,7 @@ export default function SavedExamsPage() {
           ))}
         </div>
       )}
-    </div>
+    </PageShell>
   );
 }
 

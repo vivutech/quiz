@@ -1,7 +1,7 @@
 'use client';
 
 import { BellOutlined, CheckOutlined, InboxOutlined } from '@ant-design/icons';
-import { App, Button, Empty, Segmented, Spin, Tag, Typography } from 'antd';
+import { App, Button, Segmented, Tag } from 'antd';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -14,6 +14,12 @@ import {
   type NotificationItem,
   type NotificationType,
 } from '@/lib/notifications';
+import {
+  EmptyState,
+  LoadingPlaceholder,
+  PageHero,
+  PageShell,
+} from '@/components/learn/shell';
 
 type FilterKey = 'all' | 'unread' | NotificationType;
 
@@ -111,31 +117,24 @@ export default function NotificationsPage() {
   };
 
   return (
-    <div className="notifPage">
-      <header className="notifPageHead">
-        <div className="notifPageHeadLeft">
-          <div className="notifPageIcon" aria-hidden>
-            <BellOutlined />
-          </div>
-          <div>
-            <Typography.Title level={3} className="notifPageTitle">
-              Thông báo
-            </Typography.Title>
-            <Typography.Text type="secondary">
-              Cập nhật về đề mới, kết quả chấm bài và hoạt động hệ thống.
-            </Typography.Text>
-          </div>
-        </div>
-        <Button
-          type="primary"
-          icon={<CheckOutlined />}
-          disabled={unreadCount === 0 || markingAll}
-          loading={markingAll}
-          onClick={handleMarkAll}
-        >
-          Đánh dấu tất cả đã đọc
-        </Button>
-      </header>
+    <PageShell>
+      <PageHero
+        icon={<BellOutlined />}
+        eyebrow="HỆ THỐNG"
+        title="Thông báo"
+        subtitle="Cập nhật về đề mới, kết quả chấm bài và hoạt động hệ thống."
+        actions={
+          <Button
+            type="primary"
+            icon={<CheckOutlined />}
+            disabled={unreadCount === 0 || markingAll}
+            loading={markingAll}
+            onClick={handleMarkAll}
+          >
+            Đánh dấu tất cả đã đọc
+          </Button>
+        }
+      />
 
       <div className="notifPageToolbar">
         <Segmented
@@ -147,27 +146,23 @@ export default function NotificationsPage() {
 
       <section className="notifPageList" aria-busy={loading}>
         {loading ? (
-          <div className="notifPageLoading">
-            <Spin />
-          </div>
+          <LoadingPlaceholder size="md" />
         ) : items.length === 0 ? (
-          <div className="notifPageEmpty">
-            <Empty
-              image={<InboxOutlined style={{ fontSize: 44, color: 'rgba(15,23,42,0.25)' }} />}
-              imageStyle={{ height: 60 }}
-              description={
-                filter === 'unread'
-                  ? 'Không có thông báo chưa đọc'
-                  : 'Chưa có thông báo nào trong mục này'
-              }
-            >
-              {filter !== 'all' && (
+          <EmptyState
+            icon={<InboxOutlined />}
+            title={
+              filter === 'unread'
+                ? 'Không có thông báo chưa đọc'
+                : 'Chưa có thông báo nào trong mục này'
+            }
+            action={
+              filter !== 'all' ? (
                 <Button type="link" onClick={() => setFilter('all')}>
                   Xem tất cả
                 </Button>
-              )}
-            </Empty>
-          </div>
+              ) : undefined
+            }
+          />
         ) : (
           <ul className="notifPageRows" role="list">
             {items.map((n) => {
@@ -226,6 +221,6 @@ export default function NotificationsPage() {
           </ul>
         )}
       </section>
-    </div>
+    </PageShell>
   );
 }

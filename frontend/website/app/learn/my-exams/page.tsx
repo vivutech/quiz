@@ -2,27 +2,34 @@
 
 /**
  * Trang "Đề của tôi" — list các đề user đã tự tạo (USER_CUSTOM).
+ *
+ * Phase 2 — migrated to unified shell (PageShell + PageHero + EmptyState +
+ * LoadingPlaceholder). All hardcoded #1d8fcf removed in favor of CSS vars.
  */
 
 import {
-  ArrowLeftOutlined,
   ClockCircleOutlined,
   DeleteOutlined,
-  EditOutlined,
   EyeOutlined,
   FileTextOutlined,
+  FolderOpenOutlined,
   PlayCircleOutlined,
   PlusOutlined,
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Card, Empty, Modal, Spin, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Modal, Tag, Typography } from 'antd';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import {
+  EmptyState,
+  LoadingPlaceholder,
+  PageHero,
+  PageShell,
+} from '@/components/learn/shell';
 
 const { Title, Paragraph, Text } = Typography;
-const ACCENT = '#1d8fcf';
 
 type MyExam = {
   id: string;
@@ -82,59 +89,65 @@ export default function MyExamsPage() {
     });
   };
 
-  if (loading) {
-    return <div style={{ display: 'flex', justifyContent: 'center', padding: 80 }}><Spin size="large" /></div>;
-  }
-
   return (
-    <div style={{ width: '100%', maxWidth: 1100, margin: '0 auto', padding: '16px 12px 80px' }}>
-      <div style={{ marginBottom: 12 }}>
-        <Link href="/learn/practice"><Button type="text" icon={<ArrowLeftOutlined />}>Ôn luyện</Button></Link>
-      </div>
+    <PageShell>
+      <PageHero
+        back={{ href: '/learn/practice', label: 'Ôn luyện' }}
+        icon={<FolderOpenOutlined />}
+        eyebrow="ĐỀ TỰ TẠO"
+        title="Đề của tôi"
+        subtitle="Đề thi tự tạo từ ngân hàng câu hỏi — làm đi làm lại, không lên BXH chính."
+        actions={
+          <Link href="/learn/exams/create">
+            <Button type="primary" icon={<PlusOutlined />}>
+              Tạo đề mới
+            </Button>
+          </Link>
+        }
+      />
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
-        <div>
-          <Title level={2} style={{ marginBottom: 4 }}>Đề của tôi</Title>
-          <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-            Đề thi tự tạo từ ngân hàng câu hỏi — làm đi làm lại, không lên BXH chính.
-          </Paragraph>
-        </div>
-        <Link href="/learn/exams/create">
-          <Button type="primary" size="large" icon={<PlusOutlined />} style={{ background: ACCENT, borderColor: ACCENT, borderRadius: 12 }}>
-            Tạo đề mới
-          </Button>
-        </Link>
-      </div>
+      {err && (
+        <Alert
+          type="error"
+          showIcon
+          message={err}
+          closable
+          onClose={() => setErr(null)}
+          style={{ marginBottom: 'var(--space-4)', borderRadius: 'var(--radius-md)' }}
+        />
+      )}
 
-      {err && <Alert type="error" showIcon message={err} closable style={{ marginBottom: 16 }} />}
-
-      {exams.length === 0 ? (
-        <Card style={{ borderRadius: 16, textAlign: 'center', padding: 40 }}>
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={
-              <div>
-                <Text strong style={{ fontSize: 16 }}>Bạn chưa tạo đề nào</Text>
-                <br />
-                <Text type="secondary">Tạo đề đầu tiên từ ngân hàng câu hỏi để rèn luyện theo cách của bạn.</Text>
-              </div>
+      {loading ? (
+        <LoadingPlaceholder size="lg" />
+      ) : exams.length === 0 ? (
+        <Card style={{ borderRadius: 'var(--radius-lg)' }}>
+          <EmptyState
+            icon={<FolderOpenOutlined />}
+            title="Bạn chưa tạo đề nào"
+            description="Tạo đề đầu tiên từ ngân hàng câu hỏi để rèn luyện theo cách của bạn."
+            action={
+              <Link href="/learn/exams/create">
+                <Button type="primary" icon={<PlusOutlined />}>
+                  Tạo đề đầu tiên
+                </Button>
+              </Link>
             }
-          >
-            <Link href="/learn/exams/create">
-              <Button type="primary" icon={<PlusOutlined />} style={{ background: ACCENT, borderColor: ACCENT, marginTop: 12 }}>
-                Tạo đề đầu tiên
-              </Button>
-            </Link>
-          </Empty>
+          />
         </Card>
       ) : (
-        <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))' }}>
+        <div
+          style={{
+            display: 'grid',
+            gap: 'var(--space-4)',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
+          }}
+        >
           {exams.map((exam) => {
             const vis = VISIBILITY_META[exam.visibility];
             return (
               <Card
                 key={exam.id}
-                style={{ borderRadius: 16, height: '100%' }}
+                style={{ borderRadius: 'var(--radius-lg)', height: '100%' }}
                 styles={{ body: { display: 'flex', flexDirection: 'column', height: '100%' } }}
               >
                 <div style={{ flex: 1 }}>
@@ -150,25 +163,25 @@ export default function MyExamsPage() {
                       {exam.instruction}
                     </Paragraph>
                   )}
-                  <div style={{ display: 'flex', gap: 12, fontSize: 13, color: '#64748b', flexWrap: 'wrap', marginBottom: 12 }}>
+                  <div style={{ display: 'flex', gap: 12, fontSize: 13, color: 'var(--ink-500)', flexWrap: 'wrap', marginBottom: 12 }}>
                     <span><FileTextOutlined /> {exam._count.examQuestions} câu</span>
                     {exam.timeLimitMins && <span><ClockCircleOutlined /> {exam.timeLimitMins} phút</span>}
-                    <span>📊 {exam._count.attempts} lượt</span>
+                    <span><Text type="secondary">📊 {exam._count.attempts} lượt</Text></span>
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
                   <Link href={`/learn/attempt/start?examId=${exam.id}`} style={{ flex: 1 }}>
-                    <Button block type="primary" icon={<PlayCircleOutlined />} style={{ background: ACCENT, borderColor: ACCENT, borderRadius: 8 }}>
+                    <Button block type="primary" icon={<PlayCircleOutlined />}>
                       Làm bài
                     </Button>
                   </Link>
-                  <Button danger icon={<DeleteOutlined />} onClick={() => handleDelete(exam)} />
+                  <Button danger icon={<DeleteOutlined />} onClick={() => handleDelete(exam)} aria-label="Xoá đề" />
                 </div>
               </Card>
             );
           })}
         </div>
       )}
-    </div>
+    </PageShell>
   );
 }
