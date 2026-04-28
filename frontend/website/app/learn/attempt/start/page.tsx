@@ -59,8 +59,23 @@ type AttemptItem = {
   examId: string;
   status: string;
   startTime: string;
-  exam: { id: string; title: string };
+  exam: { id: string; title: string; timeLimitMins?: number | null };
 };
+
+/**
+ * Bài thi cũ còn thời gian không?
+ *  - Nếu exam không có timeLimitMins (open-ended) → coi như còn (không tự đóng)
+ *  - Nếu có timeLimit → tính deadline = startTime + timeLimit phút.
+ *    Hết giờ = BE sẽ tự auto-submit (xem ExamAttemptsService.start).
+ */
+function isAttemptStillActive(a: AttemptItem): boolean {
+  const limit = a.exam?.timeLimitMins;
+  if (limit == null || limit <= 0) return true; // không có giới hạn — vẫn coi là active
+  const start = new Date(a.startTime).getTime();
+  if (!Number.isFinite(start)) return true;
+  const deadline = start + limit * 60_000;
+  return Date.now() < deadline;
+}
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -149,7 +164,9 @@ function StartInner() {
 
         const inProgress = attempts.filter((a) => a.status === 'IN_PROGRESS');
         const same  = inProgress.find((a) => a.examId === examId);
-        const other = inProgress.find((a) => a.examId !== examId);
+        // Bài thi cũ chỉ block nếu nó còn thời gian. Nếu đã quá time-limit
+        // thì BE sẽ auto-submit khi user bấm Bắt đầu — không cần cảnh báo.
+        const other = inProgress.find((a) => a.examId !== examId && isAttemptStillActive(a));
 
         if (same)  setResumeId(same.id);
         if (other) setActiveOther(other);

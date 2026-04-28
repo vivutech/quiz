@@ -737,7 +737,9 @@ export class ExamAttemptsService {
 
     if (!isPreview) {
       // Chặn gian lận: không cho bắt đầu bài mới khi đang có bài khác IN_PROGRESS.
-      const otherInProgress = await this.prisma.examAttempt.findFirst({
+      // NHƯNG: nếu bài cũ đã quá time-limit thì auto-submit nó (giống cron expiry)
+      // để user không bị kẹt mãi vì 1 lượt bỏ ngỏ.
+      const others = await this.prisma.examAttempt.findMany({
         where: {
           userId,
           status: ExamAttemptStatus.IN_PROGRESS,
@@ -746,12 +748,30 @@ export class ExamAttemptsService {
         },
         select: { id: true },
       });
-      if (otherInProgress) {
+
+      // Best-effort auto-expire — applyAttemptExpiryIfOverdue là idempotent
+      // và chỉ chuyển trạng thái nếu thực sự quá deadline.
+      for (const other of others) {
+        await this.applyAttemptExpiryIfOverdue(other.id);
+      }
+
+      // Sau khi auto-expire, kiểm tra lại — nếu vẫn còn IN_PROGRESS = bài cũ
+      // còn thời gian, vẫn block.
+      const stillActive = await this.prisma.examAttempt.findFirst({
+        where: {
+          userId,
+          status: ExamAttemptStatus.IN_PROGRESS,
+          examId: { not: examId },
+          isPreview: false,
+        },
+        select: { id: true },
+      });
+      if (stillActive) {
         throw new HttpException(
           {
             statusCode: HttpStatus.CONFLICT,
             message: 'Bạn đang có 1 bài thi đang diễn ra. Vui lòng hoàn thành trước khi bắt đầu bài mới.',
-            activeAttemptId: otherInProgress.id,
+            activeAttemptId: stillActive.id,
           },
           HttpStatus.CONFLICT,
         );
