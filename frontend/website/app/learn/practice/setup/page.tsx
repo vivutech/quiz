@@ -38,6 +38,11 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import {
+  LoadingPlaceholder,
+  PageHero,
+  PageShell,
+} from '@/components/learn/shell';
 
 const { Title, Paragraph, Text } = Typography;
 const ACCENT = '#1d8fcf';
@@ -154,19 +159,22 @@ export default function PracticeSetupPage() {
   };
 
   if (loading) {
-    return <div style={{ display: 'flex', justifyContent: 'center', padding: 80 }}><Spin size="large" /></div>;
+    return (
+      <PageShell width="narrow">
+        <LoadingPlaceholder size="lg" />
+      </PageShell>
+    );
   }
 
   return (
-    <div style={{ width: '100%', maxWidth: 800, margin: '0 auto', padding: '16px 12px 80px' }}>
-      <div style={{ marginBottom: 16 }}>
-        <Link href="/learn/practice"><Button type="text" icon={<ArrowLeftOutlined />}>Ôn luyện</Button></Link>
-      </div>
-
-      <Title level={2} style={{ marginBottom: 8 }}>Tạo phiên ôn luyện</Title>
-      <Paragraph type="secondary" style={{ fontSize: 15, marginBottom: 24 }}>
-        Chọn chủ đề và cấu hình phiên. Hệ thống sẽ chấm ngay từng câu và hiện giải thích.
-      </Paragraph>
+    <PageShell width="narrow">
+      <PageHero
+        back={{ href: '/learn/practice', label: 'Ôn luyện' }}
+        icon={<PlayCircleOutlined />}
+        eyebrow="TẠO PHIÊN"
+        title="Tạo phiên ôn luyện"
+        subtitle="Chọn chủ đề và cấu hình phiên. Hệ thống sẽ chấm ngay từng câu và hiện giải thích."
+      />
 
       {err && <Alert type="error" showIcon message={err} closable onClose={() => setErr(null)} style={{ marginBottom: 16 }} />}
 
@@ -328,6 +336,6 @@ export default function PracticeSetupPage() {
           style={{ marginTop: 12, borderRadius: 12 }}
         />
       )}
-    </div>
+    </PageShell>
   );
 }

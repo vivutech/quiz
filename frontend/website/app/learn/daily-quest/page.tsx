@@ -13,10 +13,11 @@ import {
   ThunderboltOutlined,
   TrophyOutlined,
 } from '@ant-design/icons';
-import { Button, Card, Col, Progress, Row, Spin, Tag, Typography } from 'antd';
+import { Button, Card, Col, Progress, Row, Tag, Typography } from 'antd';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { LoadingPlaceholder, PageShell } from '@/components/learn/shell';
 
 const { Title, Paragraph, Text } = Typography;
 const ACCENT = '#1d8fcf';
@@ -98,7 +99,11 @@ export default function DailyQuestPage() {
   }, [load]);
 
   if (loading) {
-    return <div style={{ display: 'flex', justifyContent: 'center', padding: 80 }}><Spin size="large" /></div>;
+    return (
+      <PageShell>
+        <LoadingPlaceholder size="lg" />
+      </PageShell>
+    );
   }
 
   const completedCount = quests.filter((q) => q.status === 'COMPLETED').length;
@@ -106,7 +111,7 @@ export default function DailyQuestPage() {
   const remainingReward = quests.reduce((s, q) => s + (q.status !== 'COMPLETED' ? q.rewardXp : 0), 0);
 
   return (
-    <div style={{ width: '100%', maxWidth: 1100, margin: '0 auto', padding: '16px 12px 80px' }}>
+    <PageShell>
       <div style={{ marginBottom: 12 }}>
         <Link href="/learn"><Button type="text" icon={<ArrowLeftOutlined />}>Trang chủ</Button></Link>
       </div>
@@ -271,6 +276,6 @@ export default function DailyQuestPage() {
           </Paragraph>
         </Card>
       )}
-    </div>
+    </PageShell>
   );
 }

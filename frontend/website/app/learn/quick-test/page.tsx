@@ -18,11 +18,12 @@ import {
   ThunderboltFilled,
   TrophyOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Spin, Typography } from 'antd';
+import { Alert, Button, Typography } from 'antd';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { LoadingPlaceholder, PageShell } from '@/components/learn/shell';
 
 const { Title, Paragraph, Text } = Typography;
 
@@ -114,14 +115,14 @@ export default function QuickTestLandingPage() {
 
   if (loading) {
     return (
-      <div style={{ display: 'flex', justifyContent: 'center', padding: 80 }}>
-        <Spin size="large" />
-      </div>
+      <PageShell width="narrow">
+        <LoadingPlaceholder size="lg" />
+      </PageShell>
     );
   }
 
   return (
-    <div style={{ width: '100%', maxWidth: 720, margin: '0 auto', padding: '16px 12px 80px' }}>
+    <PageShell width="narrow">
       <div style={{ marginBottom: 16 }}>
         <Link href="/learn"><Button type="text" icon={<ArrowLeftOutlined />}>Trang chủ</Button></Link>
       </div>
@@ -389,6 +390,6 @@ export default function QuickTestLandingPage() {
           <li>Reset lúc 0h mỗi ngày</li>
         </ul>
       </div>
-    </div>
+    </PageShell>
   );
 }

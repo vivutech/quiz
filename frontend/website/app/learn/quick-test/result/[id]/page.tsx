@@ -17,12 +17,13 @@ import {
   ThunderboltFilled,
   TrophyOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Spin, Typography } from 'antd';
+import { Alert, Button, Typography } from 'antd';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { normalizeOptions } from '@/lib/quiz';
+import { ErrorState, LoadingPlaceholder, PageShell } from '@/components/learn/shell';
 
 const { Text } = Typography;
 
@@ -126,25 +127,30 @@ export default function QuickTestResultPage() {
 
   if (loading) {
     return (
-      <div style={{ display: 'flex', justifyContent: 'center', padding: 80 }}>
-        <Spin size="large" />
-      </div>
+      <PageShell width="narrow">
+        <LoadingPlaceholder size="lg" />
+      </PageShell>
     );
   }
 
   if (err) {
     return (
-      <div style={{ maxWidth: 600, margin: '40px auto', padding: 16 }}>
-        <Alert type="error" showIcon message={err} style={{ borderRadius: 12 }} />
-        <Link href="/learn/quick-test">
-          <Button style={{ marginTop: 12 }}>Quay lại</Button>
-        </Link>
-      </div>
+      <PageShell width="narrow">
+        <ErrorState
+          title="Không tải được kết quả"
+          description={err}
+          action={
+            <Link href="/learn/quick-test">
+              <Button type="primary">Quay lại Quick Test</Button>
+            </Link>
+          }
+        />
+      </PageShell>
     );
   }
 
   return (
-    <div style={{ width: '100%', maxWidth: 720, margin: '0 auto', padding: '16px 12px 80px' }}>
+    <PageShell width="narrow">
       <div style={{ marginBottom: 16 }}>
         <Link href="/learn/quick-test">
           <Button type="text" icon={<ArrowLeftOutlined />}>Quick Test</Button>
@@ -375,6 +381,6 @@ export default function QuickTestResultPage() {
       <Text type="secondary" style={{ display: 'block', textAlign: 'center', marginTop: 16, fontSize: 12 }}>
         Quick Test mới sẽ mở lúc 0h ngày mai 🌙
       </Text>
-    </div>
+    </PageShell>
   );
 }

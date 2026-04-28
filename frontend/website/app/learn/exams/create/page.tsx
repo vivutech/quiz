@@ -13,6 +13,7 @@ import {
   ArrowLeftOutlined,
   ArrowRightOutlined,
   CheckOutlined,
+  EditOutlined,
   PlusOutlined,
   SaveOutlined,
   SearchOutlined,
@@ -39,6 +40,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { PageHero, PageShell } from '@/components/learn/shell';
 
 const { Title, Paragraph, Text } = Typography;
 const ACCENT = '#1d8fcf';
@@ -183,15 +185,14 @@ export default function CreateExamPage() {
   };
 
   return (
-    <div style={{ width: '100%', maxWidth: 1100, margin: '0 auto', padding: '16px 12px 80px' }}>
-      <div style={{ marginBottom: 16 }}>
-        <Link href="/learn/my-exams"><Button type="text" icon={<ArrowLeftOutlined />}>Đề của tôi</Button></Link>
-      </div>
-
-      <Title level={2} style={{ marginBottom: 8 }}>Tạo đề thi tự custom</Title>
-      <Paragraph type="secondary" style={{ fontSize: 15, marginBottom: 24 }}>
-        Tự chọn câu hỏi từ ngân hàng — đề được lưu vĩnh viễn, làm đi làm lại tuỳ thích.
-      </Paragraph>
+    <PageShell>
+      <PageHero
+        back={{ href: '/learn/my-exams', label: 'Đề của tôi' }}
+        icon={<EditOutlined />}
+        eyebrow="TẠO ĐỀ"
+        title="Tạo đề thi tự custom"
+        subtitle="Tự chọn câu hỏi từ ngân hàng — đề được lưu vĩnh viễn, làm đi làm lại tuỳ thích."
+      />
 
       {err && <Alert type="error" showIcon message={err} closable onClose={() => setErr(null)} style={{ marginBottom: 16 }} />}
 
@@ -432,6 +433,6 @@ export default function CreateExamPage() {
           </div>
         </Card>
       )}
-    </div>
+    </PageShell>
   );
 }
