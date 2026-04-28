@@ -119,6 +119,22 @@ export class StorageService implements OnModuleInit {
     };
   }
 
+  /** Upload buffer trực tiếp từ server (dùng cho avatar/cover upload qua multipart). */
+  async uploadBuffer(key: string, buffer: Buffer, contentType: string): Promise<string> {
+    if (!this.client) throw new Error('S3/MinIO chưa cấu hình');
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: buffer,
+        ContentType: contentType,
+      }),
+    );
+    return this.publicBase
+      ? `${this.publicBase.replace(/\/$/, '')}/${key}`
+      : `${key}`;
+  }
+
   async listObjects(prefix = '', maxKeys = 100) {
     if (!this.client) throw new Error('S3/MinIO chưa cấu hình');
     const cmd = new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix || undefined, MaxKeys: maxKeys });

@@ -9,6 +9,8 @@ import {
   DatabaseTwoTone,
   DeleteOutlined,
   EditOutlined,
+  EyeOutlined,
+  EyeInvisibleOutlined,
   FileTextTwoTone,
   FileTextOutlined,
   HistoryOutlined,
@@ -135,6 +137,8 @@ type ExamDetail = {
   maxAttemptsPerUser?: number | null;
   availableFrom?: string | null;
   availableUntil?: string | null;
+  revealAnswersAfterSubmit?: boolean;
+  revealAnswersAt?: string | null;
   examDepartments?: { department: Dept }[];
   sections: ExamSection[];
   examQuestions: {
@@ -295,6 +299,8 @@ export default function ExamDetailPage() {
     departmentIds?: string[];
     maxAttemptsPerUser?: number | null;
     availability?: [Dayjs, Dayjs] | null;
+    revealAnswersAfterSubmit?: boolean;
+    revealAnswersAt?: Dayjs | null;
   }>();
   const [departments, setDepartments] = useState<Dept[]>([]);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -592,6 +598,8 @@ export default function ExamDetailPage() {
       departmentIds: exam.examDepartments?.map((x) => x.department.id) ?? [],
       maxAttemptsPerUser: exam.maxAttemptsPerUser ?? undefined,
       availability: range,
+      revealAnswersAfterSubmit: exam.revealAnswersAfterSubmit ?? true,
+      revealAnswersAt: exam.revealAnswersAt ? dayjs(exam.revealAnswersAt) : null,
     });
   }, [exam, canWrite, settingsForm, basicForm]);
 
@@ -721,6 +729,8 @@ export default function ExamDetailPage() {
             v.maxAttemptsPerUser === undefined || v.maxAttemptsPerUser === null ? null : v.maxAttemptsPerUser,
           availableFrom: range?.[0] ? range[0].toISOString() : null,
           availableUntil: range?.[1] ? range[1].toISOString() : null,
+          revealAnswersAfterSubmit: v.revealAnswersAfterSubmit ?? true,
+          revealAnswersAt: v.revealAnswersAt ? v.revealAnswersAt.toISOString() : null,
         }),
       });
       message.success('Đã lưu phạm vi đơn vị & lượt thi');
@@ -2271,6 +2281,57 @@ export default function ExamDetailPage() {
                             }
                           >
                             <DatePicker.RangePicker showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
+                          </Form.Item>
+                        </Col>
+                      </Row>
+
+                      {/* Reveal answers toggle — Phase 1 */}
+                      <Row gutter={[12, 0]} style={{ marginTop: 4 }}>
+                        <Col xs={24} lg={12}>
+                          <Form.Item
+                            name="revealAnswersAfterSubmit"
+                            valuePropName="checked"
+                            label={
+                              <Space size={6}>
+                                <EyeOutlined style={{ color: C.primary }} />
+                                Hiện đáp án sau khi nộp
+                              </Space>
+                            }
+                            extra="Tắt để chống chia sẻ đáp án ra ngoài (vd: kỳ thi nghiêm túc)."
+                          >
+                            <Switch
+                              checkedChildren="Hiện"
+                              unCheckedChildren={<EyeInvisibleOutlined />}
+                            />
+                          </Form.Item>
+                        </Col>
+                        <Col xs={24} lg={12}>
+                          <Form.Item
+                            noStyle
+                            shouldUpdate={(p, c) =>
+                              p.revealAnswersAfterSubmit !== c.revealAnswersAfterSubmit
+                            }
+                          >
+                            {({ getFieldValue }) =>
+                              getFieldValue('revealAnswersAfterSubmit') === false ? (
+                                <Form.Item
+                                  name="revealAnswersAt"
+                                  label={
+                                    <Space size={6}>
+                                      <CalendarTwoTone twoToneColor={C.primary} />
+                                      Tự động hiện đáp án sau (tuỳ chọn)
+                                    </Space>
+                                  }
+                                  extra="Để trống = không bao giờ hiện. Đặt thời điểm = sau giờ đó học viên xem được."
+                                >
+                                  <DatePicker
+                                    showTime
+                                    style={{ width: '100%' }}
+                                    format="DD/MM/YYYY HH:mm"
+                                  />
+                                </Form.Item>
+                              ) : null
+                            }
                           </Form.Item>
                         </Col>
                       </Row>

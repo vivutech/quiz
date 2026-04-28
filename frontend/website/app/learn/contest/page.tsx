@@ -2,16 +2,22 @@
 
 import {
   CalendarOutlined,
-  CheckCircleOutlined,
+  CheckCircleFilled,
   ClockCircleOutlined,
+  FireFilled,
   RightOutlined,
   TeamOutlined,
+  TrophyFilled,
 } from '@ant-design/icons';
-import { App, Button, Card, Col, Empty, Row, Space, Spin, Tag, Typography } from 'antd';
+import { App, Button, Empty, Segmented, Spin, Tag, Tooltip } from 'antd';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { pad2 } from '@/lib/quiz';
+import { PageHeader } from '@/components/learn/PageHeader';
 
+// ── Types ──────────────────────────────────────────────────────────────────
 type ContestBrief = {
   id: string;
   code: string | null;
@@ -33,280 +39,473 @@ type ContestBrief = {
   isRegistered: boolean;
 };
 
+type ContestMy = ContestBrief & { status: 'ONGOING' | 'UPCOMING' | 'ENDED' | 'OTHER' };
+
 type AvailableContests = {
   ongoing: ContestBrief[];
   upcoming: ContestBrief[];
 };
 
-// 3-color palette — giữ đúng yêu cầu không vượt 3 màu
-const INK = '#0f172a';
-const MUTED = '#64748b';
-const ACCENT = '#b45309';
+type Tab = 'ongoing' | 'upcoming' | 'registered' | 'ended';
 
-function formatDateRange(startAt: string, endAt: string): string {
-  const opts: Intl.DateTimeFormatOptions = {
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
+// ── Tokens (aligned with system: --learn-bg #eef6fb, brand #1d8fcf) ────────
+const BRAND = '#1d8fcf';
+const BRAND_HOVER = '#1678b3';
+const BRAND_BG = '#e7f3fb';
+const ONGOING = '#e0392c';
+const UPCOMING = '#0f6ca8';
+const MUTED = '#64748b';
+
+// ── Countdown hook ─────────────────────────────────────────────────────────
+function useCountdown(targetIso: string | null): {
+  days: number; hours: number; mins: number; secs: number; expired: boolean;
+} {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!targetIso) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [targetIso]);
+  if (!targetIso) return { days: 0, hours: 0, mins: 0, secs: 0, expired: true };
+  const diff = Math.max(0, new Date(targetIso).getTime() - now);
+  return {
+    days: Math.floor(diff / 86_400_000),
+    hours: Math.floor((diff % 86_400_000) / 3_600_000),
+    mins: Math.floor((diff % 3_600_000) / 60_000),
+    secs: Math.floor((diff % 60_000) / 1000),
+    expired: diff <= 0,
   };
-  const s = new Date(startAt).toLocaleString('vi-VN', opts);
-  const e = new Date(endAt).toLocaleString('vi-VN', opts);
-  return `${s} → ${e}`;
 }
 
+function fmtDateTime(iso: string) {
+  return new Date(iso).toLocaleString('vi-VN', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  });
+}
+
+function detectStatus(c: ContestBrief): 'ONGOING' | 'UPCOMING' | 'ENDED' {
+  const now = Date.now();
+  const s = new Date(c.startAt).getTime();
+  const e = new Date(c.endAt).getTime();
+  if (now < s) return 'UPCOMING';
+  if (now > e) return 'ENDED';
+  return 'ONGOING';
+}
+
+// ── Status badge ───────────────────────────────────────────────────────────
+function StatusBadge({ status }: { status: 'ONGOING' | 'UPCOMING' | 'ENDED' }) {
+  const cfg = {
+    ONGOING: { label: 'Đang diễn ra', color: ONGOING, bg: '#fff1f0', icon: <FireFilled /> },
+    UPCOMING: { label: 'Sắp diễn ra', color: UPCOMING, bg: '#e0f2fe', icon: <CalendarOutlined /> },
+    ENDED: { label: 'Đã kết thúc', color: MUTED, bg: '#f1f5f9', icon: <ClockCircleOutlined /> },
+  }[status];
+  return (
+    <span
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: 5,
+        padding: '3px 10px',
+        borderRadius: 999,
+        fontSize: 11,
+        fontWeight: 700,
+        letterSpacing: 0.2,
+        color: cfg.color,
+        background: cfg.bg,
+        border: `1px solid ${cfg.color}33`,
+      }}
+    >
+      {cfg.icon}
+      {cfg.label}
+    </span>
+  );
+}
+
+// ── Card ───────────────────────────────────────────────────────────────────
 function ContestCard({
   contest,
-  mode,
+  starting,
+  registering,
   onStart,
   onRegister,
   onUnregister,
-  starting,
-  registering,
 }: {
   contest: ContestBrief;
-  mode: 'ongoing' | 'upcoming';
+  starting: boolean;
+  registering: boolean;
   onStart: (c: ContestBrief) => void;
   onRegister: (c: ContestBrief) => void;
   onUnregister: (c: ContestBrief) => void;
-  starting: boolean;
-  registering: boolean;
 }) {
-  const isOngoing = mode === 'ongoing';
-  const now = Date.now();
+  const status = detectStatus(contest);
+  const target = status === 'UPCOMING' ? contest.startAt : status === 'ONGOING' ? contest.endAt : null;
+  const cd = useCountdown(target);
   const startMs = new Date(contest.startAt).getTime();
-  const deadline = contest.registerDeadline
+  const regDeadline = contest.registerDeadline
     ? new Date(contest.registerDeadline).getTime()
     : startMs;
-  const canRegisterNow =
-    !isOngoing && contest.allowPreRegister && now < deadline;
+  const canRegister =
+    status === 'UPCOMING' && contest.allowPreRegister && Date.now() < regDeadline;
 
   return (
-    <Card
-      hoverable
-      style={{
-        borderRadius: 12,
-        border: `1px solid ${isOngoing ? '#fed7aa' : '#e2e8f0'}`,
-        background: '#ffffff',
-        height: '100%',
-        boxShadow: 'none',
-      }}
-      styles={{ body: { padding: 20 } }}
-    >
+    <div className="mxCard" style={{ gap: 14 }}>
+      {/* top: status + register pill */}
+      <div className="mxCardTop">
+        <StatusBadge status={status} />
+        {contest.isRegistered && (
+          <Tag
+            bordered={false}
+            style={{
+              margin: 0, borderRadius: 999, fontSize: 11, fontWeight: 700,
+              color: BRAND, background: BRAND_BG, padding: '2px 10px',
+            }}
+          >
+            <CheckCircleFilled style={{ marginRight: 4 }} /> Đã ghi danh
+          </Tag>
+        )}
+      </div>
+
+      {/* title + code */}
+      <div>
+        <Link
+          href={`/learn/contest/${contest.id}`}
+          style={{
+            color: 'var(--ink-800,#1e293b)',
+            fontSize: 16,
+            fontWeight: 700,
+            lineHeight: 1.4,
+            display: 'block',
+            textDecoration: 'none',
+          }}
+        >
+          {contest.title}
+        </Link>
+        {contest.code && (
+          <div style={{ fontSize: 12, color: MUTED, marginTop: 2 }}>#{contest.code}</div>
+        )}
+      </div>
+
+      {/* desc */}
+      {contest.shortDesc && (
+        <div
+          style={{
+            fontSize: 13, color: 'var(--ink-700,#334155)', lineHeight: 1.55,
+            display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+          }}
+        >
+          {contest.shortDesc}
+        </div>
+      )}
+
+      {/* meta */}
       <div
         style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 14,
-          height: '100%',
+          display: 'flex', flexWrap: 'wrap', gap: '6px 14px',
+          fontSize: 12, color: MUTED, fontVariantNumeric: 'tabular-nums',
         }}
       >
-        {/* Status row — dùng đúng 1 accent color cho ongoing, xám cho phần còn lại */}
-        <Space size={6} wrap>
-          {isOngoing ? (
-            <Tag
-              bordered={false}
-              style={{
-                margin: 0,
-                borderRadius: 4,
-                fontSize: 11,
-                fontWeight: 600,
-                color: ACCENT,
-                background: '#fef3c7',
-                padding: '2px 8px',
-                lineHeight: 1.5,
-              }}
-            >
-              Đang diễn ra
-            </Tag>
-          ) : (
-            <Tag
-              bordered={false}
-              style={{
-                margin: 0,
-                borderRadius: 4,
-                fontSize: 11,
-                fontWeight: 600,
-                color: MUTED,
-                background: '#f1f5f9',
-                padding: '2px 8px',
-                lineHeight: 1.5,
-              }}
-            >
-              Sắp diễn ra
-            </Tag>
-          )}
-          {contest.isRegistered ? (
-            <Tag
-              bordered={false}
-              style={{
-                margin: 0,
-                borderRadius: 4,
-                fontSize: 11,
-                fontWeight: 600,
-                color: ACCENT,
-                background: 'transparent',
-                border: `1px solid ${ACCENT}`,
-                padding: '1px 7px',
-                lineHeight: 1.5,
-              }}
-            >
-              <CheckCircleOutlined /> Đã ghi danh
-            </Tag>
-          ) : null}
-        </Space>
+        {contest.timeLimitMins && (
+          <span><ClockCircleOutlined /> {contest.timeLimitMins} phút</span>
+        )}
+        <span><TrophyFilled style={{ color: '#f59e0b' }} /> {contest.questionCount} câu</span>
+        {contest.registrantCount > 0 && (
+          <span><TeamOutlined /> {contest.registrantCount} ghi danh</span>
+        )}
+      </div>
 
-        {/* Title — cỡ "vừa" */}
-        <div>
-          <Typography.Title
-            level={4}
-            style={{
-              margin: 0,
-              fontSize: 16,
-              fontWeight: 600,
-              color: INK,
-              lineHeight: 1.4,
-            }}
-          >
-            {contest.title}
-          </Typography.Title>
-          {contest.code ? (
-            <Typography.Text style={{ fontSize: 12, color: MUTED }}>
-              #{contest.code}
-            </Typography.Text>
-          ) : null}
-        </div>
-
-        {/* Short desc — cỡ "nhỏ" */}
-        {contest.shortDesc ? (
-          <Typography.Paragraph
-            ellipsis={{ rows: 2 }}
-            style={{
-              margin: 0,
-              fontSize: 13,
-              color: MUTED,
-              lineHeight: 1.6,
-            }}
-          >
-            {contest.shortDesc}
-          </Typography.Paragraph>
-        ) : null}
-
-        <div style={{ flex: 1 }} />
-
-        {/* Meta — cỡ "nhỏ", tách dòng cho dễ đọc trên mobile */}
+      {/* countdown if active */}
+      {status !== 'ENDED' && (
         <div
           style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
-            fontSize: 12,
-            color: MUTED,
+            display: 'flex', alignItems: 'baseline', gap: 8,
+            padding: '8px 12px',
+            borderRadius: 10,
+            background: status === 'ONGOING' ? '#fff7f5' : BRAND_BG,
+            border: `1px solid ${status === 'ONGOING' ? '#fecdd3' : '#bae6fd'}`,
           }}
         >
-          <span>
-            <CalendarOutlined /> {formatDateRange(contest.startAt, contest.endAt)}
+          <span style={{ fontSize: 11, color: MUTED, fontWeight: 600 }}>
+            {status === 'ONGOING' ? 'Còn lại' : 'Bắt đầu sau'}
           </span>
-          <Space size={14} wrap>
-            {contest.timeLimitMins ? (
-              <span>
-                <ClockCircleOutlined /> {contest.timeLimitMins} phút
-              </span>
-            ) : null}
-            <span>
-              <TeamOutlined /> {contest.questionCount} câu
-            </span>
-            {contest.showRegistrants && contest.registrantCount > 0 ? (
-              <span>{contest.registrantCount} ghi danh</span>
-            ) : null}
-          </Space>
+          <span
+            style={{
+              fontSize: 14, fontWeight: 700,
+              color: status === 'ONGOING' ? ONGOING : BRAND,
+              fontVariantNumeric: 'tabular-nums',
+              marginLeft: 'auto',
+            }}
+          >
+            {cd.days > 0 && `${cd.days}d `}
+            {pad2(cd.hours)}:{pad2(cd.mins)}:{pad2(cd.secs)}
+          </span>
         </div>
+      )}
 
-        {/* Action — căn phải, tinh tế, không block full-width */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'flex-end',
-            alignItems: 'center',
-            paddingTop: 12,
-            borderTop: '1px solid #f1f5f9',
-            minHeight: 32,
-          }}
-        >
-          {isOngoing ? (
+      <div style={{ flex: 1 }} />
+
+      {/* CTA */}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <Link href={`/learn/contest/${contest.id}`} style={{ flex: 1 }}>
+          <Button block size="middle">
+            Xem chi tiết
+          </Button>
+        </Link>
+        {status === 'ONGOING' ? (
+          <Button
+            type="primary"
+            loading={starting}
+            onClick={() => onStart(contest)}
+            style={{ flex: 1, background: BRAND, fontWeight: 600 }}
+          >
+            Vào thi <RightOutlined />
+          </Button>
+        ) : status === 'UPCOMING' ? (
+          contest.isRegistered ? (
             <Button
-              type="link"
-              loading={starting}
-              onClick={() => onStart(contest)}
-              style={{
-                color: ACCENT,
-                fontWeight: 600,
-                padding: 0,
-                fontSize: 13,
-                height: 'auto',
-              }}
-            >
-              Vào thi ngay <RightOutlined />
-            </Button>
-          ) : contest.isRegistered ? (
-            <Button
-              size="small"
               loading={registering}
               onClick={() => onUnregister(contest)}
-              style={{ borderRadius: 6, fontSize: 12, fontWeight: 500 }}
+              style={{ flex: 1 }}
             >
               Huỷ ghi danh
             </Button>
-          ) : canRegisterNow ? (
+          ) : canRegister ? (
             <Button
-              size="small"
+              type="primary"
               loading={registering}
               onClick={() => onRegister(contest)}
-              style={{
-                borderRadius: 6,
-                fontSize: 12,
-                fontWeight: 600,
-                color: ACCENT,
-                borderColor: ACCENT,
-              }}
+              style={{ flex: 1, background: BRAND, fontWeight: 600 }}
             >
               Ghi danh
             </Button>
           ) : (
-            <Typography.Text style={{ fontSize: 12, color: MUTED }}>
-              {contest.allowPreRegister ? 'Đã đóng ghi danh' : 'Chưa mở ghi danh'}
-            </Typography.Text>
-          )}
-        </div>
+            <Tooltip
+              title={contest.allowPreRegister ? 'Đã đóng ghi danh' : 'Chưa mở ghi danh'}
+            >
+              <Button block disabled style={{ flex: 1 }}>
+                Chưa mở
+              </Button>
+            </Tooltip>
+          )
+        ) : (
+          <Link href={`/learn/leaderboard?scope=contest&contestId=${contest.id}`} style={{ flex: 1 }}>
+            <Button block>BXH</Button>
+          </Link>
+        )}
       </div>
-    </Card>
+    </div>
   );
 }
 
+// ── Hero strip ─────────────────────────────────────────────────────────────
+function ContestHero({
+  ongoing,
+  upcoming,
+  myRegistered,
+}: {
+  ongoing: number;
+  upcoming: number;
+  myRegistered: number;
+}) {
+  return (
+    <div
+      style={{
+        position: 'relative',
+        borderRadius: 18,
+        padding: '26px 28px',
+        marginBottom: 18,
+        overflow: 'hidden',
+        // Slightly darker gradient at the title side so white text always sits
+        // on a richly colored field — keeps WCAG AA contrast comfortably.
+        background:
+          'linear-gradient(120deg, #0b4f80 0%, #0f6ca8 40%, #1d8fcf 100%)',
+        boxShadow: '0 8px 24px -16px rgba(15,108,168,0.55)',
+      }}
+    >
+      {/* radial glow for depth on the right */}
+      <div
+        aria-hidden
+        style={{
+          position: 'absolute',
+          right: -120,
+          top: -120,
+          width: 420,
+          height: 420,
+          background:
+            'radial-gradient(circle, rgba(255,255,255,0.18) 0%, transparent 60%)',
+          pointerEvents: 'none',
+        }}
+      />
+      {/* subtle grid texture */}
+      <div
+        aria-hidden
+        style={{
+          position: 'absolute', inset: 0,
+          backgroundImage:
+            'repeating-linear-gradient(90deg, rgba(255,255,255,0.05) 0px, rgba(255,255,255,0.05) 1px, transparent 1px, transparent 24px), repeating-linear-gradient(0deg, rgba(255,255,255,0.05) 0px, rgba(255,255,255,0.05) 1px, transparent 1px, transparent 24px)',
+          mixBlendMode: 'overlay',
+          opacity: 0.7,
+          pointerEvents: 'none',
+        }}
+      />
+      <div
+        style={{
+          position: 'relative',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 24,
+          flexWrap: 'wrap',
+        }}
+      >
+        <div style={{ minWidth: 0, flex: '1 1 280px' }}>
+          <div
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: 8,
+              fontSize: 11, fontWeight: 700, letterSpacing: 1.8,
+              padding: '5px 12px', borderRadius: 999,
+              background: 'rgba(255,255,255,0.22)',
+              color: '#fff',
+              marginBottom: 14,
+              backdropFilter: 'blur(6px)',
+              border: '1px solid rgba(255,255,255,0.3)',
+            }}
+          >
+            <TrophyFilled style={{ color: '#fde68a' }} /> CUỘC THI
+          </div>
+          {/* Use a div instead of <h2> so global "h2 { color: var(--ink-800) }"
+              doesn't override our white headline color. */}
+          <div
+            style={{
+              color: '#fff',
+              fontSize: 26,
+              fontWeight: 800,
+              lineHeight: 1.2,
+              letterSpacing: -0.5,
+              textShadow: '0 1px 2px rgba(0,0,0,0.18)',
+            }}
+          >
+            Tham gia & ghi tên trên bảng vinh danh
+          </div>
+          <div
+            style={{
+              fontSize: 14,
+              color: 'rgba(255,255,255,0.92)',
+              marginTop: 8,
+              maxWidth: 480,
+              lineHeight: 1.55,
+            }}
+          >
+            Cuộc thi theo đợt — điều kiện cố định, BXH riêng, công nhận thành tích.
+          </div>
+        </div>
+
+        {/* stat tiles */}
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <StatTile label="Đang diễn ra" value={ongoing} tone="live" />
+          <StatTile label="Sắp mở" value={upcoming} tone="upcoming" />
+          <StatTile label="Đã ghi danh" value={myRegistered} tone="mine" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StatTile({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: number;
+  tone: 'live' | 'upcoming' | 'mine';
+}) {
+  const cfg = {
+    // Solid-white tile with brand text — high contrast against blue hero
+    live: { bg: '#fff', num: '#0f6ca8', label: '#475569', dot: '#e0392c' },
+    upcoming: { bg: '#fff', num: '#0f6ca8', label: '#475569', dot: '#1d8fcf' },
+    // Warm amber tile so "Đã ghi danh" stands out from the blue siblings
+    mine: { bg: '#fef3c7', num: '#92400e', label: '#78350f', dot: '#d97706' },
+  }[tone];
+  return (
+    <div
+      style={{
+        position: 'relative',
+        minWidth: 110,
+        padding: '12px 18px 14px',
+        background: cfg.bg,
+        borderRadius: 12,
+        boxShadow: '0 8px 16px -10px rgba(0,0,0,0.18)',
+      }}
+    >
+      <span
+        aria-hidden
+        style={{
+          position: 'absolute',
+          top: 10, left: 12,
+          width: 6, height: 6,
+          borderRadius: '50%',
+          background: cfg.dot,
+        }}
+      />
+      <div
+        style={{
+          fontSize: 28,
+          fontWeight: 800,
+          color: cfg.num,
+          fontVariantNumeric: 'tabular-nums',
+          lineHeight: 1.1,
+          textAlign: 'center',
+        }}
+      >
+        {value}
+      </div>
+      <div
+        style={{
+          fontSize: 11,
+          color: cfg.label,
+          marginTop: 4,
+          letterSpacing: 0.3,
+          textAlign: 'center',
+          fontWeight: 600,
+        }}
+      >
+        {label}
+      </div>
+    </div>
+  );
+}
+
+// ── Page ───────────────────────────────────────────────────────────────────
 export default function ContestPage() {
   const router = useRouter();
   const { message } = App.useApp();
-  const [data, setData] = useState<AvailableContests>({ ongoing: [], upcoming: [] });
+
+  const [available, setAvailable] = useState<AvailableContests>({ ongoing: [], upcoming: [] });
+  const [myRegs, setMyRegs] = useState<ContestMy[]>([]);
   const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<Tab>('ongoing');
   const [startingId, setStartingId] = useState<string | null>(null);
   const [registeringId, setRegisteringId] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     try {
-      const d = await apiFetch<AvailableContests>('/contests/available');
-      setData(d);
+      const [a, mine] = await Promise.all([
+        apiFetch<AvailableContests>('/contests/available').catch(() => ({ ongoing: [], upcoming: [] })),
+        apiFetch<ContestMy[]>('/contests/me/registered').catch(() => []),
+      ]);
+      setAvailable(a);
+      setMyRegs(Array.isArray(mine) ? mine : []);
     } catch {
-      setData({ ongoing: [], upcoming: [] });
+      // swallow
     }
   }, []);
 
-  const startContest = async (c: ContestBrief) => {
+  const onStart = async (c: ContestBrief) => {
     setStartingId(c.id);
     try {
-      const res = await apiFetch<{ id: string }>(
-        `/contests/${c.id}/attempts/start`,
-        { method: 'POST' },
-      );
+      const res = await apiFetch<{ id: string }>(`/contests/${c.id}/attempts/start`, {
+        method: 'POST',
+      });
       router.push(`/learn/attempt/${res.id}`);
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Không vào thi được');
@@ -315,7 +514,7 @@ export default function ContestPage() {
     }
   };
 
-  const registerContest = async (c: ContestBrief) => {
+  const onRegister = async (c: ContestBrief) => {
     setRegisteringId(c.id);
     try {
       await apiFetch(`/contests/${c.id}/register`, { method: 'POST' });
@@ -328,7 +527,7 @@ export default function ContestPage() {
     }
   };
 
-  const unregisterContest = async (c: ContestBrief) => {
+  const onUnregister = async (c: ContestBrief) => {
     setRegisteringId(c.id);
     try {
       await apiFetch(`/contests/${c.id}/register`, { method: 'DELETE' });
@@ -344,145 +543,139 @@ export default function ContestPage() {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    reload().finally(() => {
-      if (!cancelled) setLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
+    reload().finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [reload]);
 
-  const hasAny = useMemo(
-    () => data.ongoing.length + data.upcoming.length > 0,
-    [data],
+  // List per tab
+  const counts = useMemo(
+    () => ({
+      ongoing: available.ongoing.length,
+      upcoming: available.upcoming.length,
+      registered: myRegs.filter((c) => c.status !== 'ENDED').length,
+      ended: myRegs.filter((c) => c.status === 'ENDED').length,
+    }),
+    [available, myRegs],
   );
 
+  const list: ContestBrief[] = useMemo(() => {
+    if (tab === 'ongoing') return available.ongoing;
+    if (tab === 'upcoming') return available.upcoming;
+    if (tab === 'registered') return myRegs.filter((c) => c.status !== 'ENDED');
+    return myRegs.filter((c) => c.status === 'ENDED');
+  }, [tab, available, myRegs]);
+
+  const emptyMsg = {
+    ongoing: 'Hiện không có cuộc thi nào đang diễn ra.',
+    upcoming: 'Chưa có cuộc thi sắp tới — hãy quay lại sau.',
+    registered: 'Bạn chưa ghi danh cuộc thi nào. Hãy mở tab "Sắp diễn ra" để ghi danh.',
+    ended: 'Bạn chưa tham gia cuộc thi nào đã kết thúc.',
+  }[tab];
+
   return (
-    <div className="lpShellPad" style={{ maxWidth: 1200, margin: '0 auto' }}>
-      {/* Header tối giản — chỉ 1 tiêu đề lớn + 1 mô tả nhỏ, nhiều khoảng trắng */}
-      <div
-        style={{
-          padding: '32px 0 28px',
-          borderBottom: '1px solid #f1f5f9',
-          marginBottom: 40,
-        }}
-      >
-        <Typography.Title
-          level={2}
-          style={{
-            margin: 0,
-            fontSize: 24,
-            fontWeight: 700,
-            color: INK,
-            lineHeight: 1.3,
-          }}
-        >
-          Cuộc thi
-        </Typography.Title>
-        <Typography.Text
-          style={{
-            fontSize: 14,
-            color: MUTED,
-            display: 'block',
-            marginTop: 8,
-          }}
-        >
-          Tham gia theo đợt — điều kiện, thời gian cố định và BXH riêng.
-        </Typography.Text>
+    // width: 100% locks cross-axis stretch inside the .learnContent flex column
+    // — without this, narrow tab content can pull the whole shell narrower.
+    <div className="mxShell" style={{ width: '100%' }}>
+      <PageHeader
+        title="Cuộc thi"
+        subtitle="Tham gia theo đợt — điều kiện, thời gian cố định và bảng xếp hạng riêng."
+      />
+
+      <ContestHero
+        ongoing={counts.ongoing}
+        upcoming={counts.upcoming}
+        myRegistered={counts.registered + counts.ended}
+      />
+
+      {/* Tabs */}
+      <div style={{ marginBottom: 18, overflowX: 'auto' }}>
+        <Segmented
+          value={tab}
+          onChange={(v) => setTab(v as Tab)}
+          options={[
+            {
+              label: (
+                <span>
+                  <FireFilled style={{ color: ONGOING, marginRight: 6 }} />
+                  Đang diễn ra <CountPill n={counts.ongoing} />
+                </span>
+              ),
+              value: 'ongoing',
+            },
+            {
+              label: (
+                <span>
+                  <CalendarOutlined style={{ color: UPCOMING, marginRight: 6 }} />
+                  Sắp diễn ra <CountPill n={counts.upcoming} />
+                </span>
+              ),
+              value: 'upcoming',
+            },
+            {
+              label: (
+                <span>
+                  <CheckCircleFilled style={{ color: BRAND, marginRight: 6 }} />
+                  Đã ghi danh <CountPill n={counts.registered} />
+                </span>
+              ),
+              value: 'registered',
+            },
+            {
+              label: (
+                <span>
+                  <ClockCircleOutlined style={{ color: MUTED, marginRight: 6 }} />
+                  Đã kết thúc <CountPill n={counts.ended} />
+                </span>
+              ),
+              value: 'ended',
+            },
+          ]}
+        />
       </div>
 
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '80px 0' }}>
-          <Spin />
-        </div>
-      ) : !hasAny ? (
-        <Card
-          style={{
-            borderRadius: 12,
-            border: '1px dashed #e2e8f0',
-            background: '#ffffff',
-          }}
-        >
+        <div className="mxLoadingWrap"><Spin size="large" /></div>
+      ) : list.length === 0 ? (
+        <div className="mxEmptyWrap">
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={
-              <Typography.Text style={{ fontSize: 13, color: MUTED }}>
-                Hiện chưa có cuộc thi nào khả dụng.
-                <br />
-                Hãy quay lại sau khi có thông báo.
-              </Typography.Text>
-            }
+            description={emptyMsg}
           />
-        </Card>
+        </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 48 }}>
-          {data.ongoing.length > 0 ? (
-            <section>
-              <Typography.Text
-                style={{
-                  display: 'block',
-                  marginBottom: 20,
-                  fontSize: 12,
-                  color: MUTED,
-                  textTransform: 'uppercase',
-                  letterSpacing: 0.6,
-                  fontWeight: 600,
-                }}
-              >
-                Đang diễn ra · {data.ongoing.length}
-              </Typography.Text>
-              <Row gutter={[20, 20]}>
-                {data.ongoing.map((c) => (
-                  <Col key={c.id} xs={24} md={12} lg={8}>
-                    <ContestCard
-                      contest={c}
-                      mode="ongoing"
-                      onStart={startContest}
-                      onRegister={registerContest}
-                      onUnregister={unregisterContest}
-                      starting={startingId === c.id}
-                      registering={registeringId === c.id}
-                    />
-                  </Col>
-                ))}
-              </Row>
-            </section>
-          ) : null}
-
-          {data.upcoming.length > 0 ? (
-            <section>
-              <Typography.Text
-                style={{
-                  display: 'block',
-                  marginBottom: 20,
-                  fontSize: 12,
-                  color: MUTED,
-                  textTransform: 'uppercase',
-                  letterSpacing: 0.6,
-                  fontWeight: 600,
-                }}
-              >
-                Sắp diễn ra · {data.upcoming.length}
-              </Typography.Text>
-              <Row gutter={[20, 20]}>
-                {data.upcoming.map((c) => (
-                  <Col key={c.id} xs={24} md={12} lg={8}>
-                    <ContestCard
-                      contest={c}
-                      mode="upcoming"
-                      onStart={startContest}
-                      onRegister={registerContest}
-                      onUnregister={unregisterContest}
-                      starting={false}
-                      registering={registeringId === c.id}
-                    />
-                  </Col>
-                ))}
-              </Row>
-            </section>
-          ) : null}
+        <div className="mxGrid">
+          {list.map((c) => (
+            <ContestCard
+              key={c.id}
+              contest={c}
+              starting={startingId === c.id}
+              registering={registeringId === c.id}
+              onStart={onStart}
+              onRegister={onRegister}
+              onUnregister={onUnregister}
+            />
+          ))}
         </div>
       )}
     </div>
+  );
+}
+
+function CountPill({ n }: { n: number }) {
+  return (
+    <span
+      style={{
+        marginLeft: 4,
+        fontSize: 11,
+        padding: '0 6px',
+        borderRadius: 999,
+        background: 'rgba(15,23,42,0.06)',
+        color: 'rgba(15,23,42,0.65)',
+        fontVariantNumeric: 'tabular-nums',
+        fontWeight: 600,
+      }}
+    >
+      {n}
+    </span>
   );
 }

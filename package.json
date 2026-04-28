@@ -19,5 +19,8 @@
     "concurrently": "^9.1.2",
     "dotenv": "^16.4.7",
     "env-cmd": "^10.1.0"
+  },
+  "dependencies": {
+    "docx": "^9.6.1"
   }
 }

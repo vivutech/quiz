@@ -1,6 +1,7 @@
 import { ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { availabilityErrorMessage, userCanAccessExamByDepartments } from '../common/utils/exam-access.util';
+import { answerMatches, pickRandom, shuffle } from '../common/utils/quiz-grading.util';
 import {
   ExamAttemptStatus,
   ExamStatus,
@@ -24,21 +25,6 @@ const AUTO_TYPES: QuestionType[] = [
   'OFFICE_TASK',
 ];
 
-function shuffle<T>(arr: T[]): T[] {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
-function pickRandom<T>(arr: T[], n: number): T[] {
-  if (n <= 0) return [];
-  const s = shuffle(arr);
-  return s.slice(0, Math.min(n, s.length));
-}
-
 function buildSnapshot(q: Question): Prisma.InputJsonValue {
   return {
     type: q.type,
@@ -54,24 +40,6 @@ function stripSnapshotForStudent(snap: unknown): unknown {
   const o = { ...(snap as Record<string, unknown>) };
   delete o.correctAnswer;
   return o;
-}
-
-function jsonEqual(a: unknown, b: unknown): boolean {
-  try {
-    return JSON.stringify(a) === JSON.stringify(b);
-  } catch {
-    return false;
-  }
-}
-
-function answerMatches(student: unknown, correct: unknown, qType?: QuestionType): boolean {
-  if (qType === 'MULTI_CHOICE' && Array.isArray(correct)) {
-    const s = Array.isArray(student) ? student : [];
-    const a = [...s].map(String).sort();
-    const b = [...correct].map(String).sort();
-    return JSON.stringify(a) === JSON.stringify(b);
-  }
-  return jsonEqual(student, correct);
 }
 
 @Injectable()
@@ -114,11 +82,278 @@ export class ExamAttemptsService {
     return this.prisma.examAttempt.findMany({
       where: { userId },
       orderBy: { startTime: 'desc' },
+      // include isPreview so the UI can render a "Preview" badge.
+      // Prisma includes the field by default since it's a scalar on the model.
       include: {
         exam: { select: { id: true, title: true, status: true, timeLimitMins: true } },
         departmentAtAttempt: { select: { id: true, name: true } },
       },
     });
+  }
+
+  /**
+   * Phân tích "Kết quả học tập" — tổng hợp theo user cho trang /learn/results.
+   * Một endpoint duy nhất trả về toàn bộ dữ liệu cần cho dashboard phân tích.
+   *
+   * Trả về:
+   *  - overview: tổng lượt, điểm TB, thời gian học, streak
+   *  - trend: 30 ngày gần nhất (attempts/day + avg score)
+   *  - byCategory / byTopic / byDifficulty: aggregation độ chính xác
+   *  - recentExams: 5 lượt COMPLETED gần nhất (điểm + maxScore)
+   */
+  async getResultsSummary(userId: string) {
+    // 1. Lấy tất cả lượt của user (không quá nhiều vì mỗi user chỉ có vài chục lượt)
+    //    Loại lượt PREVIEW của giáo viên — không tính vào thống kê.
+    const attempts = await this.prisma.examAttempt.findMany({
+      where: { userId, isPreview: false },
+      orderBy: { startTime: 'desc' },
+      select: {
+        id: true,
+        examId: true,
+        status: true,
+        totalScore: true,
+        startTime: true,
+        endTime: true,
+      },
+    });
+
+    const completed = attempts.filter((a) => a.status === ExamAttemptStatus.COMPLETED);
+    const pendingGrading = attempts.filter((a) => a.status === ExamAttemptStatus.PENDING_GRADING);
+    const inProgress = attempts.filter((a) => a.status === ExamAttemptStatus.IN_PROGRESS);
+
+    // ── Overview ─────────────────────────────────────────────
+    const totalScoreSum = completed.reduce(
+      (s, a) => s + (a.totalScore ? Number(a.totalScore) : 0),
+      0,
+    );
+    const avgScore = completed.length > 0 ? totalScoreSum / completed.length : 0;
+    const highestScore = completed.reduce(
+      (m, a) => Math.max(m, a.totalScore ? Number(a.totalScore) : 0),
+      0,
+    );
+    const totalTimeSpentMins = attempts.reduce((s, a) => {
+      if (!a.startTime || !a.endTime) return s;
+      return s + Math.max(0, (a.endTime.getTime() - a.startTime.getTime()) / 60000);
+    }, 0);
+
+    // Streak: số ngày liên tiếp có ít nhất 1 attempt (tính đến hôm nay)
+    const dayKeys = new Set(
+      attempts
+        .filter((a) => a.startTime)
+        .map((a) => a.startTime!.toISOString().slice(0, 10)),
+    );
+    let streak = 0;
+    const cursor = new Date();
+    cursor.setUTCHours(0, 0, 0, 0);
+    // Nếu hôm nay không có → kiểm tra hôm qua. Không có ngày nào → streak 0.
+    // Chấp nhận đếm từ hôm nay hoặc hôm qua trở về.
+    if (!dayKeys.has(cursor.toISOString().slice(0, 10))) {
+      cursor.setUTCDate(cursor.getUTCDate() - 1);
+    }
+    while (dayKeys.has(cursor.toISOString().slice(0, 10))) {
+      streak++;
+      cursor.setUTCDate(cursor.getUTCDate() - 1);
+    }
+
+    // ── Trend 30 ngày ───────────────────────────────────────
+    const trendStart = new Date();
+    trendStart.setUTCHours(0, 0, 0, 0);
+    trendStart.setUTCDate(trendStart.getUTCDate() - 29);
+
+    const dailyMap = new Map<string, { attempts: number; scoreSum: number; scored: number }>();
+    for (let i = 0; i < 30; i++) {
+      const d = new Date(trendStart);
+      d.setUTCDate(d.getUTCDate() + i);
+      dailyMap.set(d.toISOString().slice(0, 10), { attempts: 0, scoreSum: 0, scored: 0 });
+    }
+    for (const a of attempts) {
+      if (!a.startTime) continue;
+      const key = a.startTime.toISOString().slice(0, 10);
+      const bucket = dailyMap.get(key);
+      if (!bucket) continue; // ngoài 30 ngày
+      bucket.attempts++;
+      if (a.status === ExamAttemptStatus.COMPLETED && a.totalScore) {
+        bucket.scoreSum += Number(a.totalScore);
+        bucket.scored++;
+      }
+    }
+    const trendDaily = Array.from(dailyMap.entries()).map(([date, v]) => ({
+      date,
+      attempts: v.attempts,
+      avgScore: v.scored > 0 ? Number((v.scoreSum / v.scored).toFixed(2)) : null,
+    }));
+
+    // ── By Topic / Category / Difficulty ───────────────────
+    // Join: AttemptDetail (scored questions from COMPLETED attempts)
+    //        → Question → Topic → Category
+    const completedIds = completed.map((a) => a.id);
+    const details = completedIds.length
+      ? await this.prisma.attemptDetail.findMany({
+          where: { attemptId: { in: completedIds }, isCorrect: { not: null } },
+          select: {
+            isCorrect: true,
+            question: {
+              select: {
+                difficulty: true,
+                topic: {
+                  select: {
+                    id: true,
+                    name: true,
+                    category: { select: { id: true, name: true } },
+                  },
+                },
+              },
+            },
+          },
+        })
+      : [];
+
+    type Bucket = { total: number; correct: number };
+    const topicBucket = new Map<string, Bucket & { name: string; categoryName: string }>();
+    const categoryBucket = new Map<string, Bucket & { name: string }>();
+    const diffBucket: Record<'EASY' | 'MEDIUM' | 'HARD', Bucket> = {
+      EASY: { total: 0, correct: 0 },
+      MEDIUM: { total: 0, correct: 0 },
+      HARD: { total: 0, correct: 0 },
+    };
+
+    for (const d of details) {
+      const q = d.question;
+      if (!q || !q.topic) continue;
+      const correct = d.isCorrect === true ? 1 : 0;
+
+      // Topic
+      const tKey = q.topic.id;
+      const tExisting = topicBucket.get(tKey);
+      if (tExisting) {
+        tExisting.total++;
+        tExisting.correct += correct;
+      } else {
+        topicBucket.set(tKey, {
+          total: 1,
+          correct,
+          name: q.topic.name,
+          categoryName: q.topic.category?.name ?? '—',
+        });
+      }
+
+      // Category
+      const cKey = q.topic.category?.id ?? '_uncategorized';
+      const cExisting = categoryBucket.get(cKey);
+      if (cExisting) {
+        cExisting.total++;
+        cExisting.correct += correct;
+      } else {
+        categoryBucket.set(cKey, {
+          total: 1,
+          correct,
+          name: q.topic.category?.name ?? 'Chưa phân loại',
+        });
+      }
+
+      // Difficulty
+      const diff = q.difficulty as 'EASY' | 'MEDIUM' | 'HARD';
+      if (diffBucket[diff]) {
+        diffBucket[diff].total++;
+        diffBucket[diff].correct += correct;
+      }
+    }
+
+    const byTopic = Array.from(topicBucket.entries())
+      .map(([topicId, v]) => ({
+        topicId,
+        topicName: v.name,
+        categoryName: v.categoryName,
+        totalQuestions: v.total,
+        correctCount: v.correct,
+        accuracy: v.total > 0 ? Number(((v.correct / v.total) * 100).toFixed(1)) : 0,
+      }))
+      .sort((a, b) => a.accuracy - b.accuracy); // yếu nhất lên đầu
+
+    const byCategory = Array.from(categoryBucket.entries()).map(([categoryId, v]) => ({
+      categoryId,
+      categoryName: v.name,
+      totalQuestions: v.total,
+      correctCount: v.correct,
+      accuracy: v.total > 0 ? Number(((v.correct / v.total) * 100).toFixed(1)) : 0,
+    }));
+
+    const byDifficulty = {
+      EASY: {
+        total: diffBucket.EASY.total,
+        correct: diffBucket.EASY.correct,
+        accuracy:
+          diffBucket.EASY.total > 0
+            ? Number(((diffBucket.EASY.correct / diffBucket.EASY.total) * 100).toFixed(1))
+            : 0,
+      },
+      MEDIUM: {
+        total: diffBucket.MEDIUM.total,
+        correct: diffBucket.MEDIUM.correct,
+        accuracy:
+          diffBucket.MEDIUM.total > 0
+            ? Number(((diffBucket.MEDIUM.correct / diffBucket.MEDIUM.total) * 100).toFixed(1))
+            : 0,
+      },
+      HARD: {
+        total: diffBucket.HARD.total,
+        correct: diffBucket.HARD.correct,
+        accuracy:
+          diffBucket.HARD.total > 0
+            ? Number(((diffBucket.HARD.correct / diffBucket.HARD.total) * 100).toFixed(1))
+            : 0,
+      },
+    };
+
+    // ── Recent completed exams (5 lượt) ────────────────────
+    const recentCompleted = completed.slice(0, 5);
+    const recentExamIds = recentCompleted.map((a) => a.examId);
+    // maxScore = sum(points) của examQuestions
+    const examsWithMax = recentExamIds.length
+      ? await this.prisma.exam.findMany({
+          where: { id: { in: recentExamIds } },
+          select: {
+            id: true,
+            title: true,
+            examQuestions: { select: { points: true } },
+          },
+        })
+      : [];
+    const examMaxMap = new Map<string, { title: string; maxScore: number }>();
+    for (const e of examsWithMax) {
+      const ms = e.examQuestions.reduce((s, q) => s + (q.points ? Number(q.points) : 0), 0);
+      examMaxMap.set(e.id, { title: e.title, maxScore: ms });
+    }
+    const recentExams = recentCompleted.map((a) => {
+      const meta = examMaxMap.get(a.examId);
+      return {
+        attemptId: a.id,
+        examId: a.examId,
+        examTitle: meta?.title ?? '—',
+        totalScore: a.totalScore ? Number(a.totalScore) : 0,
+        maxScore: meta?.maxScore ?? 0,
+        status: a.status,
+        completedAt: a.endTime?.toISOString() ?? null,
+      };
+    });
+
+    return {
+      overview: {
+        totalAttempts: attempts.length,
+        completedAttempts: completed.length,
+        pendingGradingAttempts: pendingGrading.length,
+        inProgressAttempts: inProgress.length,
+        avgScore: Number(avgScore.toFixed(2)),
+        highestScore: Number(highestScore.toFixed(2)),
+        totalTimeSpentMins: Math.round(totalTimeSpentMins),
+        currentStreakDays: streak,
+      },
+      trend: { daily: trendDaily },
+      byCategory,
+      byTopic,
+      byDifficulty,
+      recentExams,
+    };
   }
 
   /** Giáo viên / admin: lượt thi theo đề */
@@ -399,7 +634,17 @@ export class ExamAttemptsService {
     const att = await this.prisma.examAttempt.findUnique({
       where: { id: attemptId },
       include: {
-        exam: { select: { id: true, title: true, status: true, displayMode: true, timeLimitMins: true } },
+        exam: {
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            displayMode: true,
+            timeLimitMins: true,
+            revealAnswersAfterSubmit: true,
+            revealAnswersAt: true,
+          },
+        },
         user: { select: { id: true, email: true, fullName: true, role: true } },
         examAttemptQuestions: {
           orderBy: { orderIndex: 'asc' },
@@ -422,12 +667,25 @@ export class ExamAttemptsService {
     if (role === 'STUDENT' && att.userId !== userId) {
       throw new ForbiddenException();
     }
-    // Chỉ ẩn đáp án đúng khi học viên đang làm bài (IN_PROGRESS).
-    // Sau khi nộp/đã chấm, cho phép xem correctAnswer để đối chiếu.
-    const stripCorrect = role === 'STUDENT' && att.status === ExamAttemptStatus.IN_PROGRESS;
+    // Logic ẩn đáp án — 3 lý do strip cho học viên:
+    //   1. Đang làm bài (IN_PROGRESS) → luôn ẩn để tránh peek
+    //   2. Đề có revealAnswersAfterSubmit=false → ẩn vĩnh viễn (chống share đáp án)
+    //   3. Đề có revealAnswersAt set + chưa tới giờ → ẩn cho đến thời điểm đó
+    // TEACHER/ADMIN luôn thấy đáp án (để đối chiếu khi học viên báo lỗi).
+    const now = new Date();
+    const exam = att.exam;
+    const revealGateClosed =
+      exam &&
+      !exam.revealAnswersAfterSubmit &&
+      (!exam.revealAnswersAt || exam.revealAnswersAt > now);
+    const stripCorrect =
+      role === 'STUDENT' &&
+      (att.status === ExamAttemptStatus.IN_PROGRESS || revealGateClosed === true);
     const presented = this.presentAttempt(att, stripCorrect);
     return {
       ...presented,
+      // Expose flag cho FE biết hiển thị banner "Đáp án sẽ công bố sau" khi gate closed
+      answersHidden: stripCorrect && att.status !== ExamAttemptStatus.IN_PROGRESS,
       startTime: att.startTime.toISOString(),
     };
   }
@@ -438,6 +696,10 @@ export class ExamAttemptsService {
     opts: { fromContest?: boolean } = {},
   ) {
     const userId = user.id;
+    // TEACHER/ADMIN khi gọi endpoint này luôn được hiểu là "thi thử preview"
+    // — họ chỉ cần xem đề chạy đúng. Lượt này có cờ isPreview=true và sẽ bị
+    // loại khỏi BXH / thống kê.
+    const isPreview = user.role !== 'STUDENT';
     const exam = await this.prisma.exam.findUnique({
       where: { id: examId },
       include: {
@@ -467,38 +729,60 @@ export class ExamAttemptsService {
         contestId: exam.contestId,
       });
     }
-    if (!userCanAccessExamByDepartments(user.departmentId, exam.examDepartments)) {
-      throw new ForbiddenException('Bạn không thuộc đơn vị được phép thi đề này');
+    // Preview attempts (giáo viên/admin) bỏ qua các rule:
+    //   - giới hạn theo phòng ban (cần test xuyên đơn vị)
+    //   - cửa sổ availability (cần test trước/sau khi mở)
+    //   - giới hạn maxAttemptsPerUser (cần thử nhiều lần khi sửa đề)
+    //   - không kẹt vì attempt đang IN_PROGRESS của bài khác
+    if (!isPreview) {
+      if (!userCanAccessExamByDepartments(user.departmentId, exam.examDepartments)) {
+        throw new ForbiddenException('Bạn không thuộc đơn vị được phép thi đề này');
+      }
+      const availErr = availabilityErrorMessage(exam);
+      if (availErr) throw new BadRequestException(availErr);
     }
-    const availErr = availabilityErrorMessage(exam);
-    if (availErr) throw new BadRequestException(availErr);
 
     const existing = await this.prisma.examAttempt.findFirst({
-      where: { userId, examId, status: ExamAttemptStatus.IN_PROGRESS },
+      where: {
+        userId, examId,
+        status: ExamAttemptStatus.IN_PROGRESS,
+        // Cho phép chạy đồng thời 1 lượt PREVIEW và 1 lượt thật, nhưng cùng
+        // loại thì tiếp tục bài cũ.
+        isPreview,
+      },
     });
     if (existing) {
       return this.findOne(existing.id, userId, 'STUDENT');
     }
 
-    // Chặn gian lận: không cho bắt đầu bài mới khi đang có bài khác IN_PROGRESS.
-    const otherInProgress = await this.prisma.examAttempt.findFirst({
-      where: { userId, status: ExamAttemptStatus.IN_PROGRESS, examId: { not: examId } },
-      select: { id: true },
-    });
-    if (otherInProgress) {
-      throw new HttpException(
-        {
-          statusCode: HttpStatus.CONFLICT,
-          message: 'Bạn đang có 1 bài thi đang diễn ra. Vui lòng hoàn thành trước khi bắt đầu bài mới.',
-          activeAttemptId: otherInProgress.id,
+    if (!isPreview) {
+      // Chặn gian lận: không cho bắt đầu bài mới khi đang có bài khác IN_PROGRESS.
+      const otherInProgress = await this.prisma.examAttempt.findFirst({
+        where: {
+          userId,
+          status: ExamAttemptStatus.IN_PROGRESS,
+          examId: { not: examId },
+          isPreview: false,
         },
-        HttpStatus.CONFLICT,
-      );
-    }
+        select: { id: true },
+      });
+      if (otherInProgress) {
+        throw new HttpException(
+          {
+            statusCode: HttpStatus.CONFLICT,
+            message: 'Bạn đang có 1 bài thi đang diễn ra. Vui lòng hoàn thành trước khi bắt đầu bài mới.',
+            activeAttemptId: otherInProgress.id,
+          },
+          HttpStatus.CONFLICT,
+        );
+      }
 
-    const attemptCount = await this.prisma.examAttempt.count({ where: { userId, examId } });
-    if (exam.maxAttemptsPerUser != null && attemptCount >= exam.maxAttemptsPerUser) {
-      throw new BadRequestException('Đã hết số lượt thi cho phép');
+      const attemptCount = await this.prisma.examAttempt.count({
+        where: { userId, examId, isPreview: false },
+      });
+      if (exam.maxAttemptsPerUser != null && attemptCount >= exam.maxAttemptsPerUser) {
+        throw new BadRequestException('Đã hết số lượt thi cho phép');
+      }
     }
 
     const useMatrix = exam.isDynamic && exam.examQuestions.length === 0;
@@ -511,6 +795,7 @@ export class ExamAttemptsService {
           examId,
           status: ExamAttemptStatus.IN_PROGRESS,
           departmentIdAtAttempt: user.departmentId,
+          isPreview,
         },
       });
 
@@ -735,11 +1020,18 @@ export class ExamAttemptsService {
       ...row,
       snapshot: strip ? stripSnapshotForStudent(row.snapshot) : row.snapshot,
     }));
+    // Khi `strip=true` cho lượt đã nộp (revealGateClosed) → ẩn cả isCorrect/teacherComment
+    // để học viên không suy ra đáp án qua kết quả từng câu.
+    const attemptDetails = (att.attemptDetails || []).map((d: any) =>
+      strip
+        ? { ...d, isCorrect: null, teacherComment: null }
+        : d,
+    );
     const submissionFiles = (att.submissionFiles || []).map((f: any) => ({
       ...f,
       // Prisma BigInt không serialize được qua JSON → convert sang string.
       sizeBytes: typeof f.sizeBytes === 'bigint' ? f.sizeBytes.toString() : f.sizeBytes,
     }));
-    return { ...att, examAttemptQuestions: eaq, submissionFiles };
+    return { ...att, examAttemptQuestions: eaq, attemptDetails, submissionFiles };
   }
 }

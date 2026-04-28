@@ -75,4 +75,21 @@ export class CreateExamDto {
   @IsOptional()
   @IsDateString()
   availableUntil?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Cho phép xem đáp án + giải thích sau khi nộp. Mặc định: true. Đặt false để chống share đáp án (vd kỳ thi nghiêm túc).',
+    default: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  revealAnswersAfterSubmit?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'ISO 8601 — thời điểm bắt đầu cho phép xem đáp án (chỉ áp dụng khi revealAnswersAfterSubmit=false). null = không bao giờ.',
+  })
+  @IsOptional()
+  @IsDateString()
+  revealAnswersAt?: string;
 }

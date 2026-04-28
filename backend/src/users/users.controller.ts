@@ -1,9 +1,27 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpException,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { StorageService } from '../storage/storage.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { CreateUserDto } from './dto/create-user.dto';
 import { SetPasswordDto } from './dto/set-password.dto';
@@ -11,12 +29,18 @@ import { UpdateMeDto } from './dto/update-me.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UsersService } from './users.service';
 
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+
 @ApiTags('users')
 @Controller('users')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth()
 export class UsersController {
-  constructor(private readonly users: UsersService) {}
+  constructor(
+    private readonly users: UsersService,
+    private readonly storage: StorageService,
+  ) {}
 
   @Get('me')
   @ApiOperation({ summary: 'Thông tin tài khoản hiện tại' })
@@ -35,6 +59,81 @@ export class UsersController {
   changePassword(@CurrentUser('id') userId: string, @Body() dto: ChangePasswordDto) {
     return this.users.changePassword(userId, dto);
   }
+
+  // ── Media upload endpoints ─────────────────────────────────────────────────
+
+  /** Upload avatar trực tiếp qua backend → MinIO. Trả về { avatarUrl } và update DB. */
+  @Post('me/avatar')
+  @ApiOperation({ summary: 'Upload ảnh đại diện (multipart/form-data, field: file)' })
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadAvatar(
+    @CurrentUser('id') userId: string,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    @UploadedFile() file: any,
+  ) {
+    if (!file) throw new BadRequestException('Không có file được gửi lên');
+    if (!ALLOWED_IMAGE_TYPES.includes(file.mimetype))
+      throw new BadRequestException('Chỉ chấp nhận ảnh JPG, PNG, WebP, GIF');
+    if (file.size > MAX_IMAGE_BYTES)
+      throw new BadRequestException('Ảnh tối đa 5 MB');
+
+    const ext = file.mimetype.split('/')[1] ?? 'jpg';
+    const key = `avatars/${userId}.${ext}`;
+    let avatarUrl: string;
+    try {
+      avatarUrl = await this.storage.uploadBuffer(key, file.buffer, file.mimetype);
+    } catch (e) {
+      throw new HttpException(
+        'Dịch vụ lưu trữ file chưa sẵn sàng — vui lòng kiểm tra cấu hình MinIO/S3',
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+    const updated = await this.users.updateMe(userId, { avatarUrl } as UpdateMeDto);
+    return { avatarUrl, user: updated };
+  }
+
+  /** Upload ảnh bìa trực tiếp qua backend → MinIO. Trả về { coverUrl } và update DB. */
+  @Post('me/cover')
+  @ApiOperation({ summary: 'Upload ảnh bìa (multipart/form-data, field: file)' })
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadCover(
+    @CurrentUser('id') userId: string,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    @UploadedFile() file: any,
+  ) {
+    if (!file) throw new BadRequestException('Không có file được gửi lên');
+    if (!ALLOWED_IMAGE_TYPES.includes(file.mimetype))
+      throw new BadRequestException('Chỉ chấp nhận ảnh JPG, PNG, WebP, GIF');
+    if (file.size > MAX_IMAGE_BYTES)
+      throw new BadRequestException('Ảnh tối đa 5 MB');
+
+    const ext = file.mimetype.split('/')[1] ?? 'jpg';
+    const key = `covers/${userId}.${ext}`;
+    let coverUrl: string;
+    try {
+      coverUrl = await this.storage.uploadBuffer(key, file.buffer, file.mimetype);
+    } catch (e) {
+      throw new HttpException(
+        'Dịch vụ lưu trữ file chưa sẵn sàng — vui lòng kiểm tra cấu hình MinIO/S3',
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+    const updated = await this.users.updateMe(userId, { coverUrl } as UpdateMeDto);
+    return { coverUrl, user: updated };
+  }
+
+  @Get('me/avatar-presign')
+  @ApiOperation({ summary: 'Presigned PUT URL cho avatar (upload trực tiếp từ browser)' })
+  avatarPresign(
+    @CurrentUser('id') userId: string,
+    @Query('contentType') contentType = 'image/jpeg',
+  ) {
+    return this.storage.getPresignedPutUrl(`avatars/${userId}`, contentType, 900);
+  }
+
+  // ── Admin endpoints ────────────────────────────────────────────────────────
 
   @Get()
   @Permissions('users:read')
@@ -73,7 +172,7 @@ export class UsersController {
 
   @Post(':id/password')
   @Permissions('users:write')
-  @ApiOperation({ summary: 'Reset / đặt lại mật khẩu người dùng' })
+  @ApiOperation({ summary: 'Reset mật khẩu người dùng' })
   setPassword(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetPasswordDto) {
     return this.users.setPassword(id, dto.password);
   }

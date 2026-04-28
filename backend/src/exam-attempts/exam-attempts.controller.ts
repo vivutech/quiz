@@ -30,6 +30,14 @@ export class ExamAttemptsController {
     return this.attempts.listMine(userId);
   }
 
+  @Get('attempts/me/results-summary')
+  @ApiOperation({
+    summary: 'Phân tích kết quả học tập của tôi (overview, trend 30 ngày, theo topic/category/difficulty, recent exams)',
+  })
+  resultsSummary(@CurrentUser('id') userId: string) {
+    return this.attempts.getResultsSummary(userId);
+  }
+
   @Get('attempts/pending-grading')
   @Permissions('grading:read')
   @ApiOperation({ summary: 'Danh sách lượt chờ chấm tay' })

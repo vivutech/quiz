@@ -8,6 +8,7 @@ import {
   FieldTimeOutlined,
   FireOutlined,
   PlayCircleOutlined,
+  PlusOutlined,
   ReadOutlined,
   RedoOutlined,
   RightOutlined,
@@ -36,6 +37,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { formatExamAvailability, formatExamDepartments } from '@/lib/learn-exam';
+import { BookmarkButton } from '@/components/learn/BookmarkButton';
 
 type ExamBrief = {
   id: string;
@@ -49,6 +51,7 @@ type ExamBrief = {
   availableUntil?: string | null;
   examDepartments?: { department: { id: string; name: string } }[];
   _count?: { attempts?: number };
+  isBookmarked?: boolean;
 };
 
 type MyAttempt = {
@@ -196,10 +199,16 @@ function ExamCard({
         border: '1px solid var(--learn-border)',
         height: '100%',
         background: '#ffffff',
+        position: 'relative',
       }}
       styles={{ body: { padding: 16, display: 'flex', flexDirection: 'column', gap: 10 } }}
     >
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+      <BookmarkButton
+        examId={exam.id}
+        initialBookmarked={exam.isBookmarked ?? false}
+        style={{ position: 'absolute', top: 8, right: 8, zIndex: 2 }}
+      />
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, paddingRight: 32 }}>
         <div
           style={{
             width: 40,
@@ -600,6 +609,153 @@ export default function PracticeHubPage() {
           </p>
         </div>
       </div>
+
+      {/* CTA grid: Phiên mới + Ôn câu sai + Đề của tôi (Phase 1+2+3)
+          marginBottom: 20 để khớp khoảng cách với Space size={20} ở khối dưới — tránh đè lên KPI row */}
+      <Row gutter={[12, 12]} style={{ marginTop: 16, marginBottom: 20 }}>
+        <Col xs={24} md={24}>
+          <Card
+            style={{
+              borderRadius: 18,
+              border: '1px solid #fde68a',
+              background: 'linear-gradient(135deg, #fef9c3 0%, #fff 60%)',
+            }}
+            styles={{ body: { padding: 18 } }}
+          >
+            <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+              <div
+                style={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: 12,
+                  background: '#fef3c7',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 22,
+                  flexShrink: 0,
+                }}
+              >
+                ✏️
+              </div>
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--ink-800)' }}>
+                  Đề thi của tôi <Tag color="warning" style={{ marginLeft: 4 }}>Phase 3</Tag>
+                </div>
+                <div style={{ fontSize: 13, color: '#64748b', marginTop: 2 }}>
+                  Tự build đề thi từ ngân hàng câu hỏi — lưu vĩnh viễn, làm đi làm lại.
+                </div>
+              </div>
+              <Link href="/learn/my-exams">
+                <Button size="middle" style={{ borderRadius: 8 }}>Xem đề của tôi</Button>
+              </Link>
+              <Link href="/learn/exams/create">
+                <Button
+                  type="primary"
+                  size="middle"
+                  icon={<PlusOutlined />}
+                  style={{ background: '#f59e0b', borderColor: '#f59e0b', borderRadius: 8 }}
+                >
+                  Tạo đề
+                </Button>
+              </Link>
+            </div>
+          </Card>
+        </Col>
+        <Col xs={24} md={14}>
+          <Card
+            style={{
+              borderRadius: 18,
+              border: `1px solid ${ACCENT}33`,
+              background: `linear-gradient(135deg, ${ACCENT}08 0%, #fff 60%)`,
+              height: '100%',
+            }}
+            styles={{ body: { padding: 18 } }}
+          >
+            <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+              <div
+                style={{
+                  width: 56,
+                  height: 56,
+                  borderRadius: 14,
+                  background: `${ACCENT}1a`,
+                  color: ACCENT,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 26,
+                  flexShrink: 0,
+                }}
+              >
+                <ThunderboltOutlined />
+              </div>
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--ink-800)' }}>
+                  Phiên ôn luyện theo chủ đề <Tag color="processing" style={{ marginLeft: 4 }}>Mới</Tag>
+                </div>
+                <div style={{ fontSize: 13, color: '#64748b', marginTop: 4 }}>
+                  Chọn chủ đề, cấu hình độ khó. Chấm ngay từng câu + giải thích.
+                </div>
+              </div>
+              <Link href="/learn/practice/setup">
+                <Button
+                  type="primary"
+                  icon={<PlayCircleOutlined />}
+                  style={{ background: ACCENT, borderColor: ACCENT, borderRadius: 10 }}
+                >
+                  Tạo phiên
+                </Button>
+              </Link>
+            </div>
+          </Card>
+        </Col>
+        <Col xs={24} md={10}>
+          <Card
+            style={{
+              borderRadius: 18,
+              border: '1px solid #fecaca',
+              background: 'linear-gradient(135deg, #fef2f2 0%, #fff 60%)',
+              height: '100%',
+            }}
+            styles={{ body: { padding: 18 } }}
+          >
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+              <div
+                style={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: 12,
+                  background: '#fee2e2',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 22,
+                  flexShrink: 0,
+                }}
+              >
+                🔁
+              </div>
+              <div style={{ flex: 1, minWidth: 140 }}>
+                <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink-800)' }}>
+                  Ôn câu sai <Tag color="error" style={{ marginLeft: 4 }}>Mới</Tag>
+                </div>
+                <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
+                  Spaced repetition — câu sai quay lại đến khi thuộc.
+                </div>
+              </div>
+              <Link href="/learn/practice/review-wrong">
+                <Button
+                  type="primary"
+                  size="small"
+                  style={{ background: '#ef4444', borderColor: '#ef4444', borderRadius: 8 }}
+                >
+                  Ôn lại
+                </Button>
+              </Link>
+            </div>
+          </Card>
+        </Col>
+      </Row>
 
       {loading ? (
         <div style={{ textAlign: 'center', padding: 48 }}>

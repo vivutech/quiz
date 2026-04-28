@@ -8,7 +8,10 @@ COPY prisma ./prisma/
 RUN npm ci
 
 COPY . .
-RUN npx prisma generate
+# Tránh Prisma Client bị stale do cache layer/buildkit:
+# - xóa node_modules/.prisma (generated engine + client artifacts)
+# - generate lại với schema explicit
+RUN rm -rf node_modules/.prisma && npx prisma generate --schema=prisma/schema.prisma
 RUN npm run build
 
 FROM node:20-alpine AS runner

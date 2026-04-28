@@ -51,6 +51,21 @@ export class ContestsController {
     });
   }
 
+  @Get('me/registered')
+  @ApiOperation({ summary: 'Danh sách cuộc thi tôi đã ghi danh' })
+  myRegistered(@CurrentUser() user: AuthUser) {
+    return this.contests.listMyRegistered(user);
+  }
+
+  @Get(':id/learner-detail')
+  @ApiOperation({ summary: 'Chi tiết cuộc thi cho học viên (PUBLISHED only)' })
+  learnerDetail(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.contests.findByIdForLearner(id, user);
+  }
+
   @Post(':id/attempts/start')
   @Permissions('attempts:start')
   @ApiOperation({ summary: 'Bắt đầu / tiếp tục lượt thi trong cuộc thi' })

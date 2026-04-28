@@ -19,6 +19,9 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { formatExamAvailability } from '@/lib/learn-exam';
+import { pad2 } from '@/lib/quiz';
+import { BookmarkButton } from '@/components/learn/BookmarkButton';
+import { DailyQuestWidget } from '@/components/learn/practice/DailyQuestWidget';
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -33,6 +36,7 @@ type ExamBrief = {
   availableFrom?: string | null;
   availableUntil?: string | null;
   examDepartments?: { department: { id: string; name: string } }[];
+  isBookmarked?: boolean;
 };
 
 type AttemptBrief = {
@@ -120,10 +124,6 @@ function statusLabel(s: string): string {
   return s;
 }
 
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
 const DISPLAY_MODE_LABELS: Record<string, string> = {
   ALL_IN_ONE: '1 trang',
   ONE_BY_ONE: 'Từng câu',
@@ -181,14 +181,40 @@ function SvgLineChart({ data }: { data: { label: string; count: number }[] }) {
   );
 }
 
-/* ── RECOMMENDED TOPICS (static mock) ───────────────────── */
+/* ── RECOMMENDED TOPICS — pick deterministic emoji per topicId ────────────── */
 
-const RECOMMEND_TOPICS = [
-  { icon: '💻', label: 'Tin học văn phòng',    accuracy: 78, doneCount: 15 },
-  { icon: '📊', label: 'Kế toán cơ bản',       accuracy: 72, doneCount: 12 },
-  { icon: '⚖️', label: 'Pháp lý – Quy định',   accuracy: 68, doneCount:  9 },
-  { icon: '📝', label: 'Anh văn chuyên ngành', accuracy: 75, doneCount: 10 },
-];
+const TOPIC_EMOJI_POOL = ['📚', '💡', '🎯', '🧠', '⚖️', '📊', '💻', '📝', '🔬', '🌐', '🎨', '🏛️'];
+
+function emojiForTopic(topicId: string): string {
+  let h = 0;
+  for (const c of topicId) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return TOPIC_EMOJI_POOL[h % TOPIC_EMOJI_POOL.length];
+}
+
+type RecommendedTopic = {
+  topicId: string;
+  topicName: string;
+  categoryId: string;
+  categoryName: string;
+  accuracy: number;
+  doneCount: number;
+  weak: boolean;
+};
+
+type LeaderboardEntry = {
+  rank: number;
+  userId: string;
+  fullName: string;
+  departmentName: string | null;
+  score: number;
+  isMe: boolean;
+};
+
+type LeaderboardResult = {
+  rows: LeaderboardEntry[];
+  me: LeaderboardEntry | null;
+  total: number;
+};
 
 /* ── Component ───────────────────────────────────────────── */
 
@@ -202,15 +228,42 @@ export default function LearnDashboardPage() {
   const [selectedDept, setSelectedDept] = useState<string>('ALL');
   const [countdown, setCountdown] = useState({ d: 0, h: 0, m: 0, s: 0 });
 
+  // Phase 2 gamification + quest snapshot for the compact command panel
+  const [gamification, setGamification] = useState<{ level: number; totalXp: number; xpInLevel: number; xpToNext: number; percentToNext: number; streakDays: number } | null>(null);
+  const [quests, setQuests] = useState<{ id: string; questType: string; status: string; rewardXp: number }[]>([]);
+
+  // Quick Test today status — gates widget state (notStarted | inProgress | completed)
+  const [quickTest, setQuickTest] = useState<
+    | { state: 'notStarted' }
+    | { state: 'inProgress'; sessionId: string }
+    | { state: 'completed'; sessionId: string; correctCount: number; totalQuestions: number; bonusXp: number }
+    | null
+  >(null);
+
+  // Recommended topics for "Chủ đề bạn nên ôn tiếp" tile (real data, 30d history).
+  const [recommendedTopics, setRecommendedTopics] = useState<RecommendedTopic[]>([]);
+
+  // Real leaderboard for "Xếp hạng" tile — top 5 + isMe highlight.
+  const [leaderboard, setLeaderboard] = useState<LeaderboardResult | null>(null);
+
   /* ── data load ── */
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [examsRes, attemptsRes, userRes, contestsRes] = await Promise.allSettled([
+      const [examsRes, attemptsRes, userRes, contestsRes, gamRes, questRes, qtRes, topicsRes, lbRes] = await Promise.allSettled([
         apiFetch<ExamBrief[]>('/exams'),
         apiFetch<AttemptBrief[]>('/attempts/me'),
         apiFetch<UserProfile>('/users/me'),
         apiFetch<AvailableContests>('/contests/available'),
+        apiFetch<{ level: number; totalXp: number; xpInLevel: number; xpToNext: number; percentToNext: number; streakDays: number }>('/gamification/me'),
+        apiFetch<{ id: string; questType: string; status: string; rewardXp: number }[]>('/daily-quests/today'),
+        apiFetch<
+          | { state: 'notStarted' }
+          | { state: 'inProgress'; sessionId: string }
+          | { state: 'completed'; sessionId: string; correctCount: number; totalQuestions: number; bonusXp: number }
+        >('/quick-test/today'),
+        apiFetch<RecommendedTopic[]>('/practice/sessions/topics/recommended?limit=4'),
+        apiFetch<LeaderboardResult>('/leaderboards/overall?period=30d&limit=5'),
       ]);
       setExams(examsRes.status === 'fulfilled' ? examsRes.value : []);
       setAttempts(attemptsRes.status === 'fulfilled' ? attemptsRes.value : []);
@@ -220,6 +273,11 @@ export default function LearnDashboardPage() {
           ? contestsRes.value
           : { ongoing: [], upcoming: [] },
       );
+      setGamification(gamRes.status === 'fulfilled' ? gamRes.value : null);
+      setQuests(questRes.status === 'fulfilled' ? questRes.value : []);
+      setQuickTest(qtRes.status === 'fulfilled' ? qtRes.value : null);
+      setRecommendedTopics(topicsRes.status === 'fulfilled' ? topicsRes.value : []);
+      setLeaderboard(lbRes.status === 'fulfilled' ? lbRes.value : null);
     } finally {
       setLoading(false);
     }
@@ -347,44 +405,22 @@ export default function LearnDashboardPage() {
     });
   }, [attempts]);
 
-  /* Leaderboard mock */
-  const leaderboard = useMemo(() => {
-    const myXp = stats.completed * 100 + (stats.avgScore ?? 0) * 5;
-    return [
-      { id: 'u1', name: 'Trần Minh An',    xp: myXp + 420, rank: 1 },
-      { id: 'u2', name: 'Nguyễn Thu Bình', xp: myXp + 180, rank: 2 },
-      { id: 'me', name: displayName,        xp: myXp,       rank: 3 },
-      { id: 'u3', name: 'Phạm Hoàng Cường', xp: Math.max(0, myXp - 95),  rank: 4 },
-      { id: 'u4', name: 'Lê Quỳnh Dao',    xp: Math.max(0, myXp - 220), rank: 5 },
-    ];
-  }, [stats, displayName]);
-
-  /* XP progress to next level */
-  const { myXp, xpPct } = useMemo(() => {
-    const xp    = stats.completed * 100 + (stats.avgScore ?? 0) * 5;
-    const floor = Math.floor(xp / 500) * 500;
-    const pct   = Math.round(((xp - floor) / 500) * 100);
-    return { myXp: xp, xpPct: pct };
-  }, [stats]);
-
-  /* streak */
-  const streak = useMemo(() => {
-    let s = 0;
-    const now = new Date();
-    for (let i = 0; i < 30; i++) {
-      const d = new Date(now);
-      d.setDate(d.getDate() - i);
-      const hasAttempt = attempts.some(a => {
-        const da = new Date(a.startTime);
-        return da.getFullYear() === d.getFullYear() &&
-               da.getMonth()    === d.getMonth()    &&
-               da.getDate()     === d.getDate();
-      });
-      if (!hasAttempt && i > 0) break;
-      if (hasAttempt) s++;
+  /* Leaderboard rows + me — real data from /leaderboards/overall */
+  const leaderboardRows = useMemo<LeaderboardEntry[]>(() => {
+    if (!leaderboard) return [];
+    // Backend đã sort + đánh rank; merge `me` vào top nếu user nằm ngoài top-N
+    const rows = leaderboard.rows.slice();
+    if (leaderboard.me && !rows.some((r) => r.isMe)) {
+      rows.push(leaderboard.me);
     }
-    return s;
-  }, [attempts]);
+    return rows.slice(0, 5);
+  }, [leaderboard]);
+
+  /* XP / streak — single source of truth là gamification API (không tự tính nữa) */
+  const myXp = gamification?.totalXp ?? 0;
+  const xpPct = gamification?.percentToNext ?? 0;
+  const xpToNextThreshold = (gamification?.xpToNext ?? 100) - (gamification?.xpInLevel ?? 0);
+  const streak = gamification?.streakDays ?? 0;
 
   /* weekly goal */
   const weeklyDone = useMemo(() => {
@@ -432,86 +468,180 @@ export default function LearnDashboardPage() {
     <div className="bentoDash">
       <div className="bentoGrid">
 
-        {/* ─── HERO (span 8) ─── */}
-        <section className="bentoTile bentoHero" aria-label="Chào mừng">
-          <div className="bentoHeroBody">
-            <div className="bentoHeroGreet">
-              <span aria-hidden>
-                {new Date().getHours() < 12 ? '☀️' : new Date().getHours() < 18 ? '⛅' : '🌙'}
-              </span>
-              Xin chào, <strong>{displayName}</strong>! 👋
-            </div>
-            <h1 className="bentoHeroTitle">Hôm nay bạn muốn luyện gì?</h1>
-            <p className="bentoHeroSub">
-              Luyện tập mỗi ngày để nâng cao kiến thức và chinh phục mục tiêu của bạn!
-            </p>
-            <div className="bentoHeroCtas">
-              <Link href="/learn/practice">
-                <Button type="primary" size="large" className="bentoHeroBtnPrimary" icon={<AppstoreOutlined />}>
-                  Ôn luyện
-                </Button>
+        {/* ─── COMMAND PANEL — unified compact dashboard (Phase 4 redesign) ─── */}
+        <section className="cmdPanel" aria-label="Bảng điều khiển">
+          <div className="cmdPanelInner">
+            {/* Top row: greeting · level · streak · CTAs */}
+            <div className="cmdPanelTop">
+              <div className="cmdPanelGreet">
+                <span className="cmdPanelGreetEmoji" aria-hidden>
+                  {new Date().getHours() < 12 ? '☀️' : new Date().getHours() < 18 ? '⛅' : '🌙'}
+                </span>
+                <div className="cmdPanelGreetText">
+                  <span className="cmdPanelGreetTime">
+                    {new Date().getHours() < 12 ? 'Chào buổi sáng' : new Date().getHours() < 18 ? 'Chào buổi chiều' : 'Chào buổi tối'},
+                  </span>
+                  <h1 className="cmdPanelTitle">{displayName}</h1>
+                </div>
+              </div>
+
+              <Link href="/learn/daily-quest" className="cmdPanelLevel" aria-label="Xem chi tiết nhiệm vụ">
+                <div className="cmdPanelLevelBadge">Lv.{gamification?.level ?? 1}</div>
+                <div className="cmdPanelLevelInfo">
+                  <div className="cmdPanelLevelXp">{gamification?.totalXp ?? 0} <span>XP</span></div>
+                  <div className="cmdPanelLevelStreak">🔥 {gamification?.streakDays ?? 0} ngày</div>
+                </div>
               </Link>
-              <Link href="/learn/exams">
-                <Button size="large" className="bentoHeroBtnGhost" icon={<FileTextOutlined />}>
-                  Thi thử
-                </Button>
-              </Link>
+
+              <div className="cmdPanelCtas">
+                <Link href="/learn/practice">
+                  <Button type="primary" size="large" className="cmdPanelCtaPrimary" icon={<AppstoreOutlined />}>
+                    Ôn luyện
+                  </Button>
+                </Link>
+                <Link href="/learn/exams">
+                  <Button size="large" className="cmdPanelCtaGhost" icon={<FileTextOutlined />}>
+                    Thi thử
+                  </Button>
+                </Link>
+              </div>
             </div>
-          </div>
-          <div className="bentoHeroArt" aria-hidden>
-            <div className="bentoHeroArtBlob" />
-            <span className="bentoHeroArtEmoji">🎯</span>
+
+            {/* Bottom row: 4 inline stat chips */}
+            <div className="cmdPanelStats">
+              {/* Quest progress */}
+              <Link href="/learn/daily-quest" className="cmdStat cmdStatQuest">
+                <div className="cmdStatIcon">🎯</div>
+                <div className="cmdStatBody">
+                  <div className="cmdStatLabel">Nhiệm vụ hôm nay</div>
+                  <div className="cmdStatValue">
+                    <strong>{quests.filter((q) => q.status === 'COMPLETED').length}</strong>
+                    <span className="cmdStatDim">/{quests.length || 4}</span>
+                    <span className="cmdStatHint">+{quests.filter((q) => q.status === 'COMPLETED').reduce((s, q) => s + q.rewardXp, 0)}/{quests.reduce((s, q) => s + q.rewardXp, 0) || 140} XP</span>
+                  </div>
+                </div>
+                <div className="cmdStatArrow">→</div>
+              </Link>
+
+              {/* Total exams completed */}
+              <div className="cmdStat">
+                <div className="cmdStatIcon">📋</div>
+                <div className="cmdStatBody">
+                  <div className="cmdStatLabel">Đã hoàn thành</div>
+                  <div className="cmdStatValue">
+                    <strong>{stats.completed}</strong>
+                    <span className="cmdStatDim">đề</span>
+                    <span className="cmdStatHint">·  {stats.avgScore != null ? `${stats.avgScore}%` : '—'} đúng</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Time spent */}
+              <div className="cmdStat">
+                <div className="cmdStatIcon">⏱</div>
+                <div className="cmdStatBody">
+                  <div className="cmdStatLabel">Thời gian học</div>
+                  <div className="cmdStatValue">
+                    <strong>{timeSpentLabel}</strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* Weekly goal — with mini progress bar */}
+              <div className="cmdStat cmdStatGoal">
+                <div className="cmdStatIcon">🎓</div>
+                <div className="cmdStatBody">
+                  <div className="cmdStatLabel">Mục tiêu tuần</div>
+                  <div className="cmdStatValue">
+                    <strong>{weeklyDone}/{WEEKLY_GOAL}</strong>
+                    <span className="cmdStatDim">đề</span>
+                    <span className="cmdStatHint">·  {weeklyPct}%</span>
+                  </div>
+                  <div className="cmdStatProgress">
+                    <div className="cmdStatProgressFill" style={{ width: `${weeklyPct}%` }} />
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
-        {/* ─── PROGRESS OVERVIEW (span 4) ─── */}
-        <section className="bentoTile bentoOverview" aria-label="Tiến độ tổng quan">
-          <div className="bentoTileTitle">Tiến độ tổng quan</div>
-          <div className="bentoOverviewRow">
-            <div className="bentoOverviewStat">
-              <div className="bentoOverviewStatIcon bentoOverviewIconBlue">
-                <FileTextOutlined />
-              </div>
-              <div className="bentoOverviewStatText">
-                <div className="bentoOverviewStatLbl">Làm bài</div>
-                <div className="bentoOverviewStatVal">
-                  {stats.completed}<span>đề</span>
+        {/* ─── DAILY ACTIONS ROW (span 12) ───
+            2 widget song song: Quick Test (1/ngày, 5câu/60s) + Ôn nhanh 10 câu
+            (shortcut tới setup với count preset). Trên mobile xếp dọc.
+        */}
+        <section className="dailyActionsRow" aria-label="Hành động nhanh hôm nay">
+          {/* Widget 1 — Quick Test (3 trạng thái) */}
+          {(!quickTest || quickTest.state === 'notStarted') && (
+            <Link href="/learn/quick-test" className="qtWidgetLink qtWidgetActive">
+              <div className="qtWidgetIcon" aria-hidden>⚡</div>
+              <div className="qtWidgetBody">
+                <div className="qtWidgetTitle">
+                  Quick Test hôm nay
+                  <span className="qtWidgetBadge">MỚI</span>
+                </div>
+                <div className="qtWidgetSub">
+                  5 câu · 60s · tối đa <strong>+50 XP</strong>
                 </div>
               </div>
-            </div>
-            <div className="bentoOverviewStat">
-              <div className="bentoOverviewStatIcon bentoOverviewIconGreen">
-                <CheckCircleOutlined />
+              <div className="qtWidgetCta">
+                Bắt đầu <RightOutlined />
               </div>
-              <div className="bentoOverviewStatText">
-                <div className="bentoOverviewStatLbl">Đúng</div>
-                <div className="bentoOverviewStatVal">
-                  {stats.avgScore != null ? stats.avgScore : '—'}<span>%</span>
+            </Link>
+          )}
+
+          {quickTest?.state === 'inProgress' && (
+            <Link href={`/learn/quick-test/run/${quickTest.sessionId}`} className="qtWidgetLink qtWidgetInProgress">
+              <div className="qtWidgetIcon" aria-hidden>⚡</div>
+              <div className="qtWidgetBody">
+                <div className="qtWidgetTitle">Quick Test chưa kết thúc</div>
+                <div className="qtWidgetSub">Đồng hồ vẫn chạy — quay lại ngay!</div>
+              </div>
+              <div className="qtWidgetCta qtWidgetCtaWarn">
+                Tiếp tục <RightOutlined />
+              </div>
+            </Link>
+          )}
+
+          {quickTest?.state === 'completed' && (
+            <Link href={`/learn/quick-test/result/${quickTest.sessionId}`} className="qtWidgetLink qtWidgetDone">
+              <div className="qtWidgetIcon" aria-hidden>✅</div>
+              <div className="qtWidgetBody">
+                <div className="qtWidgetTitle">
+                  Quick Test xong hôm nay
+                  <span className="qtWidgetScore">
+                    {quickTest.correctCount}/{quickTest.totalQuestions}
+                  </span>
+                </div>
+                <div className="qtWidgetSub">
+                  +{quickTest.bonusXp} XP · Reset 0h ngày mai 🌙
                 </div>
               </div>
-            </div>
-            <div className="bentoOverviewStat">
-              <div className="bentoOverviewStatIcon bentoOverviewIconOrange">
-                <ClockCircleOutlined />
+              <div className="qtWidgetCta qtWidgetCtaGhost">
+                Xem chi tiết <RightOutlined />
               </div>
-              <div className="bentoOverviewStatText">
-                <div className="bentoOverviewStatLbl">Thời gian</div>
-                <div className="bentoOverviewStatVal bentoOverviewStatValSm">
-                  {timeSpentLabel}
-                </div>
+            </Link>
+          )}
+
+          {/* Widget 2 — Ôn nhanh 10 câu (shortcut tới setup với count preset) */}
+          <Link
+            href="/learn/practice/setup?totalQuestions=10"
+            className="qtWidgetLink practice10Widget"
+          >
+            <div className="qtWidgetIcon" aria-hidden>📝</div>
+            <div className="qtWidgetBody">
+              <div className="qtWidgetTitle">
+                Ôn nhanh 10 câu
+                <span className="practice10Badge">KHÔNG GIỚI HẠN</span>
+              </div>
+              <div className="qtWidgetSub">
+                Chọn chủ đề bạn quan tâm · chấm + giải thích từng câu
               </div>
             </div>
-          </div>
-          <div className="bentoOverviewGoal">
-            <div className="bentoOverviewGoalHead">
-              <span>Mục tiêu tuần</span>
-              <strong>{weeklyDone}/{WEEKLY_GOAL} đề</strong>
+            <div className="qtWidgetCta practice10Cta">
+              Tạo phiên <RightOutlined />
             </div>
-            <div className="bentoOverviewGoalBar">
-              <div className="bentoOverviewGoalBarFill" style={{ width: `${weeklyPct}%` }} />
-            </div>
-            <div className="bentoOverviewGoalPct">{weeklyPct}%</div>
-          </div>
+          </Link>
         </section>
 
         {/* ─── FILTER PILLS (span 12, standalone row) ─── */}
@@ -585,10 +715,15 @@ export default function LearnDashboardPage() {
               const modeLabel = DISPLAY_MODE_LABELS[e.displayMode] ?? e.displayMode;
               const dept      = e.examDepartments?.[0]?.department?.name;
               return (
-                <div key={e.id} className="bentoExamCard">
+                <div key={e.id} className="bentoExamCard" style={{ position: 'relative' }}>
+                  <BookmarkButton
+                    examId={e.id}
+                    initialBookmarked={e.isBookmarked ?? false}
+                    style={{ position: 'absolute', top: 8, right: 8, zIndex: 2 }}
+                  />
                   <div className="bentoExamCardTop">
                     <div className="bentoExamCardIcon">{icon}</div>
-                    <div className="bentoExamCardTitle">{e.title}</div>
+                    <div className="bentoExamCardTitle" style={{ paddingRight: 32 }}>{e.title}</div>
                   </div>
                   <div className="bentoExamCardTags">
                     {dept && <span className="bentoExamTag">{dept}</span>}
@@ -753,8 +888,10 @@ export default function LearnDashboardPage() {
 
           <div className="bentoAchieveXp">
             <div className="bentoAchieveXpHead">
-              <span>✨ {myXp} XP</span>
-              <span className="bentoAchieveXpNext">Cấp tiếp: {Math.ceil(myXp / 500) * 500} XP</span>
+              <span>✨ {myXp} XP · Lv.{gamification?.level ?? 1}</span>
+              <span className="bentoAchieveXpNext">
+                Còn {Math.max(0, xpToNextThreshold)} XP lên cấp
+              </span>
             </div>
             <Progress
               percent={xpPct}
@@ -766,16 +903,18 @@ export default function LearnDashboardPage() {
           </div>
 
           <div className="bentoAchieveLboardHead">
-            <span>Xếp hạng lớp</span>
+            <span>Xếp hạng (30 ngày)</span>
             <Link href="/learn/leaderboard" className="bentoTileLink">
               Xem bảng xếp hạng
             </Link>
           </div>
           <div className="bentoAchieveLboard">
-            {leaderboard.slice(0, 3).map(entry => (
+            {leaderboardRows.length === 0 ? (
+              <div className="bentoEmptyInline">Chưa có dữ liệu BXH</div>
+            ) : leaderboardRows.slice(0, 3).map(entry => (
               <div
-                key={entry.id}
-                className={`bentoLeaderRow${entry.id === 'me' ? ' bentoLeaderRowMe' : ''}`}
+                key={entry.userId}
+                className={`bentoLeaderRow${entry.isMe ? ' bentoLeaderRowMe' : ''}`}
               >
                 <span className={`bentoLeaderRank${entry.rank <= 3 ? ' bentoLeaderRankTop' : ''}`}>
                   {entry.rank === 1 ? '🥇' : entry.rank === 2 ? '🥈' : entry.rank === 3 ? '🥉' : entry.rank}
@@ -784,18 +923,18 @@ export default function LearnDashboardPage() {
                   size={26}
                   style={{
                     flexShrink: 0,
-                    background: entry.id === 'me' ? 'var(--brand, #1d8fcf)' : 'rgba(15,23,42,0.08)',
-                    color: entry.id === 'me' ? '#fff' : 'rgba(15,23,42,0.6)',
+                    background: entry.isMe ? 'var(--brand, #1d8fcf)' : 'rgba(15,23,42,0.08)',
+                    color: entry.isMe ? '#fff' : 'rgba(15,23,42,0.6)',
                     fontSize: 11,
                     fontWeight: 600,
                   }}
                 >
-                  {entry.name.charAt(0).toUpperCase()}
+                  {entry.fullName.charAt(0).toUpperCase()}
                 </Avatar>
                 <span className="bentoLeaderName">
-                  {entry.id === 'me' ? `${entry.name} (bạn)` : entry.name}
+                  {entry.isMe ? `${entry.fullName} (bạn)` : entry.fullName}
                 </span>
-                <span className="bentoLeaderXp">{entry.xp} XP</span>
+                <span className="bentoLeaderXp">{Math.round(entry.score)} điểm</span>
               </div>
             ))}
           </div>
@@ -808,31 +947,54 @@ export default function LearnDashboardPage() {
               <BulbOutlined />
               <span>Chủ đề bạn nên ôn tiếp</span>
             </span>
-            <Link href="/learn/practice" className="bentoTileLink">
-              Xem tất cả
+            <Link href="/learn/practice/setup" className="bentoTileLink">
+              Tạo phiên ôn
             </Link>
           </div>
-          <div className="bentoTopicsGrid">
-            {RECOMMEND_TOPICS.map(t => (
-              <div
-                key={t.label}
-                className="bentoTopicCard"
-                role="button"
-                tabIndex={0}
-              >
-                <span className="bentoTopicIcon" aria-hidden>{t.icon}</span>
-                <div className="bentoTopicBody">
-                  <div className="bentoTopicLabel">{t.label}</div>
-                  <div className="bentoTopicStats">
-                    Tỉ lệ đúng: <strong>{t.accuracy}%</strong>
-                    <span aria-hidden> · </span>
-                    {t.doneCount} đề đã làm
+          {recommendedTopics.length === 0 ? (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={
+                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                  Chưa có dữ liệu — hãy ôn vài câu để hệ thống gợi ý chủ đề phù hợp
+                </Typography.Text>
+              }
+              style={{ padding: '12px 0' }}
+            />
+          ) : (
+            <div className="bentoTopicsGrid">
+              {recommendedTopics.map(t => (
+                <Link
+                  key={t.topicId}
+                  href={`/learn/practice/setup?totalQuestions=10`}
+                  className="bentoTopicCard"
+                >
+                  <span className="bentoTopicIcon" aria-hidden>
+                    {t.weak ? '🎯' : emojiForTopic(t.topicId)}
+                  </span>
+                  <div className="bentoTopicBody">
+                    <div className="bentoTopicLabel">
+                      {t.topicName}
+                      {t.weak && (
+                        <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: '#dc2626' }}>
+                          · YẾU
+                        </span>
+                      )}
+                    </div>
+                    <div className="bentoTopicStats">
+                      <span style={{ color: t.accuracy >= 70 ? '#15803d' : t.accuracy >= 50 ? '#a16207' : '#dc2626' }}>
+                        {t.accuracy}%
+                      </span>{' '}
+                      đúng <span aria-hidden> · </span>
+                      {t.doneCount} câu đã làm <span aria-hidden> · </span>
+                      <span style={{ color: '#64748b' }}>{t.categoryName}</span>
+                    </div>
                   </div>
-                </div>
-                <RightOutlined className="bentoTopicArrow" aria-hidden />
-              </div>
-            ))}
-          </div>
+                  <RightOutlined className="bentoTopicArrow" aria-hidden />
+                </Link>
+              ))}
+            </div>
+          )}
         </section>
 
       </div>

@@ -597,17 +597,23 @@ export class ContestsService {
     if (contest.status !== ContestStatus.PUBLISHED) {
       throw new ForbiddenException('Cuộc thi chưa được mở');
     }
-    if (now < contest.startAt) {
-      throw new BadRequestException('Cuộc thi chưa bắt đầu');
-    }
-    if (now > contest.endAt) {
-      throw new BadRequestException('Cuộc thi đã kết thúc');
-    }
-    if (
-      contest.departmentIds.length > 0 &&
-      (!user.departmentId || !contest.departmentIds.includes(user.departmentId))
-    ) {
-      throw new ForbiddenException('Bạn không thuộc đơn vị được phép tham gia');
+    // TEACHER/ADMIN preview: bỏ qua mọi kiểm tra time-window/department —
+    // họ chỉ cần test đề chạy đúng. ExamAttemptsService.start() sẽ tự đánh
+    // dấu lượt là isPreview=true vì user.role !== 'STUDENT'.
+    const isPreview = user.role !== 'STUDENT';
+    if (!isPreview) {
+      if (now < contest.startAt) {
+        throw new BadRequestException('Cuộc thi chưa bắt đầu');
+      }
+      if (now > contest.endAt) {
+        throw new BadRequestException('Cuộc thi đã kết thúc');
+      }
+      if (
+        contest.departmentIds.length > 0 &&
+        (!user.departmentId || !contest.departmentIds.includes(user.departmentId))
+      ) {
+        throw new ForbiddenException('Bạn không thuộc đơn vị được phép tham gia');
+      }
     }
     if (!contest.internalExam) {
       throw new NotFoundException('Cuộc thi chưa có kho câu hỏi');
@@ -720,6 +726,132 @@ export class ContestsService {
       data: { cancelledAt: now },
     });
     return { ok: true, cancelled: true };
+  }
+
+  /**
+   * Danh sách cuộc thi mà chính người dùng đã ghi danh (active, không bao gồm
+   * những cuộc thi bị huỷ ghi danh). Trả về cùng shape với listForLearner
+   * để dễ render. Bao gồm cả cuộc thi đã kết thúc để học viên xem lịch sử.
+   */
+  async listMyRegistered(user: AuthUser) {
+    const now = new Date();
+    const rows = await this.prisma.contest.findMany({
+      where: {
+        registrations: {
+          some: { userId: user.id, cancelledAt: null },
+        },
+      },
+      orderBy: { startAt: 'desc' },
+      include: {
+        internalExam: {
+          select: {
+            id: true,
+            timeLimitMins: true,
+            _count: { select: { examQuestions: true } },
+          },
+        },
+        _count: {
+          select: {
+            registrations: { where: { cancelledAt: null } },
+          },
+        },
+      },
+    });
+
+    return rows.map((c) => {
+      const isOngoing = c.startAt <= now && c.endAt >= now;
+      const isUpcoming = c.startAt > now;
+      const isEnded = c.endAt < now;
+      return {
+        id: c.id,
+        code: c.code,
+        title: c.title,
+        shortDesc: c.shortDesc,
+        bannerUrl: c.bannerUrl,
+        startAt: c.startAt,
+        endAt: c.endAt,
+        maxAttemptsPerUser: c.maxAttemptsPerUser,
+        pickMode: c.pickMode,
+        featured: c.featured,
+        showCountdown: c.showCountdown,
+        allowPreRegister: c.allowPreRegister,
+        showRegistrants: c.showRegistrants,
+        registerDeadline: c.registerDeadline,
+        timeLimitMins: c.timeLimitMins ?? c.internalExam?.timeLimitMins ?? null,
+        questionCount: c.internalExam?._count.examQuestions ?? 0,
+        registrantCount: c._count.registrations,
+        isRegistered: true,
+        status: isOngoing ? 'ONGOING' : isUpcoming ? 'UPCOMING' : isEnded ? 'ENDED' : 'OTHER',
+      };
+    });
+  }
+
+  /**
+   * Chi tiết cuộc thi cho học viên (không cần permission contests:view).
+   * Lọc bớt các trường nội bộ và check rằng cuộc thi đang PUBLISHED.
+   */
+  async findByIdForLearner(id: string, user: AuthUser) {
+    const c = await this.prisma.contest.findUnique({
+      where: { id },
+      include: {
+        internalExam: {
+          select: {
+            id: true,
+            timeLimitMins: true,
+            displayMode: true,
+            _count: { select: { examQuestions: true } },
+          },
+        },
+        _count: {
+          select: {
+            registrations: { where: { cancelledAt: null } },
+          },
+        },
+        registrations: {
+          where: { userId: user.id, cancelledAt: null },
+          select: { id: true, registeredAt: true },
+          take: 1,
+        },
+      },
+    });
+    if (!c) throw new NotFoundException('Không tìm thấy cuộc thi');
+    if (c.status !== ContestStatus.PUBLISHED) {
+      throw new ForbiddenException('Cuộc thi chưa được mở');
+    }
+    if (c.departmentIds && c.departmentIds.length > 0) {
+      if (!user.departmentId || !c.departmentIds.includes(user.departmentId)) {
+        throw new ForbiddenException('Cuộc thi không dành cho phòng ban của bạn');
+      }
+    }
+    const now = new Date();
+    const isOngoing = c.startAt <= now && c.endAt >= now;
+    const isUpcoming = c.startAt > now;
+    const isEnded = c.endAt < now;
+    return {
+      id: c.id,
+      code: c.code,
+      title: c.title,
+      description: c.description,
+      shortDesc: c.shortDesc,
+      bannerUrl: c.bannerUrl,
+      startAt: c.startAt,
+      endAt: c.endAt,
+      registerDeadline: c.registerDeadline,
+      maxAttemptsPerUser: c.maxAttemptsPerUser,
+      pickMode: c.pickMode,
+      featured: c.featured,
+      showCountdown: c.showCountdown,
+      allowPreRegister: c.allowPreRegister,
+      showRegistrants: c.showRegistrants,
+      announceAfterEnd: c.announceAfterEnd,
+      rankCriteria: c.rankCriteria,
+      timeLimitMins: c.timeLimitMins ?? c.internalExam?.timeLimitMins ?? null,
+      questionCount: c.internalExam?._count.examQuestions ?? 0,
+      registrantCount: c._count.registrations,
+      isRegistered: (c.registrations?.length ?? 0) > 0,
+      registeredAt: c.registrations?.[0]?.registeredAt ?? null,
+      status: isOngoing ? 'ONGOING' : isUpcoming ? 'UPCOMING' : isEnded ? 'ENDED' : 'OTHER',
+    };
   }
 
   /**
