@@ -22,6 +22,7 @@ import { formatExamAvailability } from '@/lib/learn-exam';
 import { pad2 } from '@/lib/quiz';
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
 import { DailyQuestWidget } from '@/components/learn/practice/DailyQuestWidget';
+import { TodayHero } from '@/components/learn/home/TodayHero';
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -380,6 +381,34 @@ export default function LearnDashboardPage() {
       .slice(0, 5),
   [attempts]);
 
+  /* ── TodayHero state-machine inputs ────────────────────────────── */
+  // First in-progress attempt — for "Tiếp tục" priority
+  const firstInProgress = useMemo(() => {
+    const a = attempts.find((x) => x.status === 'IN_PROGRESS');
+    if (!a) return null;
+    return { attemptId: a.id, examTitle: a.exam.title };
+  }, [attempts]);
+
+  // Top weak topic — accuracy < 60% with ≥5 attempts
+  const topWeakTopic = useMemo(() => {
+    const w = recommendedTopics.find((t) => t.weak && t.accuracy < 60 && t.doneCount >= 5);
+    if (!w) return null;
+    return { topicId: w.topicId, topicName: w.topicName, accuracy: w.accuracy };
+  }, [recommendedTopics]);
+
+  // First exam never attempted — for "Đề mới" priority
+  const newExam = useMemo(() => {
+    const attemptedTitles = new Set(attempts.map((a) => a.exam.title));
+    return exams.find((e) => !attemptedTitles.has(e.title)) ?? null;
+  }, [exams, attempts]);
+
+  // Has any activity today? — for streak-keep priority
+  const hasActivityToday = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return attempts.some((a) => new Date(a.startTime).getTime() >= today.getTime());
+  }, [attempts]);
+
   const featuredExams = useMemo(() =>
     filteredExams.slice().sort((a, b) => {
       const aOk = formatExamAvailability(a.availableFrom, a.availableUntil).canStart;
@@ -468,181 +497,75 @@ export default function LearnDashboardPage() {
     <div className="bentoDash">
       <div className="bentoGrid">
 
-        {/* ─── COMMAND PANEL — unified compact dashboard (Phase 4 redesign) ─── */}
-        <section className="cmdPanel" aria-label="Bảng điều khiển">
-          <div className="cmdPanelInner">
-            {/* Top row: greeting · level · streak · CTAs */}
-            <div className="cmdPanelTop">
-              <div className="cmdPanelGreet">
-                <span className="cmdPanelGreetEmoji" aria-hidden>
-                  {new Date().getHours() < 12 ? '☀️' : new Date().getHours() < 18 ? '⛅' : '🌙'}
-                </span>
-                <div className="cmdPanelGreetText">
-                  <span className="cmdPanelGreetTime">
-                    {new Date().getHours() < 12 ? 'Chào buổi sáng' : new Date().getHours() < 18 ? 'Chào buổi chiều' : 'Chào buổi tối'},
-                  </span>
-                  <h1 className="cmdPanelTitle">{displayName}</h1>
+        {/* ─── TIER 1 — TODAY HERO (span 12, single primary action) ─── */}
+        <div style={{ gridColumn: 'span 12' }}>
+          <TodayHero
+            displayName={displayName}
+            level={gamification?.level ?? 1}
+            totalXp={gamification?.totalXp ?? 0}
+            streakDays={gamification?.streakDays ?? 0}
+            inProgress={firstInProgress}
+            weakTopic={topWeakTopic}
+            quickTest={quickTest}
+            hasActivityToday={hasActivityToday}
+            newExam={newExam}
+          />
+        </div>
+
+        {/* ─── TIER 2 — DAILY GOALS STRIP (4 stat chips) ─── */}
+        <div style={{ gridColumn: 'span 12' }}>
+          <div className="cmdPanelStats" aria-label="Số liệu hôm nay">
+            <Link href="/learn/daily-quest" className="cmdStat cmdStatQuest">
+              <div className="cmdStatIcon">🎯</div>
+              <div className="cmdStatBody">
+                <div className="cmdStatLabel">Nhiệm vụ hôm nay</div>
+                <div className="cmdStatValue">
+                  <strong>{quests.filter((q) => q.status === 'COMPLETED').length}</strong>
+                  <span className="cmdStatDim">/{quests.length || 4}</span>
+                  <span className="cmdStatHint">+{quests.filter((q) => q.status === 'COMPLETED').reduce((s, q) => s + q.rewardXp, 0)}/{quests.reduce((s, q) => s + q.rewardXp, 0) || 140} XP</span>
                 </div>
               </div>
+              <div className="cmdStatArrow">→</div>
+            </Link>
 
-              <Link href="/learn/daily-quest" className="cmdPanelLevel" aria-label="Xem chi tiết nhiệm vụ">
-                <div className="cmdPanelLevelBadge">Lv.{gamification?.level ?? 1}</div>
-                <div className="cmdPanelLevelInfo">
-                  <div className="cmdPanelLevelXp">{gamification?.totalXp ?? 0} <span>XP</span></div>
-                  <div className="cmdPanelLevelStreak">🔥 {gamification?.streakDays ?? 0} ngày</div>
+            <div className="cmdStat">
+              <div className="cmdStatIcon">📋</div>
+              <div className="cmdStatBody">
+                <div className="cmdStatLabel">Đã hoàn thành</div>
+                <div className="cmdStatValue">
+                  <strong>{stats.completed}</strong>
+                  <span className="cmdStatDim">đề</span>
+                  <span className="cmdStatHint">·  {stats.avgScore != null ? `${stats.avgScore}%` : '—'} đúng</span>
                 </div>
-              </Link>
-
-              <div className="cmdPanelCtas">
-                <Link href="/learn/practice">
-                  <Button type="primary" size="large" className="cmdPanelCtaPrimary" icon={<AppstoreOutlined />}>
-                    Ôn luyện
-                  </Button>
-                </Link>
-                <Link href="/learn/exams">
-                  <Button size="large" className="cmdPanelCtaGhost" icon={<FileTextOutlined />}>
-                    Thi thử
-                  </Button>
-                </Link>
               </div>
             </div>
 
-            {/* Bottom row: 4 inline stat chips */}
-            <div className="cmdPanelStats">
-              {/* Quest progress */}
-              <Link href="/learn/daily-quest" className="cmdStat cmdStatQuest">
-                <div className="cmdStatIcon">🎯</div>
-                <div className="cmdStatBody">
-                  <div className="cmdStatLabel">Nhiệm vụ hôm nay</div>
-                  <div className="cmdStatValue">
-                    <strong>{quests.filter((q) => q.status === 'COMPLETED').length}</strong>
-                    <span className="cmdStatDim">/{quests.length || 4}</span>
-                    <span className="cmdStatHint">+{quests.filter((q) => q.status === 'COMPLETED').reduce((s, q) => s + q.rewardXp, 0)}/{quests.reduce((s, q) => s + q.rewardXp, 0) || 140} XP</span>
-                  </div>
-                </div>
-                <div className="cmdStatArrow">→</div>
-              </Link>
-
-              {/* Total exams completed */}
-              <div className="cmdStat">
-                <div className="cmdStatIcon">📋</div>
-                <div className="cmdStatBody">
-                  <div className="cmdStatLabel">Đã hoàn thành</div>
-                  <div className="cmdStatValue">
-                    <strong>{stats.completed}</strong>
-                    <span className="cmdStatDim">đề</span>
-                    <span className="cmdStatHint">·  {stats.avgScore != null ? `${stats.avgScore}%` : '—'} đúng</span>
-                  </div>
+            <div className="cmdStat">
+              <div className="cmdStatIcon">⏱</div>
+              <div className="cmdStatBody">
+                <div className="cmdStatLabel">Thời gian học</div>
+                <div className="cmdStatValue">
+                  <strong>{timeSpentLabel}</strong>
                 </div>
               </div>
+            </div>
 
-              {/* Time spent */}
-              <div className="cmdStat">
-                <div className="cmdStatIcon">⏱</div>
-                <div className="cmdStatBody">
-                  <div className="cmdStatLabel">Thời gian học</div>
-                  <div className="cmdStatValue">
-                    <strong>{timeSpentLabel}</strong>
-                  </div>
+            <div className="cmdStat cmdStatGoal">
+              <div className="cmdStatIcon">🎓</div>
+              <div className="cmdStatBody">
+                <div className="cmdStatLabel">Mục tiêu tuần</div>
+                <div className="cmdStatValue">
+                  <strong>{weeklyDone}/{WEEKLY_GOAL}</strong>
+                  <span className="cmdStatDim">đề</span>
+                  <span className="cmdStatHint">·  {weeklyPct}%</span>
                 </div>
-              </div>
-
-              {/* Weekly goal — with mini progress bar */}
-              <div className="cmdStat cmdStatGoal">
-                <div className="cmdStatIcon">🎓</div>
-                <div className="cmdStatBody">
-                  <div className="cmdStatLabel">Mục tiêu tuần</div>
-                  <div className="cmdStatValue">
-                    <strong>{weeklyDone}/{WEEKLY_GOAL}</strong>
-                    <span className="cmdStatDim">đề</span>
-                    <span className="cmdStatHint">·  {weeklyPct}%</span>
-                  </div>
-                  <div className="cmdStatProgress">
-                    <div className="cmdStatProgressFill" style={{ width: `${weeklyPct}%` }} />
-                  </div>
+                <div className="cmdStatProgress">
+                  <div className="cmdStatProgressFill" style={{ width: `${weeklyPct}%` }} />
                 </div>
               </div>
             </div>
           </div>
-        </section>
-
-        {/* ─── DAILY ACTIONS ROW (span 12) ───
-            2 widget song song: Quick Test (1/ngày, 5câu/60s) + Ôn nhanh 10 câu
-            (shortcut tới setup với count preset). Trên mobile xếp dọc.
-        */}
-        <section className="dailyActionsRow" aria-label="Hành động nhanh hôm nay">
-          {/* Widget 1 — Quick Test (3 trạng thái) */}
-          {(!quickTest || quickTest.state === 'notStarted') && (
-            <Link href="/learn/quick-test" className="qtWidgetLink qtWidgetActive">
-              <div className="qtWidgetIcon" aria-hidden>⚡</div>
-              <div className="qtWidgetBody">
-                <div className="qtWidgetTitle">
-                  Quick Test hôm nay
-                  <span className="qtWidgetBadge">MỚI</span>
-                </div>
-                <div className="qtWidgetSub">
-                  5 câu · 60s · tối đa <strong>+50 XP</strong>
-                </div>
-              </div>
-              <div className="qtWidgetCta">
-                Bắt đầu <RightOutlined />
-              </div>
-            </Link>
-          )}
-
-          {quickTest?.state === 'inProgress' && (
-            <Link href={`/learn/quick-test/run/${quickTest.sessionId}`} className="qtWidgetLink qtWidgetInProgress">
-              <div className="qtWidgetIcon" aria-hidden>⚡</div>
-              <div className="qtWidgetBody">
-                <div className="qtWidgetTitle">Quick Test chưa kết thúc</div>
-                <div className="qtWidgetSub">Đồng hồ vẫn chạy — quay lại ngay!</div>
-              </div>
-              <div className="qtWidgetCta qtWidgetCtaWarn">
-                Tiếp tục <RightOutlined />
-              </div>
-            </Link>
-          )}
-
-          {quickTest?.state === 'completed' && (
-            <Link href={`/learn/quick-test/result/${quickTest.sessionId}`} className="qtWidgetLink qtWidgetDone">
-              <div className="qtWidgetIcon" aria-hidden>✅</div>
-              <div className="qtWidgetBody">
-                <div className="qtWidgetTitle">
-                  Quick Test xong hôm nay
-                  <span className="qtWidgetScore">
-                    {quickTest.correctCount}/{quickTest.totalQuestions}
-                  </span>
-                </div>
-                <div className="qtWidgetSub">
-                  +{quickTest.bonusXp} XP · Reset 0h ngày mai 🌙
-                </div>
-              </div>
-              <div className="qtWidgetCta qtWidgetCtaGhost">
-                Xem chi tiết <RightOutlined />
-              </div>
-            </Link>
-          )}
-
-          {/* Widget 2 — Ôn nhanh 10 câu (shortcut tới setup với count preset) */}
-          <Link
-            href="/learn/practice/setup?totalQuestions=10"
-            className="qtWidgetLink practice10Widget"
-          >
-            <div className="qtWidgetIcon" aria-hidden>📝</div>
-            <div className="qtWidgetBody">
-              <div className="qtWidgetTitle">
-                Ôn nhanh 10 câu
-                <span className="practice10Badge">KHÔNG GIỚI HẠN</span>
-              </div>
-              <div className="qtWidgetSub">
-                Chọn chủ đề bạn quan tâm · chấm + giải thích từng câu
-              </div>
-            </div>
-            <div className="qtWidgetCta practice10Cta">
-              Tạo phiên <RightOutlined />
-            </div>
-          </Link>
-        </section>
+        </div>
 
         {/* ─── FILTER PILLS (span 12, standalone row) ─── */}
         <div className="bentoFilterBar" role="tablist" aria-label="Bộ lọc">
