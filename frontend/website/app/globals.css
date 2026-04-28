@@ -51,11 +51,11 @@ body {
      PHASE 1 — UNIFIED DESIGN TOKENS
      ────────────────────────────────────────────────────────────────────────
      New system replacing 8 max-widths, 9 border-radius values, 45+ hardcoded
-     #1d8fcf, and 3 CSS naming schemes (lp* / mx* / examWelcome*).
+     #1d8fcf, and 3 CSS naming schemes (lp-, mx-, examWelcome- prefixed).
 
      Old tokens above are kept for backward compatibility — pages will be
-     migrated to use these in Phase 2-5. Do NOT introduce new lp*/mx*/
-     examWelcome* classes; use these tokens instead.
+     migrated to use these in Phase 2-5. Do NOT introduce new lp-, mx-, or
+     examWelcome- prefixed classes; use these tokens instead.
      ════════════════════════════════════════════════════════════════════════ */
 
   /* ── Brand semantic ─────────────────────────────────────────────────── */
