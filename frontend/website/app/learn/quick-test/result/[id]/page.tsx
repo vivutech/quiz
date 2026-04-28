@@ -127,7 +127,7 @@ export default function QuickTestResultPage() {
 
   if (loading) {
     return (
-      <PageShell width="narrow">
+      <PageShell>
         <LoadingPlaceholder size="lg" />
       </PageShell>
     );
@@ -135,7 +135,7 @@ export default function QuickTestResultPage() {
 
   if (err) {
     return (
-      <PageShell width="narrow">
+      <PageShell>
         <ErrorState
           title="Không tải được kết quả"
           description={err}
@@ -150,7 +150,7 @@ export default function QuickTestResultPage() {
   }
 
   return (
-    <PageShell width="narrow">
+    <PageShell>
       <div style={{ marginBottom: 16 }}>
         <Link href="/learn/quick-test">
           <Button type="text" icon={<ArrowLeftOutlined />}>Quick Test</Button>

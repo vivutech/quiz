@@ -527,7 +527,7 @@ export default function PracticeHubPage() {
   }, [exams, statsByExam]);
 
   return (
-    <PageShell width="wide">
+    <PageShell>
       <PageHero
         icon={<AimOutlined />}
         eyebrow="ÔN LUYỆN"

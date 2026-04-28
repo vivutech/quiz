@@ -286,7 +286,7 @@ export default function AttemptHistoryDetailPage() {
   const st = statusLabel(data.status);
 
   return (
-    <PageShell width="wide">
+    <PageShell>
       <PageHero
         back={{ href: '/learn/history', label: 'Lịch sử' }}
         icon={<FileTextOutlined />}

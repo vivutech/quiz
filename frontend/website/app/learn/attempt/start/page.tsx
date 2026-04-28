@@ -239,7 +239,7 @@ function StartInner() {
   // ── error state ──
   if (pageState === 'error') {
     return (
-      <PageShell width="narrow">
+      <PageShell>
         <ErrorState
           title="Không tải được thông tin đề thi"
           description={loadError ?? undefined}
@@ -256,7 +256,7 @@ function StartInner() {
   // ── loading state ──
   if (pageState === 'loading' || !examInfo) {
     return (
-      <PageShell width="narrow">
+      <PageShell>
         <LoadingPlaceholder size="lg" message="Đang tải thông tin bài thi…" />
       </PageShell>
     );
@@ -514,7 +514,7 @@ export default function StartAttemptPage() {
   return (
     <Suspense
       fallback={
-        <PageShell width="narrow">
+        <PageShell>
           <LoadingPlaceholder size="lg" message="Đang tải…" />
         </PageShell>
       }

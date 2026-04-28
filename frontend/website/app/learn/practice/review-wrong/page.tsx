@@ -61,14 +61,14 @@ export default function ReviewWrongPage() {
 
   if (count === null) {
     return (
-      <PageShell width="narrow">
+      <PageShell>
         <LoadingPlaceholder size="lg" />
       </PageShell>
     );
   }
 
   return (
-    <PageShell width="narrow">
+    <PageShell>
       <Card
         style={{
           borderRadius: 20,

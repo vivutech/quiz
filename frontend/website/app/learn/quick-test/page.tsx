@@ -115,14 +115,14 @@ export default function QuickTestLandingPage() {
 
   if (loading) {
     return (
-      <PageShell width="narrow">
+      <PageShell>
         <LoadingPlaceholder size="lg" />
       </PageShell>
     );
   }
 
   return (
-    <PageShell width="narrow">
+    <PageShell>
       <div style={{ marginBottom: 16 }}>
         <Link href="/learn"><Button type="text" icon={<ArrowLeftOutlined />}>Trang chủ</Button></Link>
       </div>

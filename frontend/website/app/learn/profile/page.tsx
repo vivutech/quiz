@@ -366,7 +366,7 @@ export default function ProfilePage() {
 
   if (loading) {
     return (
-      <PageShell width="narrow">
+      <PageShell>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <Card style={{ borderRadius: 16 }} styles={{ body: { padding: 0 } }}>
             <Skeleton.Image active style={{ width: '100%', height: 160 }} />
@@ -382,7 +382,7 @@ export default function ProfilePage() {
 
   if (!me) {
     return (
-      <PageShell width="narrow">
+      <PageShell>
         <ErrorState
           title="Không tải được hồ sơ"
           description="Vui lòng thử lại sau hoặc kiểm tra kết nối mạng."
@@ -397,7 +397,7 @@ export default function ProfilePage() {
   const hasInfo = !!(me.phone || me.gender || me.dateOfBirth || me.location || me.website);
 
   return (
-    <PageShell width="narrow">
+    <PageShell>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
 
       {/* ── Hero card ── */}

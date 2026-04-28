@@ -23,6 +23,7 @@ import { pad2 } from '@/lib/quiz';
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
 import { TodayHero } from '@/components/learn/home/TodayHero';
 import { DailyActionsRow } from '@/components/learn/home/DailyActionsRow';
+import { PageShell } from '@/components/learn/shell';
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -514,7 +515,8 @@ export default function LearnDashboardPage() {
 
   /* ── render ── */
   return (
-    <div className="bentoDash">
+    <PageShell>
+      <div className="bentoDash">
       <div className="bentoGrid">
 
         {/* ─── TIER 1 — TODAY HERO (span 12, single primary action) ─── */}
@@ -897,6 +899,7 @@ export default function LearnDashboardPage() {
         </section>
 
       </div>
-    </div>
+      </div>
+    </PageShell>
   );
 }
