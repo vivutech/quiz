@@ -306,7 +306,8 @@ function OverviewCard({
   const goalReached = weeklyPct >= 100;
 
   return (
-    <div
+    <Link
+      href="/learn/results"
       style={{
         position: 'relative',
         display: 'flex',
@@ -318,6 +319,21 @@ function OverviewCard({
         border: '1px solid var(--border-subtle)',
         boxShadow: 'var(--shadow-flat)',
         overflow: 'hidden',
+        textDecoration: 'none',
+        color: 'inherit',
+        transition: `box-shadow var(--duration-base) var(--ease-out),
+                     transform var(--duration-base) var(--ease-out),
+                     border-color var(--duration-base) var(--ease-out)`,
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.boxShadow = 'var(--shadow-raised)';
+        e.currentTarget.style.transform = 'translateY(-1px)';
+        e.currentTarget.style.borderColor = 'rgba(29, 143, 207, 0.45)';
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.boxShadow = 'var(--shadow-flat)';
+        e.currentTarget.style.transform = 'translateY(0)';
+        e.currentTarget.style.borderColor = 'var(--border-subtle)';
       }}
     >
       {/* Decorative top stripe — editorial brand accent (matches TodayHero eyebrow) */}
@@ -464,7 +480,7 @@ function OverviewCard({
           })}
         </div>
       </div>
-    </div>
+    </Link>
   );
 }
 
