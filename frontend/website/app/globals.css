@@ -4266,9 +4266,13 @@ body {
   font-size: var(--fs-md);
   font-weight: 500;
   color: var(--ink);
+  line-height: 1.4;
+  /* Allow up to 2 lines so long exam titles don't get cut mid-word */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-word;
 }
 .bentoRecentMeta {
   font-size: var(--fs-sm);
