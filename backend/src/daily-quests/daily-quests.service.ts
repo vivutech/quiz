@@ -175,33 +175,63 @@ export class DailyQuestsService {
     type: DailyQuestType,
     amount: number,
   ): Promise<{ justCompleted: boolean; rewardXp: number }> {
+    // Read once for early-exit + reward amount; the actual mutation uses
+    // updateMany with a status guard (CAS) to prevent double-increment under
+    // concurrent answers within the same ms.
     const quest = await this.prisma.dailyQuest.findUnique({
       where: {
         userId_questDate_questType: { userId, questDate, questType: type },
+      },
+      select: {
+        id: true,
+        status: true,
+        currentValue: true,
+        targetValue: true,
+        rewardXp: true,
       },
     });
     if (!quest || quest.status !== DailyQuestStatus.ACTIVE) {
       return { justCompleted: false, rewardXp: 0 };
     }
 
-    const newValue = Math.min(quest.targetValue, quest.currentValue + amount);
-    const justCompleted = newValue >= quest.targetValue && quest.currentValue < quest.targetValue;
+    // Atomic increment, capped at target. We compute the increment delta
+    // (amount may overshoot the target) and apply it only if status is still
+    // ACTIVE — which means no other concurrent call has marked it COMPLETED.
+    const remaining = quest.targetValue - quest.currentValue;
+    const delta = Math.min(amount, remaining);
+    if (delta <= 0) {
+      return { justCompleted: false, rewardXp: 0 };
+    }
+    const willComplete = quest.currentValue + delta >= quest.targetValue;
 
-    await this.prisma.dailyQuest.update({
-      where: { id: quest.id },
+    const updated = await this.prisma.dailyQuest.updateMany({
+      where: { id: quest.id, status: DailyQuestStatus.ACTIVE },
       data: {
-        currentValue: newValue,
-        status: justCompleted ? DailyQuestStatus.COMPLETED : DailyQuestStatus.ACTIVE,
-        completedAt: justCompleted ? new Date() : quest.completedAt,
+        currentValue: { increment: delta },
+        // Only the call that pushes the counter ≥ target gets credit for
+        // completing. updateMany with status=ACTIVE guard ensures only one
+        // concurrent caller transitions the quest to COMPLETED.
+        ...(willComplete
+          ? {
+              status: DailyQuestStatus.COMPLETED,
+              completedAt: new Date(),
+            }
+          : {}),
       },
     });
 
-    if (justCompleted) {
+    // CAS lost → another concurrent call already completed this quest.
+    if (updated.count === 0) {
+      return { justCompleted: false, rewardXp: 0 };
+    }
+
+    if (willComplete) {
       await this.gamification.awardXp(userId, quest.rewardXp, `daily_quest:${type}`);
       // tickStreak tự xử lý logic ngày — STREAK_KEEP completed = ngày hoạt động
       await this.gamification.tickStreak(userId);
+      return { justCompleted: true, rewardXp: quest.rewardXp };
     }
 
-    return { justCompleted, rewardXp: quest.rewardXp };
+    return { justCompleted: false, rewardXp: quest.rewardXp };
   }
 }

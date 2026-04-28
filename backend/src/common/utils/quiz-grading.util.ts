@@ -70,3 +70,17 @@ export function todayDateOnly(): Date {
   d.setHours(0, 0, 0, 0);
   return d;
 }
+
+/**
+ * Stable yyyy-mm-dd key in the SERVER local timezone (Asia/Ho_Chi_Minh
+ * for this deployment). Use for streak / trend bucketing so the day
+ * boundary matches todayDateOnly() and the daily-quest/quick-test
+ * unique index. Do NOT use `Date.toISOString()` — it always returns
+ * UTC, which is 7 hours off and causes streak mismatch near midnight.
+ */
+export function localDayKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${dd}`;
+}

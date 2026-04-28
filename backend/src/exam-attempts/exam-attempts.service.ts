@@ -1,7 +1,7 @@
 import { ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { availabilityErrorMessage, userCanAccessExamByDepartments } from '../common/utils/exam-access.util';
-import { answerMatches, pickRandom, shuffle } from '../common/utils/quiz-grading.util';
+import { answerMatches, localDayKey, pickRandom, shuffle } from '../common/utils/quiz-grading.util';
 import {
   ExamAttemptStatus,
   ExamStatus,
@@ -122,39 +122,43 @@ export class ExamAttemptsService {
       return s + Math.max(0, (a.endTime.getTime() - a.startTime.getTime()) / 60000);
     }, 0);
 
-    // Streak: số ngày liên tiếp có ít nhất 1 attempt (tính đến hôm nay)
+    // Streak: số ngày liên tiếp có ít nhất 1 attempt (tính đến hôm nay).
+    // Use LOCAL timezone (Asia/Ho_Chi_Minh on this server) so the day
+    // boundary matches todayDateOnly() in daily-quests/quick-test. Mixing
+    // UTC keys here with local keys elsewhere caused the streak count to
+    // disagree with /daily-quest near midnight (UTC+7 offset).
     const dayKeys = new Set(
       attempts
         .filter((a) => a.startTime)
-        .map((a) => a.startTime!.toISOString().slice(0, 10)),
+        .map((a) => localDayKey(a.startTime!)),
     );
     let streak = 0;
     const cursor = new Date();
-    cursor.setUTCHours(0, 0, 0, 0);
+    cursor.setHours(0, 0, 0, 0);
     // Nếu hôm nay không có → kiểm tra hôm qua. Không có ngày nào → streak 0.
     // Chấp nhận đếm từ hôm nay hoặc hôm qua trở về.
-    if (!dayKeys.has(cursor.toISOString().slice(0, 10))) {
-      cursor.setUTCDate(cursor.getUTCDate() - 1);
+    if (!dayKeys.has(localDayKey(cursor))) {
+      cursor.setDate(cursor.getDate() - 1);
     }
-    while (dayKeys.has(cursor.toISOString().slice(0, 10))) {
+    while (dayKeys.has(localDayKey(cursor))) {
       streak++;
-      cursor.setUTCDate(cursor.getUTCDate() - 1);
+      cursor.setDate(cursor.getDate() - 1);
     }
 
     // ── Trend 30 ngày ───────────────────────────────────────
     const trendStart = new Date();
-    trendStart.setUTCHours(0, 0, 0, 0);
-    trendStart.setUTCDate(trendStart.getUTCDate() - 29);
+    trendStart.setHours(0, 0, 0, 0);
+    trendStart.setDate(trendStart.getDate() - 29);
 
     const dailyMap = new Map<string, { attempts: number; scoreSum: number; scored: number }>();
     for (let i = 0; i < 30; i++) {
       const d = new Date(trendStart);
-      d.setUTCDate(d.getUTCDate() + i);
-      dailyMap.set(d.toISOString().slice(0, 10), { attempts: 0, scoreSum: 0, scored: 0 });
+      d.setDate(d.getDate() + i);
+      dailyMap.set(localDayKey(d), { attempts: 0, scoreSum: 0, scored: 0 });
     }
     for (const a of attempts) {
       if (!a.startTime) continue;
-      const key = a.startTime.toISOString().slice(0, 10);
+      const key = localDayKey(a.startTime);
       const bucket = dailyMap.get(key);
       if (!bucket) continue; // ngoài 30 ngày
       bucket.attempts++;

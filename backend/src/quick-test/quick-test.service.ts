@@ -9,7 +9,7 @@ import {
   PracticeMode,
   PracticeSessionStatus,
   Prisma,
-  Question,
+  type Question,
   QuestionDifficulty,
 } from '@prisma/client';
 import { GamificationService } from '../gamification/gamification.service';
@@ -122,7 +122,32 @@ export class QuickTestService {
     }
 
     const questions = await this.pickQuickTestQuestions(userId);
-    return this.practice.createDailyQuestSession(userId, questions);
+    try {
+      return await this.practice.createDailyQuestSession(userId, questions);
+    } catch (e) {
+      // Race-loser branch: a concurrent /quick-test/start beat us to the
+      // DB-level unique index (practice_sessions_user_daily_quest_unique).
+      // P2002 = Prisma unique-constraint violation. Re-query and behave like
+      // we did at the top of this method.
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        const winner = await this.prisma.practiceSession.findFirst({
+          where: {
+            userId,
+            mode: PracticeMode.DAILY_QUEST,
+            startedAt: { gte: today, lt: tomorrow },
+          },
+          orderBy: { startedAt: 'desc' },
+          select: { id: true, status: true },
+        });
+        if (winner?.status === PracticeSessionStatus.IN_PROGRESS) {
+          return this.practice.getSession(userId, winner.id);
+        }
+        throw new ConflictException(
+          'Bạn đã hoàn thành Quick Test hôm nay. Hẹn gặp lại 0h ngày mai!',
+        );
+      }
+      throw e;
+    }
   }
 
   /**

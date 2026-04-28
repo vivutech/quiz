@@ -64,23 +64,35 @@ export class GamificationService {
       return { totalXp: u.totalXp, newLevel: u.currentLevel, leveledUp: false };
     }
 
-    const before = await this.prisma.user.findUniqueOrThrow({
+    // Atomic SQL-level increment to avoid lost updates under concurrency
+    // (e.g. Quick Test bonus + practice answer firing within the same ms).
+    // The level recompute is a follow-up best-effort update; if two requests
+    // race on the level write, the loser's value is identical anyway since
+    // levelFromXp is a pure function of totalXp.
+    const oldLevel = (
+      await this.prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { currentLevel: true },
+      })
+    ).currentLevel;
+
+    const updated = await this.prisma.user.update({
       where: { id: userId },
+      data: { totalXp: { increment: amount } },
       select: { totalXp: true, currentLevel: true },
     });
-    const newTotalXp = before.totalXp + amount;
-    const newLevel = levelFromXp(newTotalXp);
-    const leveledUp = newLevel > before.currentLevel;
 
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        totalXp: newTotalXp,
-        currentLevel: newLevel,
-      },
-    });
+    const newLevel = levelFromXp(updated.totalXp);
+    const leveledUp = newLevel > oldLevel;
 
-    return { totalXp: newTotalXp, newLevel, leveledUp };
+    if (newLevel !== updated.currentLevel) {
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: { currentLevel: newLevel },
+      });
+    }
+
+    return { totalXp: updated.totalXp, newLevel, leveledUp };
   }
 
   /**
@@ -91,35 +103,43 @@ export class GamificationService {
    *  - Khác (lâu rồi không hoạt động) → streakDays = 1 (reset)
    */
   async tickStreak(userId: string): Promise<{ streakDays: number; isNewDay: boolean }> {
-    const user = await this.prisma.user.findUniqueOrThrow({
-      where: { id: userId },
-      select: { streakDays: true, lastActiveDate: true },
-    });
-
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
 
-    if (user.lastActiveDate) {
-      const last = new Date(user.lastActiveDate);
-      last.setHours(0, 0, 0, 0);
-      // Cùng ngày → không update
-      if (last.getTime() === today.getTime()) {
-        return { streakDays: user.streakDays, isNewDay: false };
-      }
-      const yesterday = new Date(today);
-      yesterday.setDate(yesterday.getDate() - 1);
-      if (last.getTime() === yesterday.getTime()) {
-        // Hôm qua → tăng streak
-        const newStreak = user.streakDays + 1;
-        await this.prisma.user.update({
-          where: { id: userId },
-          data: { streakDays: newStreak, lastActiveDate: today },
-        });
-        return { streakDays: newStreak, isNewDay: true };
-      }
+    // Compare-and-swap to prevent double-increment under concurrent quest
+    // completions firing within the same ms. Each branch uses updateMany
+    // with a status guard; if affectedRows=0 the CAS lost — fall through
+    // to the next branch or return the canonical value.
+
+    // Branch 1: already ticked today → no-op
+    const sameDay = await this.prisma.user.updateMany({
+      where: { id: userId, lastActiveDate: today },
+      data: {},
+    });
+    if (sameDay.count > 0) {
+      const u = await this.prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { streakDays: true },
+      });
+      return { streakDays: u.streakDays, isNewDay: false };
     }
 
-    // Reset streak về 1
+    // Branch 2: last active was yesterday → atomic increment
+    const continuing = await this.prisma.user.updateMany({
+      where: { id: userId, lastActiveDate: yesterday },
+      data: { streakDays: { increment: 1 }, lastActiveDate: today },
+    });
+    if (continuing.count > 0) {
+      const u = await this.prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { streakDays: true },
+      });
+      return { streakDays: u.streakDays, isNewDay: true };
+    }
+
+    // Branch 3: gap (or first time) → reset to 1
     await this.prisma.user.update({
       where: { id: userId },
       data: { streakDays: 1, lastActiveDate: today },

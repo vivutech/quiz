@@ -18,7 +18,7 @@ import { Avatar, Button, Empty, Progress, Spin, Tooltip, Typography } from 'antd
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
-import { formatExamAvailability } from '@/lib/learn-exam';
+import { formatExamAvailability, isAttemptStillActive } from '@/lib/learn-exam';
 import { pad2 } from '@/lib/quiz';
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
 import { DailyQuestWidget } from '@/components/learn/practice/DailyQuestWidget';
@@ -47,7 +47,7 @@ type AttemptBrief = {
   startTime: string;
   endTime: string | null;
   totalScore: string | null;
-  exam: { title: string };
+  exam: { title: string; timeLimitMins?: number | null };
 };
 
 type UserProfile = {
@@ -383,9 +383,17 @@ export default function LearnDashboardPage() {
   [attempts]);
 
   /* ── TodayHero state-machine inputs ────────────────────────────── */
-  // First in-progress attempt — for "Tiếp tục" priority
+  // First STILL-ACTIVE in-progress attempt — for "Tiếp tục" priority.
+  // Filter out attempts whose deadline has passed: status='IN_PROGRESS' alone
+  // can be stale (BE auto-expire runs on /attempt/start, not eagerly), so
+  // promoting an expired attempt would funnel the user into a route that the
+  // server immediately closes. Local check matches /attempt/start behaviour.
   const firstInProgress = useMemo(() => {
-    const a = attempts.find((x) => x.status === 'IN_PROGRESS');
+    const a = attempts.find(
+      (x) =>
+        x.status === 'IN_PROGRESS' &&
+        isAttemptStillActive({ startTime: x.startTime, timeLimitMins: x.exam?.timeLimitMins }),
+    );
     if (!a) return null;
     return { attemptId: a.id, examTitle: a.exam.title };
   }, [attempts]);
