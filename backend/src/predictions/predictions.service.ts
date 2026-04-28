@@ -46,14 +46,15 @@ export class PredictionsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Tính dự đoán đỗ cho user.
-   * `targetExamId` (tuỳ chọn): nếu set, chỉ tính trên đề đó (Q3 = C — user chọn).
-   *  Nếu không set, dùng mặc định theo dept (Phase 3 — feature flag, hiện chưa
-   *  cấu hình target exam mặc định cho dept; tạm thời trả prediction tổng quát).
+   * Tính dự đoán đỗ tổng quát cho user dựa trên 30 ngày gần nhất.
+   *
+   * Note: target-exam-specific prediction (filter theo 1 đề cụ thể) đã được
+   * đề xuất trong Phase 3 nhưng chưa wire — bỏ khỏi public API để tránh
+   * tham số silently-ignored. Nếu cần phục hồi, thêm lại args.targetExamId
+   * + filter `examAttempt.where.examId` + invalidate cache.
    */
   async computePassProbability(args: {
     userId: string;
-    targetExamId?: string;
   }): Promise<PredictionBreakdown> {
     const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 

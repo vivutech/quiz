@@ -180,7 +180,7 @@ export default function LearningResultsPage() {
               gap: 12,
             }}
           >
-            <StatCard
+            <ResultsStatCard
               icon={<CheckCircleOutlined />}
               iconColor="#10b981"
               label="Đã hoàn thành"
@@ -192,20 +192,20 @@ export default function LearningResultsPage() {
                   : undefined
               }
             />
-            <StatCard
+            <ResultsStatCard
               icon={<AimOutlined />}
               iconColor="#2563eb"
               label="Điểm trung bình"
               value={data.overview.avgScore.toFixed(2)}
               hint={`Cao nhất: ${data.overview.highestScore.toFixed(2)}`}
             />
-            <StatCard
+            <ResultsStatCard
               icon={<ClockCircleOutlined />}
               iconColor="#8b5cf6"
               label="Tổng thời gian học"
               value={formatMins(data.overview.totalTimeSpentMins)}
             />
-            <StatCard
+            <ResultsStatCard
               icon={<FireOutlined />}
               iconColor="#ef4444"
               label="Chuỗi ngày học"
@@ -410,7 +410,11 @@ export default function LearningResultsPage() {
 
 // ── Helpers & sub-components ─────────────────────────────────
 
-function StatCard({
+/** Local results-page stat card — kept distinct from the shared
+ *  `StatCard` in @/components/learn/shell because this one accepts
+ *  iconColor / suffix / hint while the shared one uses tone / meta /
+ *  trend. Not yet migrated; would lose the per-stat color theming. */
+function ResultsStatCard({
   icon,
   iconColor,
   label,

@@ -279,7 +279,13 @@ function StartInner() {
 
       <div className="examWelcomeCard">
 
-        {/* ── header ── */}
+        {/* ── header ──
+            INTENTIONALLY NOT migrated to PageHero. This is a pre-flight
+            cockpit for an exam attempt — badges + title + instruction +
+            stats in one tight visual unit. The shared PageHero gives
+            (icon, eyebrow, title, subtitle, actions) which doesn't cover
+            "stats-row inside the hero". Keep the bespoke examWelcome*
+            classes scoped to this single page. */}
         <div className="examWelcomeHeader">
           <div className="examWelcomeBadges">
             <Tag color={examTypeColor(examInfo.type)} style={{ borderRadius: 6, fontWeight: 600 }}>

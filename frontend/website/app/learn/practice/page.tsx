@@ -38,7 +38,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { formatExamAvailability, formatExamDepartments } from '@/lib/learn-exam';
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
-import { PageHero, PageShell } from '@/components/learn/shell';
+import { PageHero, PageShell, StatCard } from '@/components/learn/shell';
 
 type ExamBrief = {
   id: string;
@@ -87,72 +87,8 @@ function percentFromScore(totalScore: string | null): number | null {
   return Math.max(0, Math.min(100, Math.round(n)));
 }
 
-function KpiCard({
-  icon,
-  value,
-  label,
-  tone,
-}: {
-  icon: React.ReactNode;
-  value: string | number;
-  label: string;
-  tone: string;
-}) {
-  return (
-    <Card
-      styles={{ body: { padding: 14 } }}
-      style={{
-        borderRadius: 14,
-        border: `1px solid ${tone}22`,
-        background: `linear-gradient(135deg, ${tone}10 0%, #ffffff 80%)`,
-        height: '100%',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <div
-          style={{
-            width: 44,
-            height: 44,
-            borderRadius: 12,
-            background: `${tone}1a`,
-            color: tone,
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 20,
-            flexShrink: 0,
-          }}
-        >
-          {icon}
-        </div>
-        <div style={{ minWidth: 0 }}>
-          <div
-            style={{
-              fontSize: 22,
-              fontWeight: 800,
-              lineHeight: 1.1,
-              color: 'var(--ink-800)',
-            }}
-          >
-            {value}
-          </div>
-          <div
-            style={{
-              fontSize: 12,
-              color: 'var(--ink-500)',
-              marginTop: 2,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {label}
-          </div>
-        </div>
-      </div>
-    </Card>
-  );
-}
+// KpiCard removed — migrated to shared @/components/learn/shell StatCard
+// (commit 7716296 + B2 follow-up).
 
 function ExamCard({
   exam,
@@ -753,38 +689,38 @@ export default function PracticeHubPage() {
         </div>
       ) : (
         <Space direction="vertical" size={20} style={{ width: '100%' }}>
-          {/* KPI row */}
+          {/* KPI row — uses shell StatCard with semantic tones */}
           <Row gutter={[12, 12]}>
             <Col xs={12} md={6}>
-              <KpiCard
+              <StatCard
                 icon={<ReadOutlined />}
-                value={kpi.totalExams}
                 label="Đề khả dụng"
-                tone={ACCENT}
+                value={kpi.totalExams}
+                tone="brand"
               />
             </Col>
             <Col xs={12} md={6}>
-              <KpiCard
+              <StatCard
                 icon={<CheckCircleOutlined />}
-                value={kpi.completed}
                 label="Lượt hoàn thành"
-                tone="#10b981"
+                value={kpi.completed}
+                tone="success"
               />
             </Col>
             <Col xs={12} md={6}>
-              <KpiCard
+              <StatCard
                 icon={<FieldTimeOutlined />}
-                value={kpi.inProgress}
                 label="Đang làm dở"
-                tone="#f59e0b"
+                value={kpi.inProgress}
+                tone="warm"
               />
             </Col>
             <Col xs={12} md={6}>
-              <KpiCard
+              <StatCard
                 icon={<TrophyOutlined />}
-                value={kpi.avgPercent != null ? `${kpi.avgPercent}%` : '—'}
                 label="Điểm trung bình"
-                tone="#8b5cf6"
+                value={kpi.avgPercent != null ? `${kpi.avgPercent}%` : '—'}
+                tone="neutral"
               />
             </Col>
           </Row>

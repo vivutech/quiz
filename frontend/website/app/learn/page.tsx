@@ -251,38 +251,47 @@ export default function LearnDashboardPage() {
   /* ── data load ── */
   const load = useCallback(async () => {
     setLoading(true);
-    try {
-      const [examsRes, attemptsRes, userRes, contestsRes, gamRes, questRes, qtRes, topicsRes, lbRes] = await Promise.allSettled([
-        apiFetch<ExamBrief[]>('/exams'),
-        apiFetch<AttemptBrief[]>('/attempts/me'),
-        apiFetch<UserProfile>('/users/me'),
-        apiFetch<AvailableContests>('/contests/available'),
-        apiFetch<{ level: number; totalXp: number; xpInLevel: number; xpToNext: number; percentToNext: number; streakDays: number }>('/gamification/me'),
-        apiFetch<{ id: string; questType: string; status: string; rewardXp: number }[]>('/daily-quests/today'),
-        apiFetch<
-          | { state: 'notStarted' }
-          | { state: 'inProgress'; sessionId: string }
-          | { state: 'completed'; sessionId: string; correctCount: number; totalQuestions: number; bonusXp: number }
-        >('/quick-test/today'),
-        apiFetch<RecommendedTopic[]>('/practice/sessions/topics/recommended?limit=4'),
-        apiFetch<LeaderboardResult>('/leaderboards/overall?period=30d&limit=5'),
-      ]);
-      setExams(examsRes.status === 'fulfilled' ? examsRes.value : []);
-      setAttempts(attemptsRes.status === 'fulfilled' ? attemptsRes.value : []);
-      setUser(userRes.status === 'fulfilled' ? userRes.value : null);
+
+    // CRITICAL PATH — TodayHero + DailyActionsRow need user/attempts/
+    // gamification/quickTest/exams. Fetch these first and unblock the
+    // above-the-fold render as soon as they settle.
+    const criticalPath = await Promise.allSettled([
+      apiFetch<ExamBrief[]>('/exams'),
+      apiFetch<AttemptBrief[]>('/attempts/me'),
+      apiFetch<UserProfile>('/users/me'),
+      apiFetch<{ level: number; totalXp: number; xpInLevel: number; xpToNext: number; percentToNext: number; streakDays: number }>('/gamification/me'),
+      apiFetch<
+        | { state: 'notStarted' }
+        | { state: 'inProgress'; sessionId: string }
+        | { state: 'completed'; sessionId: string; correctCount: number; totalQuestions: number; bonusXp: number }
+      >('/quick-test/today'),
+    ]);
+    const [examsRes, attemptsRes, userRes, gamRes, qtRes] = criticalPath;
+    setExams(examsRes.status === 'fulfilled' ? examsRes.value : []);
+    setAttempts(attemptsRes.status === 'fulfilled' ? attemptsRes.value : []);
+    setUser(userRes.status === 'fulfilled' ? userRes.value : null);
+    setGamification(gamRes.status === 'fulfilled' ? gamRes.value : null);
+    setQuickTest(qtRes.status === 'fulfilled' ? qtRes.value : null);
+    setLoading(false); // unblock above-the-fold render
+
+    // BACKGROUND PATH — secondary widgets (contest countdown, daily quest
+    // progress, recommended topics, leaderboard). These can load late
+    // without blocking the primary CTA. Fire-and-forget.
+    void Promise.allSettled([
+      apiFetch<AvailableContests>('/contests/available'),
+      apiFetch<{ id: string; questType: string; status: string; rewardXp: number }[]>('/daily-quests/today'),
+      apiFetch<RecommendedTopic[]>('/practice/sessions/topics/recommended?limit=4'),
+      apiFetch<LeaderboardResult>('/leaderboards/overall?period=30d&limit=5'),
+    ]).then(([contestsRes, questRes, topicsRes, lbRes]) => {
       setContests(
         contestsRes.status === 'fulfilled'
           ? contestsRes.value
           : { ongoing: [], upcoming: [] },
       );
-      setGamification(gamRes.status === 'fulfilled' ? gamRes.value : null);
       setQuests(questRes.status === 'fulfilled' ? questRes.value : []);
-      setQuickTest(qtRes.status === 'fulfilled' ? qtRes.value : null);
       setRecommendedTopics(topicsRes.status === 'fulfilled' ? topicsRes.value : []);
       setLeaderboard(lbRes.status === 'fulfilled' ? lbRes.value : null);
-    } finally {
-      setLoading(false);
-    }
+    });
   }, []);
 
   useEffect(() => { load(); }, [load]);
