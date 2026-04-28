@@ -132,119 +132,149 @@ const DISPLAY_MODE_LABELS: Record<string, string> = {
   ONE_BY_ONE: 'Từng câu',
 };
 
-/* ── SVG Line Chart ─────────────────────────────────────── */
-
-function SvgLineChart({ data }: { data: { label: string; count: number }[] }) {
-  const W = 260, H = 100, PAD = { t: 12, b: 28, l: 8, r: 8 };
-  const maxVal = Math.max(...data.map(d => d.count), 1);
+/* ── SVG Combo Chart — stock-and-volume layout ──────────────────────────
+ *
+ * Two stacked panels sharing the X-axis (like stock price + volume):
+ *   • Top  (taller)  : line + dot + filled area — daily attempt count.
+ *   • Bot  (shorter) : amber bars — daily average score (0-100).
+ * Days with no scored attempt render a small dash on the volume baseline
+ * so the eye still has a tick to anchor on, instead of an empty slot. */
+function SvgComboChart({
+  data,
+}: {
+  data: { label: string; count: number; score: number | null }[];
+}) {
+  const W = 260, H = 140;
+  const PAD = { t: 12, b: 18, l: 8, r: 8 };
   const innerW = W - PAD.l - PAD.r;
-  const innerH = H - PAD.t - PAD.b;
-  const step   = innerW / (data.length - 1);
 
+  // Panel geometry — top panel ~70%, bottom panel ~30%
+  const TOP_TOP = PAD.t;            // 12
+  const TOP_H   = 72;
+  const TOP_BOT = TOP_TOP + TOP_H;  // 84
+  const GAP     = 10;
+  const BOT_TOP = TOP_BOT + GAP;    // 94
+  const BOT_H   = 28;
+  const BOT_BOT = BOT_TOP + BOT_H;  // 122
+  const LABEL_Y = H - 5;            // 135
+
+  const n    = data.length;
+  const slot = innerW / n;
+  const barW = Math.min(18, slot * 0.5);
+
+  const SCORE_MAX = 100;
+  const maxCount  = Math.max(...data.map((d) => d.count), 1);
+
+  // Line points (count) — centered in slot so they line up with bars
   const points = data.map((d, i) => ({
-    x: PAD.l + i * step,
-    y: PAD.t + innerH - (d.count / maxVal) * innerH,
+    x: PAD.l + slot * i + slot / 2,
+    y: TOP_BOT - (d.count / maxCount) * TOP_H,
     count: d.count,
-    label: d.label,
   }));
-
   const pathD = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
-  const areaD = `M${points[0].x},${PAD.t + innerH} ` +
-    points.map(p => `L${p.x},${p.y}`).join(' ') +
-    ` L${points[points.length - 1].x},${PAD.t + innerH} Z`;
+  const areaD =
+    `M${points[0].x},${TOP_BOT} ` +
+    points.map((p) => `L${p.x},${p.y}`).join(' ') +
+    ` L${points[points.length - 1].x},${TOP_BOT} Z`;
 
   return (
-    <div className="bentoChartWrap">
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', overflow: 'visible' }}>
+    <div className="bentoChartWrap bentoChartWrapCombo">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        style={{ width: '100%', height: 'auto', overflow: 'visible' }}
+      >
         <defs>
-          <linearGradient id="bentoChartGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#1d8fcf" stopOpacity="0.18" />
+          <linearGradient id="bentoComboLineGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%"   stopColor="#1d8fcf" stopOpacity="0.18" />
             <stop offset="100%" stopColor="#1d8fcf" stopOpacity="0" />
           </linearGradient>
+          <linearGradient id="bentoComboBarGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%"   stopColor="#f59e0b" stopOpacity="0.85" />
+            <stop offset="100%" stopColor="#f59e0b" stopOpacity="0.45" />
+          </linearGradient>
         </defs>
-        <path d={areaD} fill="url(#bentoChartGrad)" />
-        <path d={pathD} fill="none" stroke="#1d8fcf" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+
+        {/* ── TOP PANEL: line chart for attempt count ── */}
+        {/* baseline */}
+        <line
+          x1={PAD.l} x2={W - PAD.r}
+          y1={TOP_BOT} y2={TOP_BOT}
+          stroke="rgba(15,23,42,0.08)" strokeWidth="1"
+        />
+        <path d={areaD} fill="url(#bentoComboLineGrad)" />
+        <path
+          d={pathD}
+          fill="none" stroke="#1d8fcf" strokeWidth="2"
+          strokeLinecap="round" strokeLinejoin="round"
+        />
         {points.map((p, i) => (
-          <g key={i}>
+          <g key={`pt-${i}`}>
             <circle cx={p.x} cy={p.y} r={3.5} fill="#1d8fcf" />
             {p.count > 0 && (
-              <text x={p.x} y={p.y - 8} textAnchor="middle" fontSize="9" fill="#1d8fcf" fontWeight="700">
+              <text
+                x={p.x} y={p.y - 7} textAnchor="middle"
+                fontSize="9" fontWeight="700" fill="#1d8fcf"
+              >
                 {p.count}
               </text>
             )}
           </g>
         ))}
-        {points.map((p, i) => (
-          <text key={i} x={p.x} y={H - 6} textAnchor="middle" fontSize="10" fill="rgba(15,23,42,0.4)">
-            {p.label}
-          </text>
-        ))}
-      </svg>
-    </div>
-  );
-}
+        {/* axis hint, top panel */}
+        <text
+          x={W - PAD.r} y={TOP_TOP + 8} textAnchor="end"
+          fontSize="9" fontWeight="600" fill="rgba(15,23,42,0.4)"
+        >
+          Lượt
+        </text>
 
-/* ── SVG Bar Chart — daily average score (0-100) ────────────────────────── */
-
-function SvgBarChart({ data }: { data: { label: string; value: number | null }[] }) {
-  const W = 260, H = 90, PAD = { t: 16, b: 24, l: 8, r: 8 };
-  const innerW = W - PAD.l - PAD.r;
-  const innerH = H - PAD.t - PAD.b;
-  const n      = data.length;
-  const slot   = innerW / n;
-  const barW   = Math.min(22, slot * 0.55);
-  const MAX    = 100; // score percent
-
-  return (
-    <div className="bentoChartWrap bentoChartWrapBars">
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', overflow: 'visible' }}>
-        <defs>
-          <linearGradient id="bentoBarGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%"   stopColor="#1d8fcf" stopOpacity="0.95" />
-            <stop offset="100%" stopColor="#1d8fcf" stopOpacity="0.55" />
-          </linearGradient>
-        </defs>
-        {/* baseline */}
+        {/* ── BOTTOM PANEL: bars for avg score ── */}
         <line
           x1={PAD.l} x2={W - PAD.r}
-          y1={PAD.t + innerH} y2={PAD.t + innerH}
+          y1={BOT_BOT} y2={BOT_BOT}
           stroke="rgba(15,23,42,0.08)" strokeWidth="1"
         />
         {data.map((d, i) => {
           const cx = PAD.l + slot * i + slot / 2;
-          const v  = d.value ?? 0;
-          const h  = v > 0 ? (v / MAX) * innerH : 0;
-          const y  = PAD.t + innerH - h;
+          const v  = d.score ?? 0;
+          const h  = v > 0 ? (v / SCORE_MAX) * BOT_H : 0;
+          const y  = BOT_BOT - h;
+          if (h <= 0) {
+            return (
+              <line
+                key={`bar-${i}`}
+                x1={cx - 4} x2={cx + 4}
+                y1={BOT_BOT} y2={BOT_BOT}
+                stroke="rgba(15,23,42,0.22)" strokeWidth="1.5" strokeLinecap="round"
+              />
+            );
+          }
           return (
-            <g key={i}>
-              {h > 0 ? (
-                <rect
-                  x={cx - barW / 2} y={y} width={barW} height={h}
-                  rx={3} fill="url(#bentoBarGrad)"
-                />
-              ) : (
-                /* dash to indicate "no data" */
-                <line
-                  x1={cx - 5} x2={cx + 5}
-                  y1={PAD.t + innerH} y2={PAD.t + innerH}
-                  stroke="rgba(15,23,42,0.22)" strokeWidth="1.5" strokeLinecap="round"
-                />
-              )}
-              {d.value != null && (
-                <text
-                  x={cx} y={y - 4} textAnchor="middle"
-                  fontSize="9" fontWeight="700" fill="#1d8fcf"
-                >
-                  {d.value}
-                </text>
-              )}
-              <text
-                x={cx} y={H - 6} textAnchor="middle"
-                fontSize="10" fill="rgba(15,23,42,0.4)"
-              >
-                {d.label}
-              </text>
-            </g>
+            <rect
+              key={`bar-${i}`}
+              x={cx - barW / 2} y={y} width={barW} height={h}
+              rx={2} fill="url(#bentoComboBarGrad)"
+            />
+          );
+        })}
+        {/* axis hint, bottom panel */}
+        <text
+          x={W - PAD.r} y={BOT_TOP - 2} textAnchor="end"
+          fontSize="9" fontWeight="600" fill="#b45309"
+        >
+          Điểm /100
+        </text>
+
+        {/* ── shared X-axis day labels ── */}
+        {data.map((d, i) => {
+          const cx = PAD.l + slot * i + slot / 2;
+          return (
+            <text
+              key={`x-${i}`} x={cx} y={LABEL_Y}
+              textAnchor="middle" fontSize="10" fill="rgba(15,23,42,0.4)"
+            >
+              {d.label}
+            </text>
           );
         })}
       </svg>
@@ -570,6 +600,15 @@ export default function LearnDashboardPage() {
       return { label: DAY_LABELS[d.getDay()], value };
     });
   }, [attempts]);
+
+  /* Combo series — one row per day with both metrics. Used by SvgComboChart. */
+  const comboData = useMemo(() =>
+    sevenDayData.map((d, i) => ({
+      label: d.label,
+      count: d.count,
+      score: sevenDayAvgScore[i]?.value ?? null,
+    })),
+  [sevenDayData, sevenDayAvgScore]);
 
   const dailyAvgOverall = useMemo(() => {
     const vals = sevenDayAvgScore
@@ -897,20 +936,7 @@ export default function LearnDashboardPage() {
             <span className="bentoTileMuted">7 ngày qua</span>
           </div>
 
-          <div className="bentoChartSection">
-            <div className="bentoChartEyebrow">Số lượt làm bài</div>
-            <SvgLineChart data={sevenDayData} />
-          </div>
-
-          <div className="bentoChartDivider" aria-hidden />
-
-          <div className="bentoChartSection">
-            <div className="bentoChartEyebrow">
-              <span>Điểm trung bình theo ngày</span>
-              <span className="bentoChartEyebrowSuffix">/100</span>
-            </div>
-            <SvgBarChart data={sevenDayAvgScore} />
-          </div>
+          <SvgComboChart data={comboData} />
 
           <div className="bentoChartFoot">
             <span>Tổng: <strong>{attempts.length}</strong> lượt</span>
