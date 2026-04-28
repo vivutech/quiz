@@ -248,15 +248,11 @@ export default function LearnDashboardPage() {
   // Real leaderboard for "Xếp hạng" tile — top 5 + isMe highlight.
   const [leaderboard, setLeaderboard] = useState<LeaderboardResult | null>(null);
 
-  // Number of questions due for spaced-repetition review today (gates the
-  // "Ôn câu sai" widget in DailyActionsRow — only shows when count > 0).
-  const [wrongReviewCount, setWrongReviewCount] = useState<number>(0);
-
   /* ── data load ── */
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [examsRes, attemptsRes, userRes, contestsRes, gamRes, questRes, qtRes, topicsRes, lbRes, wrongRes] = await Promise.allSettled([
+      const [examsRes, attemptsRes, userRes, contestsRes, gamRes, questRes, qtRes, topicsRes, lbRes] = await Promise.allSettled([
         apiFetch<ExamBrief[]>('/exams'),
         apiFetch<AttemptBrief[]>('/attempts/me'),
         apiFetch<UserProfile>('/users/me'),
@@ -270,7 +266,6 @@ export default function LearnDashboardPage() {
         >('/quick-test/today'),
         apiFetch<RecommendedTopic[]>('/practice/sessions/topics/recommended?limit=4'),
         apiFetch<LeaderboardResult>('/leaderboards/overall?period=30d&limit=5'),
-        apiFetch<{ count: number }>('/practice/sessions/wrong-review/count'),
       ]);
       setExams(examsRes.status === 'fulfilled' ? examsRes.value : []);
       setAttempts(attemptsRes.status === 'fulfilled' ? attemptsRes.value : []);
@@ -285,7 +280,6 @@ export default function LearnDashboardPage() {
       setQuickTest(qtRes.status === 'fulfilled' ? qtRes.value : null);
       setRecommendedTopics(topicsRes.status === 'fulfilled' ? topicsRes.value : []);
       setLeaderboard(lbRes.status === 'fulfilled' ? lbRes.value : null);
-      setWrongReviewCount(wrongRes.status === 'fulfilled' ? wrongRes.value.count : 0);
     } finally {
       setLoading(false);
     }
@@ -519,67 +513,15 @@ export default function LearnDashboardPage() {
           />
         </div>
 
-        {/* ─── TIER 1.5 — DAILY ACTIONS ROW (always-visible quick shortcuts) ─── */}
+        {/* ─── TIER 1.5 — Practice 10 shortcut + Tiến độ tổng quan ─── */}
         <div style={{ gridColumn: 'span 12' }}>
           <DailyActionsRow
-            quickTest={quickTest}
-            wrongReviewCount={wrongReviewCount}
+            completedCount={stats.completed}
+            avgAccuracyPercent={stats.avgScore}
+            timeSpentLabel={timeSpentLabel}
+            weeklyDone={weeklyDone}
+            weeklyGoal={WEEKLY_GOAL}
           />
-        </div>
-
-        {/* ─── TIER 2 — DAILY GOALS STRIP (4 stat chips) ─── */}
-        <div style={{ gridColumn: 'span 12' }}>
-          <div className="cmdPanelStats" aria-label="Số liệu hôm nay">
-            <Link href="/learn/daily-quest" className="cmdStat cmdStatQuest">
-              <div className="cmdStatIcon">🎯</div>
-              <div className="cmdStatBody">
-                <div className="cmdStatLabel">Nhiệm vụ hôm nay</div>
-                <div className="cmdStatValue">
-                  <strong>{quests.filter((q) => q.status === 'COMPLETED').length}</strong>
-                  <span className="cmdStatDim">/{quests.length || 4}</span>
-                  <span className="cmdStatHint">+{quests.filter((q) => q.status === 'COMPLETED').reduce((s, q) => s + q.rewardXp, 0)}/{quests.reduce((s, q) => s + q.rewardXp, 0) || 140} XP</span>
-                </div>
-              </div>
-              <div className="cmdStatArrow">→</div>
-            </Link>
-
-            <div className="cmdStat">
-              <div className="cmdStatIcon">📋</div>
-              <div className="cmdStatBody">
-                <div className="cmdStatLabel">Đã hoàn thành</div>
-                <div className="cmdStatValue">
-                  <strong>{stats.completed}</strong>
-                  <span className="cmdStatDim">đề</span>
-                  <span className="cmdStatHint">·  {stats.avgScore != null ? `${stats.avgScore}%` : '—'} đúng</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="cmdStat">
-              <div className="cmdStatIcon">⏱</div>
-              <div className="cmdStatBody">
-                <div className="cmdStatLabel">Thời gian học</div>
-                <div className="cmdStatValue">
-                  <strong>{timeSpentLabel}</strong>
-                </div>
-              </div>
-            </div>
-
-            <div className="cmdStat cmdStatGoal">
-              <div className="cmdStatIcon">🎓</div>
-              <div className="cmdStatBody">
-                <div className="cmdStatLabel">Mục tiêu tuần</div>
-                <div className="cmdStatValue">
-                  <strong>{weeklyDone}/{WEEKLY_GOAL}</strong>
-                  <span className="cmdStatDim">đề</span>
-                  <span className="cmdStatHint">·  {weeklyPct}%</span>
-                </div>
-                <div className="cmdStatProgress">
-                  <div className="cmdStatProgressFill" style={{ width: `${weeklyPct}%` }} />
-                </div>
-              </div>
-            </div>
-          </div>
         </div>
 
         {/* ─── FILTER PILLS (span 12, standalone row) ─── */}
