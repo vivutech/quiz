@@ -23,6 +23,7 @@ import { pad2 } from '@/lib/quiz';
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
 import { DailyQuestWidget } from '@/components/learn/practice/DailyQuestWidget';
 import { TodayHero } from '@/components/learn/home/TodayHero';
+import { DailyActionsRow } from '@/components/learn/home/DailyActionsRow';
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -247,11 +248,15 @@ export default function LearnDashboardPage() {
   // Real leaderboard for "Xếp hạng" tile — top 5 + isMe highlight.
   const [leaderboard, setLeaderboard] = useState<LeaderboardResult | null>(null);
 
+  // Number of questions due for spaced-repetition review today (gates the
+  // "Ôn câu sai" widget in DailyActionsRow — only shows when count > 0).
+  const [wrongReviewCount, setWrongReviewCount] = useState<number>(0);
+
   /* ── data load ── */
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [examsRes, attemptsRes, userRes, contestsRes, gamRes, questRes, qtRes, topicsRes, lbRes] = await Promise.allSettled([
+      const [examsRes, attemptsRes, userRes, contestsRes, gamRes, questRes, qtRes, topicsRes, lbRes, wrongRes] = await Promise.allSettled([
         apiFetch<ExamBrief[]>('/exams'),
         apiFetch<AttemptBrief[]>('/attempts/me'),
         apiFetch<UserProfile>('/users/me'),
@@ -265,6 +270,7 @@ export default function LearnDashboardPage() {
         >('/quick-test/today'),
         apiFetch<RecommendedTopic[]>('/practice/sessions/topics/recommended?limit=4'),
         apiFetch<LeaderboardResult>('/leaderboards/overall?period=30d&limit=5'),
+        apiFetch<{ count: number }>('/practice/sessions/wrong-review/count'),
       ]);
       setExams(examsRes.status === 'fulfilled' ? examsRes.value : []);
       setAttempts(attemptsRes.status === 'fulfilled' ? attemptsRes.value : []);
@@ -279,6 +285,7 @@ export default function LearnDashboardPage() {
       setQuickTest(qtRes.status === 'fulfilled' ? qtRes.value : null);
       setRecommendedTopics(topicsRes.status === 'fulfilled' ? topicsRes.value : []);
       setLeaderboard(lbRes.status === 'fulfilled' ? lbRes.value : null);
+      setWrongReviewCount(wrongRes.status === 'fulfilled' ? wrongRes.value.count : 0);
     } finally {
       setLoading(false);
     }
@@ -509,6 +516,14 @@ export default function LearnDashboardPage() {
             quickTest={quickTest}
             hasActivityToday={hasActivityToday}
             newExam={newExam}
+          />
+        </div>
+
+        {/* ─── TIER 1.5 — DAILY ACTIONS ROW (always-visible quick shortcuts) ─── */}
+        <div style={{ gridColumn: 'span 12' }}>
+          <DailyActionsRow
+            quickTest={quickTest}
+            wrongReviewCount={wrongReviewCount}
           />
         </div>
 
