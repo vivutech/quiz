@@ -20,7 +20,9 @@ import {
   CheckCircleOutlined,
   ClockCircleOutlined,
   FileTextOutlined,
+  ReadOutlined,
   RightOutlined,
+  ThunderboltOutlined,
 } from '@ant-design/icons';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
@@ -74,14 +76,16 @@ function Practice10Card() {
     <Link
       href="/learn/practice/setup?totalQuestions=10"
       style={{
+        position: 'relative',
         display: 'flex',
-        alignItems: 'center',
-        gap: 'var(--space-3)',
-        padding: '10px 14px',
+        flexDirection: 'column',
+        gap: 10,
+        padding: '12px 16px 14px',
         borderRadius: 'var(--radius-lg)',
-        background: 'linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%)',
-        border: '1px solid rgba(29, 143, 207, 0.30)',
+        background: 'var(--surface-base)',
+        border: '1px solid var(--border-subtle)',
         boxShadow: 'var(--shadow-flat)',
+        overflow: 'hidden',
         textDecoration: 'none',
         color: 'inherit',
         transition: `box-shadow var(--duration-base) var(--ease-out),
@@ -91,96 +95,193 @@ function Practice10Card() {
       onMouseEnter={(e) => {
         e.currentTarget.style.boxShadow = 'var(--shadow-raised)';
         e.currentTarget.style.transform = 'translateY(-1px)';
-        e.currentTarget.style.borderColor = 'var(--brand-primary)';
+        e.currentTarget.style.borderColor = 'rgba(29, 143, 207, 0.45)';
       }}
       onMouseLeave={(e) => {
         e.currentTarget.style.boxShadow = 'var(--shadow-flat)';
         e.currentTarget.style.transform = 'translateY(0)';
-        e.currentTarget.style.borderColor = 'rgba(29, 143, 207, 0.30)';
+        e.currentTarget.style.borderColor = 'var(--border-subtle)';
       }}
     >
+      {/* Decorative top stripe — pure brand (action card) */}
       <div
         aria-hidden
         style={{
-          width: 32,
-          height: 32,
-          borderRadius: 'var(--radius-md)',
-          background: 'rgba(255, 255, 255, 0.85)',
-          display: 'inline-flex',
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 3,
+          background:
+            'linear-gradient(90deg, var(--brand-primary) 0%, var(--brand-primary-light) 100%)',
+          opacity: 0.85,
+        }}
+      />
+
+      {/* Eyebrow — same family as OverviewCard / TodayHero */}
+      <div
+        style={{
+          display: 'flex',
           alignItems: 'center',
-          justifyContent: 'center',
-          fontSize: 18,
-          flexShrink: 0,
-          boxShadow: 'var(--shadow-flat)',
+          justifyContent: 'space-between',
+          gap: 8,
         }}
       >
-        📚
-      </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div
+        <span
           style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 'var(--space-2)',
-            flexWrap: 'wrap',
+            fontSize: 11,
+            lineHeight: '14px',
+            fontWeight: 700,
+            letterSpacing: 1.4,
+            textTransform: 'uppercase',
+            color: 'var(--brand-primary)',
           }}
         >
-          <span
-            style={{
-              fontSize: 'var(--text-body-lg)',
-              lineHeight: '20px',
-              fontWeight: 700,
-              color: 'var(--ink-900)',
-            }}
-          >
-            Ôn nhanh 10 câu
-          </span>
-          <span
-            style={{
-              background: 'var(--brand-primary)',
-              color: '#fff',
-              fontSize: 9,
-              fontWeight: 700,
-              padding: '2px 6px',
-              borderRadius: 'var(--radius-sm)',
-              letterSpacing: 0.5,
-            }}
-          >
-            KHÔNG GIỚI HẠN
-          </span>
-        </div>
-        <div
+          Ôn luyện nhanh
+        </span>
+        <span
+          style={{
+            background: 'var(--brand-primary-soft)',
+            color: 'var(--brand-primary)',
+            fontSize: 9,
+            fontWeight: 700,
+            padding: '2px 7px',
+            borderRadius: 'var(--radius-sm)',
+            letterSpacing: 0.5,
+            border: '1px solid rgba(29, 143, 207, 0.20)',
+          }}
+        >
+          KHÔNG GIỚI HẠN
+        </span>
+      </div>
+
+      {/* 3 spec columns — mirrors Overview KPI rhythm */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+          gap: 10,
+        }}
+      >
+        <Spec icon={<ReadOutlined />} label="Số câu" value="10" unit="câu" />
+        <Spec icon={<ClockCircleOutlined />} label="Thời gian" value="~12" unit="phút" />
+        <Spec
+          icon={<ThunderboltOutlined />}
+          label="Phần thưởng"
+          value="+30"
+          unit="XP"
+          valueColor="var(--accent-warm)"
+        />
+      </div>
+
+      {/* Hairline divider */}
+      <div style={{ height: 1, background: 'var(--ink-100)', margin: '2px -2px 0' }} aria-hidden />
+
+      {/* Footer: subtitle + CTA */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          flexWrap: 'wrap',
+        }}
+      >
+        <span
           style={{
             fontSize: 'var(--text-caption)',
             lineHeight: '16px',
-            color: '#1e7bb0',
-            marginTop: 1,
-            whiteSpace: 'nowrap',
+            color: 'var(--ink-500)',
+            minWidth: 0,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
           }}
         >
-          Chọn chủ đề · chấm + giải thích từng câu
-        </div>
+          Chọn chủ đề bạn quan tâm · chấm + giải thích
+        </span>
+        <span
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            background: 'var(--brand-primary)',
+            color: '#fff',
+            fontSize: 'var(--text-caption)',
+            fontWeight: 700,
+            padding: '6px 12px',
+            borderRadius: 'var(--radius-md)',
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
+          }}
+        >
+          Tạo phiên <RightOutlined />
+        </span>
       </div>
+    </Link>
+  );
+}
+
+interface SpecProps {
+  icon: ReactNode;
+  label: string;
+  value: ReactNode;
+  unit?: string;
+  valueColor?: string;
+}
+
+function Spec({ icon, label, value, unit, valueColor }: SpecProps) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
       <div
         style={{
           display: 'inline-flex',
           alignItems: 'center',
-          gap: 4,
-          background: 'var(--brand-primary)',
-          color: '#fff',
-          fontSize: 'var(--text-caption)',
-          fontWeight: 700,
-          padding: '6px 12px',
-          borderRadius: 'var(--radius-md)',
-          flexShrink: 0,
-          whiteSpace: 'nowrap',
+          gap: 5,
+          fontSize: 10,
+          lineHeight: '14px',
+          fontWeight: 600,
+          letterSpacing: 0.8,
+          textTransform: 'uppercase',
+          color: 'var(--ink-500)',
         }}
       >
-        Tạo phiên <RightOutlined />
+        <span
+          aria-hidden
+          style={{
+            color: 'var(--brand-primary)',
+            fontSize: 11,
+            display: 'inline-flex',
+            alignItems: 'center',
+          }}
+        >
+          {icon}
+        </span>
+        {label}
       </div>
-    </Link>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'baseline',
+          gap: 3,
+          fontSize: 22,
+          lineHeight: '26px',
+          fontWeight: 800,
+          letterSpacing: '-0.02em',
+          color: valueColor ?? 'var(--ink-900)',
+          fontVariantNumeric: 'tabular-nums',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+        }}
+      >
+        {value}
+        {unit && (
+          <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--ink-500)', letterSpacing: 0 }}>
+            {unit}
+          </span>
+        )}
+      </div>
+    </div>
   );
 }
 
