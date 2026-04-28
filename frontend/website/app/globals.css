@@ -1086,6 +1086,8 @@ h1, h2, h3, h4, h5, h6 {
   grid-template-columns: 44px 1fr;
   gap: 12px;
   align-items: start;
+  width: 100%;
+  height: 100%;
   padding: 12px 12px;
   border-radius: 14px;
   border: 1px solid var(--learn-border);
@@ -1123,7 +1125,10 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .learnQuizOptionText {
+  min-width: 0;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .learnQuizHint {

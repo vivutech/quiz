@@ -1,0 +1,86 @@
+name: Website CI/CD
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "frontend/website/**"
+      - "package.json"
+      - "package-lock.json"
+      - "docker-compose.yml"
+      - ".github/workflows/website.yml"
+  pull_request:
+    branches: [main, master]
+    paths:
+      - "frontend/website/**"
+      - "package.json"
+      - "package-lock.json"
+      - "docker-compose.yml"
+      - ".github/workflows/website.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: website-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/website
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/website/package-lock.json
+
+      - name: Install and build website
+        run: |
+          npm ci --legacy-peer-deps
+          npm run build
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    needs: build
+    runs-on: self-hosted
+    steps:
+      - name: Prepare deploy vars
+        id: vars
+        shell: bash
+        run: |
+          echo "host=${VPS_HOST:-192.168.1.199}" >> "$GITHUB_OUTPUT"
+          echo "via_ssh=${DEPLOY_VIA_SSH:-false}" >> "$GITHUB_OUTPUT"
+        env:
+          VPS_HOST: ${{ vars.VPS_HOST }}
+          DEPLOY_VIA_SSH: ${{ vars.DEPLOY_VIA_SSH }}
+
+      - uses: actions/checkout@v4
+        if: steps.vars.outputs.via_ssh != 'true'
+
+      - name: Deploy website on runner
+        if: steps.vars.outputs.via_ssh != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose -f docker-compose.yml up -d --build website
+
+      - name: Deploy website via SSH
+        if: steps.vars.outputs.via_ssh == 'true'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ steps.vars.outputs.host }}
+          username: ${{ secrets.VPS_SSH_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ vars.VPS_SSH_PORT || 22 }}
+          script_stop: true
+          script: |
+            set -euo pipefail
+            cd "${{ secrets.VPS_DEPLOY_PATH }}"
+            git fetch --all --tags
+            git checkout "${{ github.ref_name }}"
+            git pull --ff-only origin "${{ github.ref_name }}"
+            docker compose -f docker-compose.yml up -d --build website

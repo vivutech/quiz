@@ -615,45 +615,46 @@ export default function AttemptPage() {
             const key = letters[i];
             const selected = cur === key;
             return (
-              <Col key={key} xs={24} sm={12}>
-                <Button
-                  block
-                  size="large"
-                  type={selected ? 'primary' : 'default'}
+              <Col key={key} xs={24} sm={12} style={{ display: 'flex' }}>
+                <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onPickSingle(key)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onPickSingle(key);
+                    }
+                  }}
+                  className={`learnQuizOption learnQuizOptionSingle${selected ? ' learnQuizOptionSelected' : ''}`}
                   style={{
-                    height: 54,
-                    borderRadius: 12,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'flex-start',
-                    gap: 10,
-                    whiteSpace: 'normal',
-                    textAlign: 'left',
-                    paddingInline: 14,
-                    boxShadow: selected ? '0 10px 26px rgba(29,143,207,0.25)' : '0 6px 18px rgba(0,0,0,0.06)',
-                    borderColor: selected ? 'transparent' : 'rgba(0,0,0,0.10)',
-                    background: selected ? 'linear-gradient(135deg, #1d8fcf 0%, #2eabe2 100%)' : '#fff',
+                    minHeight: 54,
+                    background: selected ? 'linear-gradient(135deg, #1d8fcf 0%, #2eabe2 100%)' : undefined,
                   }}
                 >
                   <span
+                    className="learnQuizLetter"
                     style={{
-                      width: 30,
-                      height: 30,
-                      borderRadius: 10,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontWeight: 800,
-                      background: selected ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.04)',
-                      color: selected ? '#fff' : 'rgba(0,0,0,0.82)',
-                      flex: '0 0 auto',
+                      color: selected ? '#fff' : undefined,
+                      background: selected ? 'rgba(255,255,255,0.22)' : undefined,
+                      borderColor: selected ? 'rgba(255,255,255,0.32)' : undefined,
                     }}
                   >
                     {key}
                   </span>
-                  <span style={{ fontWeight: 600, color: selected ? '#fff' : 'rgba(0,0,0,0.85)' }}>{opt}</span>
-                </Button>
+                  <span
+                    className="learnQuizOptionText"
+                    style={{
+                      fontWeight: 600,
+                      color: selected ? '#fff' : 'rgba(0,0,0,0.85)',
+                      overflowWrap: 'anywhere',
+                      wordBreak: 'break-word',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    {opt}
+                  </span>
+                </div>
               </Col>
             );
           })}
@@ -669,45 +670,46 @@ export default function AttemptPage() {
             const key = letters[i];
             const selected = arr.includes(key);
             return (
-              <Col key={key} xs={24} sm={12}>
-                <Button
-                  block
-                  size="large"
-                  type={selected ? 'primary' : 'default'}
+              <Col key={key} xs={24} sm={12} style={{ display: 'flex' }}>
+                <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onToggleMulti(key)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onToggleMulti(key);
+                    }
+                  }}
+                  className={`learnQuizOption learnQuizOptionMulti${selected ? ' learnQuizOptionSelected' : ''}`}
                   style={{
-                    height: 54,
-                    borderRadius: 12,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'flex-start',
-                    gap: 10,
-                    whiteSpace: 'normal',
-                    textAlign: 'left',
-                    paddingInline: 14,
-                    boxShadow: selected ? '0 10px 26px rgba(124,58,237,0.22)' : '0 6px 18px rgba(0,0,0,0.06)',
-                    borderColor: selected ? 'transparent' : 'rgba(0,0,0,0.10)',
-                    background: selected ? 'linear-gradient(135deg, #7c3aed 0%, #a78bfa 100%)' : '#fff',
+                    minHeight: 54,
+                    background: selected ? 'linear-gradient(135deg, #7c3aed 0%, #a78bfa 100%)' : undefined,
                   }}
                 >
                   <span
+                    className="learnQuizLetter"
                     style={{
-                      width: 30,
-                      height: 30,
-                      borderRadius: 10,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontWeight: 800,
-                      background: selected ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.04)',
-                      color: selected ? '#fff' : 'rgba(0,0,0,0.82)',
-                      flex: '0 0 auto',
+                      color: selected ? '#fff' : undefined,
+                      background: selected ? 'rgba(255,255,255,0.22)' : undefined,
+                      borderColor: selected ? 'rgba(255,255,255,0.32)' : undefined,
                     }}
                   >
                     {key}
                   </span>
-                  <span style={{ fontWeight: 600, color: selected ? '#fff' : 'rgba(0,0,0,0.85)' }}>{opt}</span>
-                </Button>
+                  <span
+                    className="learnQuizOptionText"
+                    style={{
+                      fontWeight: 600,
+                      color: selected ? '#fff' : 'rgba(0,0,0,0.85)',
+                      overflowWrap: 'anywhere',
+                      wordBreak: 'break-word',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    {opt}
+                  </span>
+                </div>
               </Col>
             );
           })}
@@ -1093,7 +1095,10 @@ export default function AttemptPage() {
                           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                             Câu hỏi
                           </Typography.Text>
-                          <Typography.Title level={5} style={{ margin: '6px 0 0 0', whiteSpace: 'pre-wrap' }}>
+                          <Typography.Title
+                            level={5}
+                            style={{ margin: '6px 0 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word' }}
+                          >
                             {selEaq.snapshot?.content || ''}
                           </Typography.Title>
                         </div>
@@ -1254,9 +1259,22 @@ export default function AttemptPage() {
                       </Space>
                     </Space>
 
-                    <Typography.Text style={{ fontSize: 16, fontWeight: 800 }}>
-                      Câu {activeIndex + 1}: {active.eaq.snapshot?.content || ''}
+                    <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 700 }}>
+                      Câu {activeIndex + 1}
                     </Typography.Text>
+                    <Typography.Paragraph
+                      style={{
+                        margin: 0,
+                        fontSize: 16,
+                        fontWeight: 800,
+                        whiteSpace: 'pre-wrap',
+                        overflowWrap: 'anywhere',
+                        wordBreak: 'break-word',
+                        lineHeight: 1.35,
+                      }}
+                    >
+                      {active.eaq.snapshot?.content || ''}
+                    </Typography.Paragraph>
                   </Space>
 
                   {!done ? renderQOneByOne(active.eaq) : null}
@@ -1524,7 +1542,10 @@ export default function AttemptPage() {
                                         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                                           Câu hỏi
                                         </Typography.Text>
-                                        <Typography.Title level={5} style={{ margin: '6px 0 0 0', whiteSpace: 'pre-wrap' }}>
+                                        <Typography.Title
+                                          level={5}
+                                          style={{ margin: '6px 0 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word' }}
+                                        >
                                           {eaq.snapshot?.content || ''}
                                         </Typography.Title>
                                       </div>
