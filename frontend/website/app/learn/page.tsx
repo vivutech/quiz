@@ -184,6 +184,74 @@ function SvgLineChart({ data }: { data: { label: string; count: number }[] }) {
   );
 }
 
+/* ── SVG Bar Chart — daily average score (0-100) ────────────────────────── */
+
+function SvgBarChart({ data }: { data: { label: string; value: number | null }[] }) {
+  const W = 260, H = 90, PAD = { t: 16, b: 24, l: 8, r: 8 };
+  const innerW = W - PAD.l - PAD.r;
+  const innerH = H - PAD.t - PAD.b;
+  const n      = data.length;
+  const slot   = innerW / n;
+  const barW   = Math.min(22, slot * 0.55);
+  const MAX    = 100; // score percent
+
+  return (
+    <div className="bentoChartWrap bentoChartWrapBars">
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', overflow: 'visible' }}>
+        <defs>
+          <linearGradient id="bentoBarGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%"   stopColor="#1d8fcf" stopOpacity="0.95" />
+            <stop offset="100%" stopColor="#1d8fcf" stopOpacity="0.55" />
+          </linearGradient>
+        </defs>
+        {/* baseline */}
+        <line
+          x1={PAD.l} x2={W - PAD.r}
+          y1={PAD.t + innerH} y2={PAD.t + innerH}
+          stroke="rgba(15,23,42,0.08)" strokeWidth="1"
+        />
+        {data.map((d, i) => {
+          const cx = PAD.l + slot * i + slot / 2;
+          const v  = d.value ?? 0;
+          const h  = v > 0 ? (v / MAX) * innerH : 0;
+          const y  = PAD.t + innerH - h;
+          return (
+            <g key={i}>
+              {h > 0 ? (
+                <rect
+                  x={cx - barW / 2} y={y} width={barW} height={h}
+                  rx={3} fill="url(#bentoBarGrad)"
+                />
+              ) : (
+                /* dash to indicate "no data" */
+                <line
+                  x1={cx - 5} x2={cx + 5}
+                  y1={PAD.t + innerH} y2={PAD.t + innerH}
+                  stroke="rgba(15,23,42,0.22)" strokeWidth="1.5" strokeLinecap="round"
+                />
+              )}
+              {d.value != null && (
+                <text
+                  x={cx} y={y - 4} textAnchor="middle"
+                  fontSize="9" fontWeight="700" fill="#1d8fcf"
+                >
+                  {d.value}
+                </text>
+              )}
+              <text
+                x={cx} y={H - 6} textAnchor="middle"
+                fontSize="10" fill="rgba(15,23,42,0.4)"
+              >
+                {d.label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
 /* ── RECOMMENDED TOPICS — pick deterministic emoji per topicId ────────────── */
 
 const TOPIC_EMOJI_POOL = ['📚', '💡', '🎯', '🧠', '⚖️', '📊', '💻', '📝', '🔬', '🌐', '🎨', '🏛️'];
@@ -478,6 +546,39 @@ export default function LearnDashboardPage() {
     });
   }, [attempts]);
 
+  /* 7-day avg score (percent) — derived from completed attempts only.
+     value=null when there's no scored attempt that day → renders as a dash. */
+  const sevenDayAvgScore = useMemo(() => {
+    const now = new Date();
+    const DAY_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(now);
+      d.setDate(d.getDate() - (6 - i));
+      const scores = attempts
+        .filter((a) => {
+          if (a.status !== 'COMPLETED') return false;
+          const da = new Date(a.startTime);
+          return da.getFullYear() === d.getFullYear() &&
+                 da.getMonth()    === d.getMonth()    &&
+                 da.getDate()     === d.getDate();
+        })
+        .map((a) => scorePercent(a.totalScore))
+        .filter((s): s is number => s != null);
+      const value = scores.length === 0
+        ? null
+        : Math.round(scores.reduce((sum, n) => sum + n, 0) / scores.length);
+      return { label: DAY_LABELS[d.getDay()], value };
+    });
+  }, [attempts]);
+
+  const dailyAvgOverall = useMemo(() => {
+    const vals = sevenDayAvgScore
+      .map((d) => d.value)
+      .filter((v): v is number => v != null);
+    if (vals.length === 0) return null;
+    return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+  }, [sevenDayAvgScore]);
+
   /* Leaderboard rows + me — real data from /leaderboards/overall */
   const leaderboardRows = useMemo<LeaderboardEntry[]>(() => {
     if (!leaderboard) return [];
@@ -506,10 +607,6 @@ export default function LearnDashboardPage() {
   }, [attempts]);
   const WEEKLY_GOAL = 5;
   const weeklyPct   = Math.min(100, Math.round((weeklyDone / WEEKLY_GOAL) * 100));
-
-  const weekAvg = useMemo(() =>
-    (sevenDayData.reduce((s, d) => s + d.count, 0) / 7).toFixed(1),
-  [sevenDayData]);
 
   /* total time spent across completed/in-progress attempts */
   const timeSpentLabel = useMemo(() => {
@@ -799,10 +896,29 @@ export default function LearnDashboardPage() {
             </span>
             <span className="bentoTileMuted">7 ngày qua</span>
           </div>
-          <SvgLineChart data={sevenDayData} />
+
+          <div className="bentoChartSection">
+            <div className="bentoChartEyebrow">Số lượt làm bài</div>
+            <SvgLineChart data={sevenDayData} />
+          </div>
+
+          <div className="bentoChartDivider" aria-hidden />
+
+          <div className="bentoChartSection">
+            <div className="bentoChartEyebrow">
+              <span>Điểm trung bình theo ngày</span>
+              <span className="bentoChartEyebrowSuffix">/100</span>
+            </div>
+            <SvgBarChart data={sevenDayAvgScore} />
+          </div>
+
           <div className="bentoChartFoot">
             <span>Tổng: <strong>{attempts.length}</strong> lượt</span>
-            <span>TB: <strong>{weekAvg}</strong>/ngày</span>
+            <span>
+              TB điểm:{' '}
+              <strong>{dailyAvgOverall != null ? dailyAvgOverall : '—'}</strong>
+              {dailyAvgOverall != null && '/100'}
+            </span>
           </div>
         </section>
 
