@@ -622,15 +622,19 @@ export default function AttemptPage() {
                   type={selected ? 'primary' : 'default'}
                   onClick={() => onPickSingle(key)}
                   style={{
-                    height: 54,
+                    minHeight: 54,
+                    height: 'auto',
                     borderRadius: 12,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'flex-start',
                     gap: 10,
                     whiteSpace: 'normal',
+                    wordBreak: 'break-word',
+                    overflowWrap: 'anywhere',
                     textAlign: 'left',
-                    paddingInline: 14,
+                    padding: '12px 14px',
+                    lineHeight: 1.45,
                     boxShadow: selected ? '0 10px 26px rgba(29,143,207,0.25)' : '0 6px 18px rgba(0,0,0,0.06)',
                     borderColor: selected ? 'transparent' : 'rgba(0,0,0,0.10)',
                     background: selected ? 'linear-gradient(135deg, #1d8fcf 0%, #2eabe2 100%)' : '#fff',
@@ -652,7 +656,20 @@ export default function AttemptPage() {
                   >
                     {key}
                   </span>
-                  <span style={{ fontWeight: 600, color: selected ? '#fff' : 'rgba(0,0,0,0.85)' }}>{opt}</span>
+                  <span
+                    style={{
+                      fontWeight: 600,
+                      color: selected ? '#fff' : 'rgba(0,0,0,0.85)',
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'block',
+                      whiteSpace: 'normal',
+                      wordBreak: 'break-word',
+                      overflowWrap: 'anywhere',
+                    }}
+                  >
+                    {opt}
+                  </span>
                 </Button>
               </Col>
             );
@@ -676,15 +693,19 @@ export default function AttemptPage() {
                   type={selected ? 'primary' : 'default'}
                   onClick={() => onToggleMulti(key)}
                   style={{
-                    height: 54,
+                    minHeight: 54,
+                    height: 'auto',
                     borderRadius: 12,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'flex-start',
                     gap: 10,
                     whiteSpace: 'normal',
+                    wordBreak: 'break-word',
+                    overflowWrap: 'anywhere',
                     textAlign: 'left',
-                    paddingInline: 14,
+                    padding: '12px 14px',
+                    lineHeight: 1.45,
                     boxShadow: selected ? '0 10px 26px rgba(124,58,237,0.22)' : '0 6px 18px rgba(0,0,0,0.06)',
                     borderColor: selected ? 'transparent' : 'rgba(0,0,0,0.10)',
                     background: selected ? 'linear-gradient(135deg, #7c3aed 0%, #a78bfa 100%)' : '#fff',
@@ -706,7 +727,20 @@ export default function AttemptPage() {
                   >
                     {key}
                   </span>
-                  <span style={{ fontWeight: 600, color: selected ? '#fff' : 'rgba(0,0,0,0.85)' }}>{opt}</span>
+                  <span
+                    style={{
+                      fontWeight: 600,
+                      color: selected ? '#fff' : 'rgba(0,0,0,0.85)',
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'block',
+                      whiteSpace: 'normal',
+                      wordBreak: 'break-word',
+                      overflowWrap: 'anywhere',
+                    }}
+                  >
+                    {opt}
+                  </span>
                 </Button>
               </Col>
             );
