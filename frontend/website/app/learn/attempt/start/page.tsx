@@ -11,11 +11,16 @@ import {
   PlayCircleOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Spin, Tag, Typography } from 'antd';
+import { Alert, Button, Tag, Typography } from 'antd';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { apiFetch, getSessionUser } from '@/lib/api';
+import {
+  ErrorState,
+  LoadingPlaceholder,
+  PageShell,
+} from '@/components/learn/shell';
 
 // ─── types ────────────────────────────────────────────────────────────────────
 
@@ -227,28 +232,26 @@ function StartInner() {
   // ── error state ──
   if (pageState === 'error') {
     return (
-      <div style={{ maxWidth: 520, margin: '60px auto', padding: '0 24px' }}>
-        <Alert
-          type="error"
-          showIcon
-          message="Không tải được thông tin đề thi"
-          description={loadError}
-          style={{ marginBottom: 16, borderRadius: 10 }}
+      <PageShell width="narrow">
+        <ErrorState
+          title="Không tải được thông tin đề thi"
+          description={loadError ?? undefined}
+          action={
+            <Link href="/learn">
+              <Button icon={<ArrowLeftOutlined />}>Về danh sách đề</Button>
+            </Link>
+          }
         />
-        <Link href="/learn">
-          <Button icon={<ArrowLeftOutlined />}>Về danh sách đề</Button>
-        </Link>
-      </div>
+      </PageShell>
     );
   }
 
   // ── loading state ──
   if (pageState === 'loading' || !examInfo) {
     return (
-      <div className="examWelcomeLoader">
-        <Spin size="large" />
-        <Typography.Text type="secondary">Đang tải thông tin bài thi…</Typography.Text>
-      </div>
+      <PageShell width="narrow">
+        <LoadingPlaceholder size="lg" message="Đang tải thông tin bài thi…" />
+      </PageShell>
     );
   }
 
@@ -498,10 +501,9 @@ export default function StartAttemptPage() {
   return (
     <Suspense
       fallback={
-        <div className="examWelcomeLoader">
-          <Spin size="large" />
-          <Typography.Text type="secondary">Đang tải…</Typography.Text>
-        </div>
+        <PageShell width="narrow">
+          <LoadingPlaceholder size="lg" message="Đang tải…" />
+        </PageShell>
       }
     >
       <StartInner />
