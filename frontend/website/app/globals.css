@@ -3830,11 +3830,68 @@ body {
 .bentoExams {
   grid-column: span 8;
 }
-.bentoExamsGrid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+/* Horizontal slider — 2 cards per view, scroll-snap so titles don't get cropped */
+.bentoExamsSlider {
+  display: flex;
   gap: 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline) transparent;
   flex: 1 1 auto;
+  padding-bottom: 4px;
+  /* let cards' bottom shadow breathe so it doesn't get clipped on snap */
+  margin: 0 -2px;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+.bentoExamsSlider::-webkit-scrollbar { height: 6px; }
+.bentoExamsSlider::-webkit-scrollbar-track { background: transparent; }
+.bentoExamsSlider::-webkit-scrollbar-thumb {
+  background: var(--hairline);
+  border-radius: 999px;
+}
+.bentoExamsSlider .bentoExamCard {
+  /* 2 per view: half of the slider minus half of the 16px gap */
+  flex: 0 0 calc(50% - 8px);
+  scroll-snap-align: start;
+}
+/* Header row: nav buttons + "Xem tất cả" link */
+.bentoExamsHeadRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.bentoExamsNav {
+  display: inline-flex;
+  gap: 4px;
+}
+.bentoExamsNav button {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  padding: 0;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+.bentoExamsNav button:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+.bentoExamsNav button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 .bentoExamCard {
   display: flex;
@@ -4369,7 +4426,6 @@ body {
     pointer-events: none;
   }
   .bentoHeroArtEmoji { font-size: 48px; }
-  .bentoExamsGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bentoRecent { grid-column: span 12; }
   .bentoChart  { grid-column: span 12; }
 }
@@ -4386,7 +4442,8 @@ body {
   .bentoHeroArt { width: 80px; height: 80px; margin-top: -60px; }
   .bentoHeroArtEmoji { font-size: 38px; }
   .bentoOverviewRow { grid-template-columns: 1fr; gap: 12px; }
-  .bentoExamsGrid { grid-template-columns: 1fr; }
+  /* Slider drops to 1 card per view on mobile so titles never get cropped */
+  .bentoExamsSlider .bentoExamCard { flex: 0 0 calc(100% - 4px); }
   .bentoFilterBar { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
   .bentoPill { padding: 8px 12px; flex-shrink: 0; }
   .bentoCountdownUnit { padding: 8px 2px; }

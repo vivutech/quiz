@@ -9,6 +9,7 @@ import {
   FileTextOutlined,
   FireOutlined,
   HistoryOutlined,
+  LeftOutlined,
   PlayCircleOutlined,
   RightOutlined,
   TeamOutlined,
@@ -16,7 +17,7 @@ import {
 } from '@ant-design/icons';
 import { Avatar, Button, Empty, Progress, Spin, Tooltip, Typography } from 'antd';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { formatExamAvailability, isAttemptStillActive } from '@/lib/learn-exam';
 import { pad2 } from '@/lib/quiz';
@@ -247,6 +248,16 @@ export default function LearnDashboardPage() {
 
   // Real leaderboard for "Xếp hạng" tile — top 5 + isMe highlight.
   const [leaderboard, setLeaderboard] = useState<LeaderboardResult | null>(null);
+
+  // Featured-exams horizontal slider
+  const examsSliderRef = useRef<HTMLDivElement>(null);
+  const scrollExams = useCallback((dir: 'prev' | 'next') => {
+    const el = examsSliderRef.current;
+    if (!el) return;
+    const slide = el.querySelector<HTMLElement>('.bentoExamCard');
+    const step = slide ? slide.offsetWidth + 16 /* gap */ : el.clientWidth / 2;
+    el.scrollBy({ left: dir === 'next' ? step : -step, behavior: 'smooth' });
+  }, []);
 
   /* ── data load ── */
   const load = useCallback(async () => {
@@ -598,17 +609,29 @@ export default function LearnDashboardPage() {
             <span>
               🔥 <span>Đề thi nổi bật</span>
             </span>
-            {filteredExams.length > 3 && (
-              <Link href="/learn/practice" className="bentoTileLink">
-                Xem tất cả
-              </Link>
-            )}
+            <div className="bentoExamsHeadRight">
+              {featuredExams.length > 2 && (
+                <div className="bentoExamsNav" role="group" aria-label="Điều hướng đề thi">
+                  <button type="button" onClick={() => scrollExams('prev')} aria-label="Đề trước">
+                    <LeftOutlined />
+                  </button>
+                  <button type="button" onClick={() => scrollExams('next')} aria-label="Đề tiếp theo">
+                    <RightOutlined />
+                  </button>
+                </div>
+              )}
+              {filteredExams.length > 3 && (
+                <Link href="/learn/practice" className="bentoTileLink">
+                  Xem tất cả
+                </Link>
+              )}
+            </div>
           </div>
 
-          <div className="bentoExamsGrid">
+          <div ref={examsSliderRef} className="bentoExamsSlider">
             {featuredExams.length === 0 ? (
-              <Empty description="Không có đề phù hợp" style={{ padding: '20px 0', gridColumn: '1 / -1' }} />
-            ) : featuredExams.slice(0, 3).map(e => {
+              <Empty description="Không có đề phù hợp" style={{ padding: '20px 0', width: '100%' }} />
+            ) : featuredExams.map(e => {
               const win       = formatExamAvailability(e.availableFrom, e.availableUntil);
               const locked    = !win.canStart;
               const icon      = examIcon(e.id);
