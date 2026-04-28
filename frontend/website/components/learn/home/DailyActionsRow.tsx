@@ -77,7 +77,7 @@ function Practice10Card() {
         display: 'flex',
         alignItems: 'center',
         gap: 'var(--space-3)',
-        padding: 'var(--space-4)',
+        padding: '10px 14px',
         borderRadius: 'var(--radius-lg)',
         background: 'linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%)',
         border: '1px solid rgba(29, 143, 207, 0.30)',
@@ -87,7 +87,6 @@ function Practice10Card() {
         transition: `box-shadow var(--duration-base) var(--ease-out),
                      transform var(--duration-base) var(--ease-out),
                      border-color var(--duration-base) var(--ease-out)`,
-        minHeight: 84,
       }}
       onMouseEnter={(e) => {
         e.currentTarget.style.boxShadow = 'var(--shadow-raised)';
@@ -103,14 +102,14 @@ function Practice10Card() {
       <div
         aria-hidden
         style={{
-          width: 44,
-          height: 44,
+          width: 32,
+          height: 32,
           borderRadius: 'var(--radius-md)',
           background: 'rgba(255, 255, 255, 0.85)',
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
-          fontSize: 22,
+          fontSize: 18,
           flexShrink: 0,
           boxShadow: 'var(--shadow-flat)',
         }}
@@ -124,13 +123,12 @@ function Practice10Card() {
             alignItems: 'center',
             gap: 'var(--space-2)',
             flexWrap: 'wrap',
-            marginBottom: 2,
           }}
         >
           <span
             style={{
-              fontSize: 'var(--text-h3)',
-              lineHeight: 'var(--text-h3-lh)',
+              fontSize: 'var(--text-body-lg)',
+              lineHeight: '20px',
               fontWeight: 700,
               color: 'var(--ink-900)',
             }}
@@ -141,9 +139,9 @@ function Practice10Card() {
             style={{
               background: 'var(--brand-primary)',
               color: '#fff',
-              fontSize: 10,
+              fontSize: 9,
               fontWeight: 700,
-              padding: '2px 7px',
+              padding: '2px 6px',
               borderRadius: 'var(--radius-sm)',
               letterSpacing: 0.5,
             }}
@@ -153,24 +151,28 @@ function Practice10Card() {
         </div>
         <div
           style={{
-            fontSize: 'var(--text-body)',
-            lineHeight: '20px',
+            fontSize: 'var(--text-caption)',
+            lineHeight: '16px',
             color: '#1e7bb0',
+            marginTop: 1,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
           }}
         >
-          Chọn chủ đề bạn quan tâm · chấm + giải thích từng câu
+          Chọn chủ đề · chấm + giải thích từng câu
         </div>
       </div>
       <div
         style={{
           display: 'inline-flex',
           alignItems: 'center',
-          gap: 6,
+          gap: 4,
           background: 'var(--brand-primary)',
           color: '#fff',
-          fontSize: 'var(--text-body)',
+          fontSize: 'var(--text-caption)',
           fontWeight: 700,
-          padding: '10px 16px',
+          padding: '6px 12px',
           borderRadius: 'var(--radius-md)',
           flexShrink: 0,
           whiteSpace: 'nowrap',
@@ -206,64 +208,68 @@ function OverviewCard({
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: 'var(--space-4)',
-        padding: 'var(--space-4) var(--space-5)',
+        gap: 'var(--space-2)',
+        padding: '10px 14px',
         borderRadius: 'var(--radius-lg)',
         background: 'var(--surface-base)',
         border: '1px solid var(--border-subtle)',
         boxShadow: 'var(--shadow-flat)',
       }}
     >
+      {/* Top row: title + 3 inline stats — single horizontal line on desktop */}
       <div
         style={{
-          fontSize: 'var(--text-h3)',
-          lineHeight: 'var(--text-h3-lh)',
-          fontWeight: 700,
-          color: 'var(--ink-900)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 'var(--space-3)',
+          flexWrap: 'wrap',
         }}
       >
-        Tiến độ tổng quan
+        <div
+          style={{
+            fontSize: 'var(--text-body-lg)',
+            lineHeight: '20px',
+            fontWeight: 700,
+            color: 'var(--ink-900)',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          Tiến độ tổng quan
+        </div>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 'var(--space-3)',
+            flexWrap: 'wrap',
+          }}
+        >
+          <Stat icon={<FileTextOutlined />} label="Làm bài" value={completedCount} unit="đề" />
+          <Stat
+            icon={<CheckCircleOutlined />}
+            label="Đúng"
+            value={avgAccuracyPercent != null ? avgAccuracyPercent : '—'}
+            unit={avgAccuracyPercent != null ? '%' : ''}
+          />
+          <Stat icon={<ClockCircleOutlined />} label="Thời gian" value={timeSpentLabel} />
+        </div>
       </div>
 
-      {/* 3 inline stats */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-          gap: 'var(--space-2)',
-        }}
-      >
-        <Stat icon={<FileTextOutlined />} label="Làm bài" value={completedCount} unit="đề" />
-        <Stat
-          icon={<CheckCircleOutlined />}
-          label="Đúng"
-          value={avgAccuracyPercent != null ? avgAccuracyPercent : '—'}
-          unit={avgAccuracyPercent != null ? '%' : ''}
-        />
-        <Stat icon={<ClockCircleOutlined />} label="Thời gian" value={timeSpentLabel} />
-      </div>
-
-      {/* Weekly goal with progress bar */}
-      <div style={{ marginTop: 'auto' }}>
+      {/* Weekly goal: label · value · % inline + thin bar below */}
+      <div>
         <div
           style={{
             display: 'flex',
             alignItems: 'baseline',
-            justifyContent: 'space-between',
-            marginBottom: 6,
+            gap: 6,
+            fontSize: 'var(--text-caption)',
+            lineHeight: '16px',
           }}
         >
+          <span style={{ color: 'var(--ink-500)' }}>Mục tiêu tuần</span>
           <span
             style={{
-              fontSize: 'var(--text-body)',
-              color: 'var(--ink-500)',
-            }}
-          >
-            Mục tiêu tuần
-          </span>
-          <span
-            style={{
-              fontSize: 'var(--text-body)',
               fontWeight: 700,
               color: 'var(--ink-900)',
               fontVariantNumeric: 'tabular-nums',
@@ -271,14 +277,26 @@ function OverviewCard({
           >
             {weeklyDone}/{weeklyGoal} đề
           </span>
+          <span style={{ color: 'var(--ink-400)' }}>·</span>
+          <span
+            style={{
+              color: weeklyPct >= 100 ? 'var(--accent-success)' : 'var(--brand-primary)',
+              fontWeight: 700,
+              fontVariantNumeric: 'tabular-nums',
+              marginLeft: 'auto',
+            }}
+          >
+            {weeklyPct}%
+          </span>
         </div>
         <div
           style={{
             position: 'relative',
-            height: 8,
+            height: 4,
             borderRadius: 'var(--radius-pill)',
             background: 'var(--ink-100)',
             overflow: 'hidden',
+            marginTop: 4,
           }}
         >
           <div
@@ -292,18 +310,6 @@ function OverviewCard({
               transition: 'width var(--duration-slow) var(--ease-out)',
             }}
           />
-        </div>
-        <div
-          style={{
-            textAlign: 'right',
-            marginTop: 4,
-            fontSize: 'var(--text-caption)',
-            color: weeklyPct >= 100 ? 'var(--accent-success)' : 'var(--ink-500)',
-            fontWeight: 600,
-            fontVariantNumeric: 'tabular-nums',
-          }}
-        >
-          {weeklyPct}%
         </div>
       </div>
     </div>
@@ -319,70 +325,51 @@ interface StatProps {
 
 function Stat({ icon, label, value, unit }: StatProps) {
   const wrap: CSSProperties = {
-    display: 'flex',
+    display: 'inline-flex',
     alignItems: 'center',
-    gap: 'var(--space-2)',
+    gap: 6,
     minWidth: 0,
+    whiteSpace: 'nowrap',
   };
   return (
     <div style={wrap}>
-      <div
+      <span
         aria-hidden
         style={{
-          width: 36,
-          height: 36,
-          borderRadius: 'var(--radius-md)',
-          background: 'var(--brand-primary-soft)',
           color: 'var(--brand-primary)',
+          fontSize: 14,
           display: 'inline-flex',
           alignItems: 'center',
-          justifyContent: 'center',
-          fontSize: 16,
           flexShrink: 0,
         }}
       >
         {icon}
-      </div>
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <div
-          style={{
-            fontSize: 'var(--text-caption)',
-            lineHeight: 'var(--text-caption-lh)',
-            color: 'var(--ink-500)',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {label}
-        </div>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'baseline',
-            gap: 4,
-            fontSize: 'var(--text-h1)',
-            lineHeight: '1.1',
-            fontWeight: 800,
-            color: 'var(--ink-900)',
-            fontVariantNumeric: 'tabular-nums',
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-          }}
-        >
-          {value}
-          {unit && (
-            <span
-              style={{
-                fontSize: 'var(--text-body)',
-                fontWeight: 500,
-                color: 'var(--ink-500)',
-              }}
-            >
-              {unit}
-            </span>
-          )}
-        </div>
-      </div>
+      </span>
+      <span
+        style={{
+          fontSize: 'var(--text-caption)',
+          color: 'var(--ink-500)',
+        }}
+      >
+        {label}
+      </span>
+      <span
+        style={{
+          display: 'inline-flex',
+          alignItems: 'baseline',
+          gap: 2,
+          fontSize: 'var(--text-body-lg)',
+          lineHeight: 1,
+          fontWeight: 700,
+          color: 'var(--ink-900)',
+          fontVariantNumeric: 'tabular-nums',
+        }}
+      >
+        {value}
+        {unit && (
+          <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--ink-500)' }}>{unit}</span>
+        )}
+      </span>
     </div>
   );
 }
