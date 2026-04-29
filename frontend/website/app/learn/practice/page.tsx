@@ -258,11 +258,10 @@ function ExamCard({
         ) : null}
       </Space>
 
-      {/* Action — right-aligned compact button (media-card pattern).
-          Card title/tags/score already convey context; the CTA only needs
-          to be the recognizable "go" affordance, not a full-width emphasis.
-          Default AntD size (~32px height) + horizontal padding keeps the
-          tap target ≥44pt comfortably. */}
+      {/* Action — outline brand, right-aligned (media-card pattern).
+          The page already has one filled primary CTA ("Tạo phiên") — every
+          card here uses an outline variant so the grid doesn't shout with
+          dozens of filled buttons. Hover lifts the outline to a soft fill. */}
       <div
         style={{
           marginTop: 'auto',
@@ -273,12 +272,11 @@ function ExamCard({
       >
         <Link href={actionHref}>
           <Button
-            type="primary"
             disabled={!canStart && !stats.inProgressAttemptId}
             icon={actionIcon}
             style={{
               borderRadius: 8,
-              background: canStart || stats.inProgressAttemptId ? ACCENT : undefined,
+              color: canStart || stats.inProgressAttemptId ? ACCENT : undefined,
               borderColor: canStart || stats.inProgressAttemptId ? ACCENT : undefined,
               fontWeight: 600,
             }}
@@ -335,13 +333,16 @@ function ResumeInlineRow({
         {new Date(attempt.startTime).toLocaleString('vi-VN')}
       </Typography.Text>
       <Link href={`/learn/attempt/${attempt.id}`}>
+        {/* Outline amber — keeps warm signal but doesn't compete with the
+            page's single filled primary ("Tạo phiên"). One outline per row
+            scales cleanly when there are many in-progress attempts. */}
         <Button
-          type="primary"
           size="small"
           icon={<PlayCircleOutlined />}
           style={{
-            background: '#d97706',
-            borderColor: '#d97706',
+            color: '#d97706',
+            borderColor: '#fcd34d',
+            background: '#fffbeb',
             borderRadius: 8,
             fontWeight: 600,
           }}
@@ -547,10 +548,15 @@ export default function PracticeHubPage() {
               <Button style={{ borderRadius: 8 }}>Xem đề của tôi</Button>
             </Link>
             <Link href="/learn/exams/create">
+              {/* Outline amber — secondary to the page's primary "Tạo phiên" CTA. */}
               <Button
-                type="primary"
                 icon={<PlusOutlined />}
-                style={{ background: '#f59e0b', borderColor: '#f59e0b', borderRadius: 8 }}
+                style={{
+                  color: '#d97706',
+                  borderColor: '#fcd34d',
+                  borderRadius: 8,
+                  fontWeight: 600,
+                }}
               >
                 Tạo đề
               </Button>
@@ -725,10 +731,17 @@ export default function PracticeHubPage() {
                 </div>
               </div>
               <Link href="/learn/practice/review-wrong">
+                {/* Outline red — secondary tile, single filled primary stays
+                    on the bigger "Tạo phiên" tile to its left. */}
                 <Button
-                  type="primary"
                   size="small"
-                  style={{ background: '#ef4444', borderColor: '#ef4444', borderRadius: 8 }}
+                  style={{
+                    color: '#dc2626',
+                    borderColor: '#fca5a5',
+                    background: '#fef2f2',
+                    borderRadius: 8,
+                    fontWeight: 600,
+                  }}
                 >
                   Ôn lại
                 </Button>

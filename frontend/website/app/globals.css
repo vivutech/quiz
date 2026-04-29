@@ -112,8 +112,12 @@ body {
   --space-16: 64px;
 
   /* ── Layout shell (single source of truth) ──────────────────────────── */
-  --shell-max-width: 1120px;            /* default — most pages */
-  --shell-max-width-wide: 1280px;       /* dashboards, data-dense */
+  /* Default bumped from 1120 → 1280 so 3-column grids breathe (cards in
+     the practice/learn pages were cramped at 1120 with 12px gaps). The
+     "narrow" variant stays at 720 for forms/reading. The "wide" variant
+     stays as a roomier 1440 for data-dense pages that need more space. */
+  --shell-max-width: 1280px;            /* default — most pages */
+  --shell-max-width-wide: 1440px;       /* dashboards, data-dense */
   --shell-max-width-narrow: 720px;      /* forms, reading, results */
   --shell-padding-x: 16px;
   --shell-padding-x-md: 24px;           /* ≥768px */
