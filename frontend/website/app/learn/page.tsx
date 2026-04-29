@@ -144,23 +144,23 @@ function SvgComboChart({
 }: {
   data: { label: string; count: number; score: number | null }[];
 }) {
-  const W = 260, H = 140;
-  const PAD = { t: 12, b: 18, l: 8, r: 8 };
+  const W = 260, H = 196;
+  const PAD = { t: 14, b: 18, l: 8, r: 8 };
   const innerW = W - PAD.l - PAD.r;
 
   // Panel geometry — top panel ~70%, bottom panel ~30%
-  const TOP_TOP = PAD.t;            // 12
-  const TOP_H   = 72;
-  const TOP_BOT = TOP_TOP + TOP_H;  // 84
-  const GAP     = 10;
-  const BOT_TOP = TOP_BOT + GAP;    // 94
-  const BOT_H   = 28;
-  const BOT_BOT = BOT_TOP + BOT_H;  // 122
-  const LABEL_Y = H - 5;            // 135
+  const TOP_TOP = PAD.t;            // 14
+  const TOP_H   = 110;
+  const TOP_BOT = TOP_TOP + TOP_H;  // 124
+  const GAP     = 12;
+  const BOT_TOP = TOP_BOT + GAP;    // 136
+  const BOT_H   = 50;
+  const BOT_BOT = BOT_TOP + BOT_H;  // 186
+  const LABEL_Y = H - 5;            // 191
 
   const n    = data.length;
   const slot = innerW / n;
-  const barW = Math.min(18, slot * 0.5);
+  const barW = Math.min(20, slot * 0.5);
 
   const SCORE_MAX = 100;
   const maxCount  = Math.max(...data.map((d) => d.count), 1);
@@ -892,37 +892,55 @@ export default function LearnDashboardPage() {
           <div className="bentoRecentList">
             {recentAttempts.length === 0 ? (
               <div className="bentoEmptyInline">Chưa có bài nào</div>
-            ) : recentAttempts.slice(0, 3).map(a => {
-              const pct = scorePercent(a.totalScore);
+            ) : recentAttempts.slice(0, 4).map((a) => {
+              const pct  = scorePercent(a.totalScore);
+              const band = pct == null ? null : pct >= 80 ? 'high' : pct >= 50 ? 'mid' : 'low';
+              const isInProgress = a.status === 'IN_PROGRESS';
               return (
                 <Link
                   key={a.id}
-                  href={a.status === 'IN_PROGRESS' ? `/learn/attempt/${a.id}` : `/learn/history/${a.id}`}
+                  href={isInProgress ? `/learn/attempt/${a.id}` : `/learn/history/${a.id}`}
                   className="bentoRecentItem"
                 >
-                  <div className="bentoRecentBody">
+                  <div className="bentoRecentRow1">
                     <div className="bentoRecentTitle">{a.exam.title}</div>
-                    <div className="bentoRecentMeta">
-                      <span>{fmtRelativeTime(a.startTime)}</span>
-                      {pct !== null && (
-                        <>
-                          <span aria-hidden> · </span>
-                          <span style={{ color: statusColor(a.status) }}>{statusLabel(a.status)}</span>
-                        </>
-                      )}
-                    </div>
+                    {pct !== null ? (
+                      <span className={`bentoRecentChip bentoRecentChip-${band}`}>
+                        {pct}
+                        <span className="bentoRecentChipMax">/100</span>
+                      </span>
+                    ) : (
+                      <span className="bentoRecentChip bentoRecentChipNeutral">
+                        {statusLabel(a.status)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="bentoRecentMeta">
+                    <span>{fmtRelativeTime(a.startTime)}</span>
                     {pct !== null && (
-                      <div className="bentoRecentBar">
-                        <div className="bentoRecentBarFill" style={{ width: `${pct}%` }} />
-                      </div>
+                      <>
+                        <span aria-hidden> · </span>
+                        <span style={{ color: statusColor(a.status) }}>{statusLabel(a.status)}</span>
+                      </>
                     )}
                   </div>
                   {pct !== null && (
-                    <span className="bentoRecentScore">{pct}%</span>
+                    <div className={`bentoRecentBar bentoRecentBar-${band}`}>
+                      <div className="bentoRecentBarFill" style={{ width: `${pct}%` }} />
+                    </div>
                   )}
                 </Link>
               );
             })}
+          </div>
+          {/* foot summary — mirrors the chart card's foot for visual symmetry */}
+          <div className="bentoRecentFoot">
+            <span>Đã làm: <strong>{stats.completed}</strong></span>
+            <span>
+              TB điểm:{' '}
+              <strong>{stats.avgScore != null ? stats.avgScore : '—'}</strong>
+              {stats.avgScore != null && '/100'}
+            </span>
           </div>
         </section>
 
