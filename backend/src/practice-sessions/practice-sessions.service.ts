@@ -259,12 +259,13 @@ export class PracticeSessionsService {
       if (a.hasActivity !== b.hasActivity) return a.hasActivity ? -1 : 1;
       return b.total - a.total;
     });
-    candidates = candidates.slice(0, limit);
 
-    // ── Resolve display fields, filtering ARCHIVED ──────────────────────
-    const topicIds = candidates.map((r) => r.topicId);
+    // ── Resolve display fields BEFORE slicing — if we sliced first then
+    // dropped any ARCHIVED rows, the response would be shorter than
+    // `limit`. Resolve the full ranked set, drop archived, THEN take limit.
+    const allIds = candidates.map((r) => r.topicId);
     const topics = await this.prisma.topic.findMany({
-      where: { id: { in: topicIds }, status: { not: 'ARCHIVED' } },
+      where: { id: { in: allIds }, status: { not: 'ARCHIVED' } },
       select: {
         id: true,
         slug: true,
@@ -275,7 +276,7 @@ export class PracticeSessionsService {
     });
     const tmap = new Map(topics.map((t) => [t.id, t]));
 
-    return candidates
+    const resolved = candidates
       .map((r) => {
         const t = tmap.get(r.topicId);
         if (!t) return null;
@@ -294,6 +295,8 @@ export class PracticeSessionsService {
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    return resolved.slice(0, limit);
   }
 
   /**

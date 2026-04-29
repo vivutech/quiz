@@ -472,7 +472,7 @@ model Topic {
 
   // ── Topic Follow System (Phase 1) ────────────────────────────────────
   /**
-   * /** Slug cho URL `/learn/topics/[slug]`. Global unique, auto-suffix khi conflict.
+   * Slug cho URL `/learn/topics/[slug]`. Global unique, auto-suffix khi conflict.
    */
   slug          String?     @unique @db.VarChar(255)
   /**

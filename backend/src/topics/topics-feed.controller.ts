@@ -12,6 +12,8 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import { RolesGuard } from '../common/guards/roles.guard';
 import { CompleteOnboardingDto } from './dto/complete-onboarding.dto';
 import { ListTopicsQuery } from './dto/list-topics.query';
 import { TopicsService } from './topics.service';
@@ -33,7 +35,7 @@ import { TopicsService } from './topics.service';
  */
 @ApiTags('topics-feed')
 @Controller('topics/feed')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth()
 export class TopicsFeedController {
   constructor(private readonly topics: TopicsService) {}
@@ -63,9 +65,10 @@ export class TopicsFeedController {
   }
 
   @Post('me/onboarding')
+  @Roles('STUDENT')
   @ApiOperation({
     summary:
-      'Complete topic onboarding — body { topicIds: [≥3 UUIDs] }. Sets hasCompletedTopicOnboarding=true.',
+      'Complete topic onboarding — body { topicIds: [≥3 UUIDs] }. Sets hasCompletedTopicOnboarding=true. Student-only.',
   })
   completeOnboarding(
     @CurrentUser('id') userId: string,
@@ -81,7 +84,8 @@ export class TopicsFeedController {
   }
 
   @Post(':id/follow')
-  @ApiOperation({ summary: 'Follow a topic (idempotent — re-follow is a no-op)' })
+  @Roles('STUDENT')
+  @ApiOperation({ summary: 'Follow a topic (idempotent — re-follow is a no-op). Student-only.' })
   follow(
     @CurrentUser('id') userId: string,
     @Param('id', ParseUUIDPipe) topicId: string,
@@ -90,7 +94,8 @@ export class TopicsFeedController {
   }
 
   @Delete(':id/follow')
-  @ApiOperation({ summary: 'Unfollow a topic (idempotent)' })
+  @Roles('STUDENT')
+  @ApiOperation({ summary: 'Unfollow a topic (idempotent). Student-only.' })
   unfollow(
     @CurrentUser('id') userId: string,
     @Param('id', ParseUUIDPipe) topicId: string,

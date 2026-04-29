@@ -155,7 +155,6 @@ export default function TopicsPage() {
     }
     setCoverUploading(true);
     try {
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'png';
       const safeName = file.name.replace(/[^\w.-]/g, '_');
       const topicId = editing?.id || 'pending';
       const key = `topics/${topicId}/cover-${Date.now()}-${safeName}`;
@@ -171,11 +170,16 @@ export default function TopicsPage() {
       });
       if (!put.ok) throw new Error(`Upload ${put.status}`);
 
-      const finalUrl = presign.publicUrl || presign.key;
-      setCoverUrl(finalUrl);
+      // Without a public URL the BE allowlist rejects the resulting imageUrl
+      // on form submit (a bare S3 key fails @IsUrl). Fail here with a
+      // clearer message instead of letting the user discover this on save.
+      if (!presign.publicUrl) {
+        throw new Error(
+          'Hệ thống chưa cấu hình S3_PUBLIC_BASE_URL — không lấy được URL public. Liên hệ quản trị viên.',
+        );
+      }
+      setCoverUrl(presign.publicUrl);
       message.success('Đã tải ảnh lên');
-      // Suppress unused ext (linter)
-      void ext;
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Upload thất bại');
     } finally {

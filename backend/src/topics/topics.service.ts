@@ -5,6 +5,7 @@ import { CompleteOnboardingDto } from './dto/complete-onboarding.dto';
 import { CreateTopicDto } from './dto/create-topic.dto';
 import { ListTopicsQuery, TopicSortKey } from './dto/list-topics.query';
 import { UpdateTopicDto } from './dto/update-topic.dto';
+import { findUniqueSlug } from './utils/slug';
 
 @Injectable()
 export class TopicsService {
@@ -35,23 +36,36 @@ export class TopicsService {
 
   async create(dto: CreateTopicDto) {
     await this.prisma.category.findFirstOrThrow({ where: { id: dto.categoryId } });
+    const name = dto.name.trim();
+    // Auto-generate slug so admin doesn't have to. Without this, freshly-
+    // created topics had slug=null and `/learn/topics/[slug]` was unreachable
+    // (the migration's backfill only handled pre-existing rows).
+    const slug = await findUniqueSlug(this.prisma, name);
     try {
       return await this.prisma.topic.create({
         data: {
           categoryId: dto.categoryId,
-          name: dto.name.trim(),
+          name,
+          slug,
           code: dto.code,
         },
-        include: { category: { select: { id: true, name: true } } },
+        include: {
+          category: { select: { id: true, name: true } },
+          _count: { select: { followers: true } },
+        },
       });
     } catch (e) {
       if (
         e instanceof Prisma.PrismaClientKnownRequestError &&
-        e.code === 'P2002' &&
-        Array.isArray((e.meta as any)?.target) &&
-        ((e.meta as any).target as string[]).includes('code')
+        e.code === 'P2002'
       ) {
-        throw new BadRequestException('M\u00e3 ch\u1ee7 \u0111\u1ec1 (code) \u0111\u00e3 t\u1ed3n t\u1ea1i');
+        const target = ((e.meta as { target?: string[] })?.target ?? []) as string[];
+        if (target.includes('code')) {
+          throw new BadRequestException('M\u00e3 ch\u1ee7 \u0111\u1ec1 (code) \u0111\u00e3 t\u1ed3n t\u1ea1i');
+        }
+        if (target.includes('slug')) {
+          throw new BadRequestException('Slug b\u1ecb tr\u00f9ng \u2014 th\u1eed l\u1ea1i');
+        }
       }
       throw e;
     }
@@ -72,10 +86,38 @@ export class TopicsService {
       data.description = dto.description.trim() || null;
     }
     if (dto.slug !== undefined) {
-      data.slug = dto.slug.trim().toLowerCase() || null;
+      const trimmed = dto.slug.trim().toLowerCase();
+      // Clearing the slug auto-regenerates from the (possibly updated) name —
+      // admin should never end up with slug=null on a live topic.
+      if (!trimmed) {
+        const sourceName = dto.name?.trim() || before.name;
+        data.slug = await findUniqueSlug(this.prisma, sourceName, id);
+      } else {
+        data.slug = trimmed;
+      }
     }
     if (dto.imageUrl !== undefined) {
-      data.imageUrl = dto.imageUrl.trim() || null;
+      const trimmed = dto.imageUrl.trim();
+      if (trimmed === '') {
+        data.imageUrl = null;
+      } else {
+        // Allowlist host: only accept URLs from our own S3/MinIO public base
+        // to prevent SSRF + stored-XSS via SVG-on-other-origin (per security
+        // audit IMPORTANT #1). The presign flow always returns a URL on this
+        // base, so a legitimate admin upload always passes.
+        const allowed = process.env.S3_PUBLIC_BASE_URL?.replace(/\/$/, '') ?? '';
+        if (allowed === '' || !trimmed.startsWith(allowed + '/')) {
+          throw new BadRequestException(
+            'imageUrl phải là URL trên S3/MinIO của hệ thống — vui lòng upload lại qua nút Tải ảnh',
+          );
+        }
+        // Block svg+xml (renderable script vector). Bucket presign already
+        // gates content-type, but defend in depth.
+        if (/\.svg(\?|$)/i.test(trimmed)) {
+          throw new BadRequestException('Không chấp nhận file SVG cho ảnh cover');
+        }
+        data.imageUrl = trimmed;
+      }
     }
     if (dto.status !== undefined) {
       data.status = dto.status;
@@ -142,13 +184,19 @@ export class TopicsService {
   // re-sync job (TBD).
   // ═══════════════════════════════════════════════════════════════════════
 
-  /** Public list (filter + sort + paginate). Hides HIDDEN/ARCHIVED topics. */
+  /** Public list (filter + sort + paginate). Hides HIDDEN/ARCHIVED topics
+   *  and topics with zero questions (per plan A4 — admin-created shells
+   *  shouldn't show in the picker until they have content). */
   async listForLearners(userId: string | null, query: ListTopicsQuery) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 50;
     const sort = query.sort ?? TopicSortKey.POPULAR;
 
-    const where: Prisma.TopicWhereInput = { status: TopicStatus.ACTIVE };
+    const where: Prisma.TopicWhereInput = {
+      status: TopicStatus.ACTIVE,
+      // Hide topics with no questions — they have no useful content yet.
+      questions: { some: {} },
+    };
     if (query.categoryId) where.categoryId = query.categoryId;
     if (query.q && query.q.trim() !== '') {
       where.name = { contains: query.q.trim(), mode: 'insensitive' };
