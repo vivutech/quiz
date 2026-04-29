@@ -281,68 +281,65 @@ function ExamCard({
   );
 }
 
-function ResumeStrip({
-  inProgress,
+/**
+ * Compact in-progress row — used inside the "Tổng quan" overview card so
+ * KPI stats and resume entries share a single visual block.
+ */
+function ResumeInlineRow({
+  attempt,
+  exam,
 }: {
-  inProgress: { attempt: MyAttempt; exam: ExamBrief }[];
+  attempt: MyAttempt;
+  exam: ExamBrief;
 }) {
-  if (inProgress.length === 0) return null;
   return (
-    <section>
-      <Space align="center" style={{ marginBottom: 10 }}>
-        <FieldTimeOutlined style={{ color: '#f59e0b', fontSize: 18 }} />
-        <Typography.Title level={5} style={{ margin: 0, fontSize: 16 }}>
-          Tiếp tục học ({inProgress.length})
-        </Typography.Title>
-      </Space>
-      <Row gutter={[12, 12]}>
-        {inProgress.map(({ attempt, exam }) => (
-          <Col key={attempt.id} xs={24} md={12} lg={8}>
-            <Card
-              styles={{ body: { padding: 14 } }}
-              style={{
-                borderRadius: 14,
-                border: '1px solid #fde68a',
-                background: 'linear-gradient(135deg, #fffbeb 0%, #ffffff 75%)',
-              }}
-            >
-              <Space direction="vertical" size={8} style={{ width: '100%' }}>
-                <Space size={6}>
-                  <Tag color="gold" style={{ margin: 0, borderRadius: 999, fontWeight: 600 }}>
-                    <FieldTimeOutlined /> Đang làm dở
-                  </Tag>
-                  <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                    Bắt đầu {new Date(attempt.startTime).toLocaleString('vi-VN')}
-                  </Typography.Text>
-                </Space>
-                <Typography.Paragraph
-                  strong
-                  ellipsis={{ rows: 2 }}
-                  style={{ margin: 0, fontSize: 15 }}
-                >
-                  {exam.title}
-                </Typography.Paragraph>
-                <Link href={`/learn/attempt/${attempt.id}`}>
-                  <Button
-                    block
-                    type="primary"
-                    icon={<PlayCircleOutlined />}
-                    style={{
-                      borderRadius: 10,
-                      background: '#d97706',
-                      borderColor: '#d97706',
-                      fontWeight: 600,
-                    }}
-                  >
-                    Tiếp tục ngay
-                  </Button>
-                </Link>
-              </Space>
-            </Card>
-          </Col>
-        ))}
-      </Row>
-    </section>
+    <div
+      style={{
+        display: 'flex',
+        gap: 12,
+        alignItems: 'center',
+        padding: '10px 12px',
+        background: '#ffffff',
+        borderRadius: 10,
+        border: '1px solid #fde68a',
+        flexWrap: 'wrap',
+      }}
+    >
+      <Tag
+        color="gold"
+        style={{ margin: 0, borderRadius: 999, fontWeight: 600, flexShrink: 0 }}
+      >
+        <FieldTimeOutlined /> Đang dở
+      </Tag>
+      <Typography.Paragraph
+        strong
+        ellipsis={{ rows: 1 }}
+        style={{ flex: 1, margin: 0, fontSize: 14, minWidth: 160 }}
+      >
+        {exam.title}
+      </Typography.Paragraph>
+      <Typography.Text
+        type="secondary"
+        style={{ fontSize: 12, whiteSpace: 'nowrap' }}
+      >
+        {new Date(attempt.startTime).toLocaleString('vi-VN')}
+      </Typography.Text>
+      <Link href={`/learn/attempt/${attempt.id}`}>
+        <Button
+          type="primary"
+          size="small"
+          icon={<PlayCircleOutlined />}
+          style={{
+            background: '#d97706',
+            borderColor: '#d97706',
+            borderRadius: 8,
+            fontWeight: 600,
+          }}
+        >
+          Tiếp tục
+        </Button>
+      </Link>
+    </div>
   );
 }
 
@@ -534,60 +531,27 @@ export default function PracticeHubPage() {
         title="Trung tâm Ôn luyện"
         subtitle="Theo dõi tiến độ, tiếp tục bài đang làm và khám phá đề phù hợp — làm tự do, không giới hạn lượt."
         variant="accent"
+        actions={
+          <>
+            <Link href="/learn/my-exams">
+              <Button style={{ borderRadius: 8 }}>Xem đề của tôi</Button>
+            </Link>
+            <Link href="/learn/exams/create">
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                style={{ background: '#f59e0b', borderColor: '#f59e0b', borderRadius: 8 }}
+              >
+                Tạo đề
+              </Button>
+            </Link>
+          </>
+        }
       />
 
-      {/* CTA grid: Phiên mới + Ôn câu sai + Đề của tôi (Phase 1+2+3)
+      {/* CTA grid: Phiên mới + Ôn câu sai (Đề của tôi đã chuyển lên PageHero actions)
           marginBottom: 20 để khớp khoảng cách với Space size={20} ở khối dưới — tránh đè lên KPI row */}
       <Row gutter={[12, 12]} style={{ marginBottom: 20 }}>
-        <Col xs={24} md={24}>
-          <Card
-            style={{
-              borderRadius: 18,
-              border: '1px solid #fde68a',
-              background: 'linear-gradient(135deg, #fef9c3 0%, #fff 60%)',
-            }}
-            styles={{ body: { padding: 18 } }}
-          >
-            <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-              <div
-                style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: 12,
-                  background: '#fef3c7',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: 22,
-                  flexShrink: 0,
-                }}
-              >
-                ✏️
-              </div>
-              <div style={{ flex: 1, minWidth: 200 }}>
-                <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--ink-800)' }}>
-                  Đề thi của tôi <Tag color="warning" style={{ marginLeft: 4 }}>Phase 3</Tag>
-                </div>
-                <div style={{ fontSize: 13, color: '#64748b', marginTop: 2 }}>
-                  Tự build đề thi từ ngân hàng câu hỏi — lưu vĩnh viễn, làm đi làm lại.
-                </div>
-              </div>
-              <Link href="/learn/my-exams">
-                <Button size="middle" style={{ borderRadius: 8 }}>Xem đề của tôi</Button>
-              </Link>
-              <Link href="/learn/exams/create">
-                <Button
-                  type="primary"
-                  size="middle"
-                  icon={<PlusOutlined />}
-                  style={{ background: '#f59e0b', borderColor: '#f59e0b', borderRadius: 8 }}
-                >
-                  Tạo đề
-                </Button>
-              </Link>
-            </div>
-          </Card>
-        </Col>
         <Col xs={24} md={14}>
           <Card
             style={{
@@ -689,44 +653,83 @@ export default function PracticeHubPage() {
         </div>
       ) : (
         <Space direction="vertical" size={20} style={{ width: '100%' }}>
-          {/* KPI row — uses shell StatCard with semantic tones */}
-          <Row gutter={[12, 12]}>
-            <Col xs={12} md={6}>
-              <StatCard
-                icon={<ReadOutlined />}
-                label="Đề khả dụng"
-                value={kpi.totalExams}
-                tone="brand"
-              />
-            </Col>
-            <Col xs={12} md={6}>
-              <StatCard
-                icon={<CheckCircleOutlined />}
-                label="Lượt hoàn thành"
-                value={kpi.completed}
-                tone="success"
-              />
-            </Col>
-            <Col xs={12} md={6}>
-              <StatCard
-                icon={<FieldTimeOutlined />}
-                label="Đang làm dở"
-                value={kpi.inProgress}
-                tone="warm"
-              />
-            </Col>
-            <Col xs={12} md={6}>
-              <StatCard
-                icon={<TrophyOutlined />}
-                label="Điểm trung bình"
-                value={kpi.avgPercent != null ? `${kpi.avgPercent}%` : '—'}
-                tone="neutral"
-              />
-            </Col>
-          </Row>
+          {/* ── Tổng quan: KPI stats + Tiếp tục học (gộp 1 khối cho gọn) ── */}
+          <section aria-labelledby="practice-overview-heading">
+            <Typography.Title
+              id="practice-overview-heading"
+              level={5}
+              style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 600 }}
+            >
+              Tổng quan
+            </Typography.Title>
 
-          {/* Resume section */}
-          <ResumeStrip inProgress={inProgressList} />
+            <Row gutter={[12, 12]}>
+              <Col xs={12} md={6}>
+                <StatCard
+                  icon={<ReadOutlined />}
+                  label="Đề khả dụng"
+                  value={kpi.totalExams}
+                  tone="brand"
+                />
+              </Col>
+              <Col xs={12} md={6}>
+                <StatCard
+                  icon={<CheckCircleOutlined />}
+                  label="Lượt hoàn thành"
+                  value={kpi.completed}
+                  tone="success"
+                />
+              </Col>
+              <Col xs={12} md={6}>
+                <StatCard
+                  icon={<FieldTimeOutlined />}
+                  label="Đang làm dở"
+                  value={kpi.inProgress}
+                  tone="warm"
+                />
+              </Col>
+              <Col xs={12} md={6}>
+                <StatCard
+                  icon={<TrophyOutlined />}
+                  label="Điểm trung bình"
+                  value={kpi.avgPercent != null ? `${kpi.avgPercent}%` : '—'}
+                  tone="neutral"
+                />
+              </Col>
+            </Row>
+
+            {inProgressList.length > 0 && (
+              <Card
+                size="small"
+                styles={{ body: { padding: 14 } }}
+                style={{
+                  marginTop: 12,
+                  borderRadius: 12,
+                  border: '1px solid #fde68a',
+                  background: 'linear-gradient(135deg, #fffbeb 0%, #ffffff 75%)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    marginBottom: 10,
+                  }}
+                >
+                  <FieldTimeOutlined style={{ color: '#d97706', fontSize: 16 }} />
+                  <Typography.Text strong style={{ fontSize: 14, color: '#78350f' }}>
+                    Tiếp tục học ({inProgressList.length})
+                  </Typography.Text>
+                </div>
+                <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                  {inProgressList.map(({ attempt, exam }) => (
+                    <ResumeInlineRow key={attempt.id} attempt={attempt} exam={exam} />
+                  ))}
+                </Space>
+              </Card>
+            )}
+          </section>
 
           {/* Recommended picks */}
           {recommended.length > 0 ? (
