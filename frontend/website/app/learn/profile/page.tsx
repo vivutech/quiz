@@ -40,6 +40,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, getToken } from '@/lib/api';
 import { ErrorState, PageShell } from '@/components/learn/shell';
+import { MyFollowedTopicsSection } from '@/components/topics/MyFollowedTopicsSection';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -539,6 +540,9 @@ export default function ProfilePage() {
           )}
         </Card>
       </div>
+
+      {/* ── My Followed Topics ── */}
+      <MyFollowedTopicsSection />
 
       {/* ── Support ── */}
       <Card style={{ borderRadius: 14, border: '1px dashed rgba(29,143,207,0.3)' }} styles={{ body: { padding: '14px 16px' } }}>
