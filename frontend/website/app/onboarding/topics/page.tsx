@@ -20,12 +20,16 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import {
+  MIN_TOPICS_TO_ONBOARD,
+  SOFT_MAX_TOPICS_WARN,
+} from '@/lib/topic-onboarding';
+import {
   TopicGridPicker,
   type TopicForPicker,
 } from '@/components/topics/TopicGridPicker';
 
-const MIN_SELECT = 3;
-const SOFT_MAX_WARN = 30;
+const MIN_SELECT = MIN_TOPICS_TO_ONBOARD;
+const SOFT_MAX_WARN = SOFT_MAX_TOPICS_WARN;
 
 const { Title, Paragraph, Text } = Typography;
 

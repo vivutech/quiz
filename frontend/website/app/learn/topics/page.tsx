@@ -19,6 +19,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { emojiForTopic } from '@/lib/topic-placeholder';
 import { PageHero, PageShell } from '@/components/learn/shell';
 import { FollowButton } from '@/components/topics/FollowButton';
 import type { TopicForPicker } from '@/components/topics/TopicGridPicker';
@@ -31,14 +32,6 @@ type ListResponse = {
 };
 
 type SortKey = 'popular' | 'newest' | 'name';
-
-const PLACEHOLDER_EMOJIS = ['📚', '💡', '🎯', '🧠', '⚖️', '📊', '💻', '📝', '🔬', '🌐', '🎨', '🏛️'];
-
-function emojiForTopic(id: string): string {
-  let h = 0;
-  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return PLACEHOLDER_EMOJIS[h % PLACEHOLDER_EMOJIS.length];
-}
 
 export default function ExploreTopicsPage() {
   const [topics, setTopics] = useState<ListResponse['items']>([]);

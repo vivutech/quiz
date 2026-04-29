@@ -21,6 +21,7 @@ import { CheckOutlined } from '@ant-design/icons';
 import { Empty, Input, Skeleton, Tag, Typography } from 'antd';
 import Image from 'next/image';
 import { useMemo, useState } from 'react';
+import { emojiForTopic } from '@/lib/topic-placeholder';
 
 const { Text } = Typography;
 
@@ -44,15 +45,6 @@ interface Props {
   showCategoryFilter?: boolean;
   /** Show search box above the grid. Default: true. */
   showSearch?: boolean;
-}
-
-const PLACEHOLDER_EMOJIS = ['📚', '💡', '🎯', '🧠', '⚖️', '📊', '💻', '📝', '🔬', '🌐', '🎨', '🏛️'];
-
-/** Stable emoji per topic id (deterministic so reorders don't flicker). */
-function emojiForTopic(id: string): string {
-  let h = 0;
-  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return PLACEHOLDER_EMOJIS[h % PLACEHOLDER_EMOJIS.length];
 }
 
 export function TopicGridPicker({

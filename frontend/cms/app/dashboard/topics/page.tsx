@@ -28,6 +28,11 @@ import { DashboardListShell } from '@/components/DashboardListShell';
 import { DashboardActionBar } from '@/components/DashboardActionBar';
 import { apiFetch } from '@/lib/api';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
+import {
+  TOPIC_COVER_ACCEPT_ATTR,
+  TOPIC_COVER_MAX_BYTES,
+  TOPIC_COVER_MIME_ALLOWLIST,
+} from '@/lib/topic-cover';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import type { CategoryRow, TopicRow, TopicStatus } from '@/models';
 
@@ -36,10 +41,6 @@ const STATUS_LABELS: Record<TopicStatus, { label: string; color: string }> = {
   HIDDEN:   { label: 'HIDDEN',   color: 'orange' },
   ARCHIVED: { label: 'ARCHIVED', color: 'red' },
 };
-
-/** Mime types accepted on the cover-image Upload (AC-014). */
-const COVER_ACCEPT_MIME = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-const COVER_MAX_BYTES = 2 * 1024 * 1024; // 2 MB
 
 export default function TopicsPage() {
   const { message } = App.useApp();
@@ -145,11 +146,11 @@ export default function TopicsPage() {
    *   4. Set state with the public URL — saved on form submit.
    */
   const onPickCover = async (file: File) => {
-    if (!COVER_ACCEPT_MIME.includes(file.type)) {
+    if (!TOPIC_COVER_MIME_ALLOWLIST.includes(file.type as (typeof TOPIC_COVER_MIME_ALLOWLIST)[number])) {
       message.error(`Chỉ chấp nhận ảnh JPG / PNG / WEBP / GIF`);
       return;
     }
-    if (file.size > COVER_MAX_BYTES) {
+    if (file.size > TOPIC_COVER_MAX_BYTES) {
       message.error('Ảnh > 2MB — vui lòng chọn ảnh nhỏ hơn');
       return;
     }
@@ -575,7 +576,7 @@ export default function TopicsPage() {
                     <input
                       type="file"
                       id="topic-cover-input"
-                      accept={COVER_ACCEPT_MIME.join(',')}
+                      accept={TOPIC_COVER_ACCEPT_ATTR}
                       style={{ display: 'none' }}
                       onChange={(e) => {
                         const f = e.target.files?.[0];

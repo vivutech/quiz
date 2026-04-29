@@ -5,9 +5,12 @@ import { TopicsService } from './topics.service';
 
 @Module({
   controllers: [
-    // Order matters: the more specific `/topics/feed/...` routes must be
-    // registered before the wildcard admin `/topics/:id` route, otherwise
-    // Express captures `feed` as `:id` and 404s on UUID parsing.
+    // Two controllers split by audience: TopicsFeedController serves
+    // student-facing endpoints under `/topics/feed/*`; TopicsController
+    // serves admin CRUD under `/topics/*` with permission gates. They
+    // don't actually collide on routes (admin uses ParseUUIDPipe on :id
+    // which rejects "feed"), but keeping them as separate classes makes
+    // the auth boundary obvious in code review.
     TopicsFeedController,
     TopicsController,
   ],

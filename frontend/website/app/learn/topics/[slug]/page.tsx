@@ -20,18 +20,11 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { emojiForTopic } from '@/lib/topic-placeholder';
 import { PageShell } from '@/components/learn/shell';
 import { FollowButton } from '@/components/topics/FollowButton';
 
 const { Title, Paragraph, Text } = Typography;
-
-const PLACEHOLDER_EMOJIS = ['📚', '💡', '🎯', '🧠', '⚖️', '📊', '💻', '📝', '🔬', '🌐', '🎨', '🏛️'];
-
-function emojiForTopic(id: string): string {
-  let h = 0;
-  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return PLACEHOLDER_EMOJIS[h % PLACEHOLDER_EMOJIS.length];
-}
 
 type TopicDetail = {
   id: string;

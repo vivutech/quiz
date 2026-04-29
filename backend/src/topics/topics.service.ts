@@ -86,7 +86,9 @@ export class TopicsService {
       data.description = dto.description.trim() || null;
     }
     if (dto.slug !== undefined) {
-      const trimmed = dto.slug.trim().toLowerCase();
+      // DTO regex already restricts to lowercase a-z/0-9/-, so .trim() is
+      // enough here — no .toLowerCase() needed.
+      const trimmed = dto.slug.trim();
       // Clearing the slug auto-regenerates from the (possibly updated) name —
       // admin should never end up with slug=null on a live topic.
       if (!trimmed) {
@@ -349,22 +351,32 @@ export class TopicsService {
     const existingSet = new Set(existing.map((e) => e.topicId));
     const newIds = ids.filter((id) => !existingSet.has(id));
 
-    await this.prisma.$transaction([
-      this.prisma.userTopicFollow.createMany({
-        data: newIds.map((topicId) => ({ userId, topicId })),
-        skipDuplicates: true,
-      }),
-      ...newIds.map((topicId) =>
-        this.prisma.topic.update({
-          where: { id: topicId },
-          data: { followerCount: { increment: 1 } },
+    // When re-running onboarding (existingSet covers all ids), skip the
+    // empty createMany + skip the no-op increment loop. Just flip the flag.
+    const writes: Prisma.PrismaPromise<unknown>[] = [];
+    if (newIds.length > 0) {
+      writes.push(
+        this.prisma.userTopicFollow.createMany({
+          data: newIds.map((topicId) => ({ userId, topicId })),
+          skipDuplicates: true,
         }),
-      ),
+      );
+      for (const topicId of newIds) {
+        writes.push(
+          this.prisma.topic.update({
+            where: { id: topicId },
+            data: { followerCount: { increment: 1 } },
+          }),
+        );
+      }
+    }
+    writes.push(
       this.prisma.user.update({
         where: { id: userId },
         data: { hasCompletedTopicOnboarding: true },
       }),
-    ]);
+    );
+    await this.prisma.$transaction(writes);
 
     return {
       completed: true,

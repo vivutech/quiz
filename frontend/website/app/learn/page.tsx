@@ -21,6 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { formatExamAvailability, isAttemptStillActive } from '@/lib/learn-exam';
 import { pad2 } from '@/lib/quiz';
+import { emojiForTopic } from '@/lib/topic-placeholder';
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
 import { TodayHero } from '@/components/learn/home/TodayHero';
 import { DailyActionsRow } from '@/components/learn/home/DailyActionsRow';
@@ -282,15 +283,9 @@ function SvgComboChart({
   );
 }
 
-/* ── RECOMMENDED TOPICS — pick deterministic emoji per topicId ────────────── */
-
-const TOPIC_EMOJI_POOL = ['📚', '💡', '🎯', '🧠', '⚖️', '📊', '💻', '📝', '🔬', '🌐', '🎨', '🏛️'];
-
-function emojiForTopic(topicId: string): string {
-  let h = 0;
-  for (const c of topicId) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return TOPIC_EMOJI_POOL[h % TOPIC_EMOJI_POOL.length];
-}
+/* Recommended-topic emoji helper now lives in @/lib/topic-placeholder so all
+ * 5 topic surfaces (home + explore + detail + onboarding picker + profile)
+ * agree on the same fallback for a given topic id. */
 
 type RecommendedTopic = {
   topicId: string;
