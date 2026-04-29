@@ -748,12 +748,19 @@ export class ExamAttemptsService {
       // Chặn gian lận: không cho bắt đầu bài mới khi đang có bài khác IN_PROGRESS.
       // NHƯNG: nếu bài cũ đã quá time-limit thì auto-submit nó (giống cron expiry)
       // để user không bị kẹt mãi vì 1 lượt bỏ ngỏ.
+      //
+      // SCOPE: chỉ chặn TRONG CÙNG ExamType. PRACTICE chặn PRACTICE, MOCK chặn
+      // MOCK, CONTEST chặn CONTEST. Lý do: Cuộc thi (CONTEST) tổ chức độc lập
+      // với Thi thử / Ôn luyện — học viên đang làm thi thử dở dang không nên
+      // bị chặn khi tham gia một cuộc thi đang diễn ra (và ngược lại). Anti-
+      // cheat trong cùng phân loại vẫn được giữ nguyên.
       const others = await this.prisma.examAttempt.findMany({
         where: {
           userId,
           status: ExamAttemptStatus.IN_PROGRESS,
           examId: { not: examId },
           isPreview: false,
+          exam: { type: exam.type },
         },
         select: { id: true },
       });
@@ -765,13 +772,14 @@ export class ExamAttemptsService {
       await Promise.all(others.map((o) => this.applyAttemptExpiryIfOverdue(o.id)));
 
       // Sau khi auto-expire, kiểm tra lại — nếu vẫn còn IN_PROGRESS = bài cũ
-      // còn thời gian, vẫn block.
+      // còn thời gian, vẫn block (cùng scope ExamType).
       const stillActive = await this.prisma.examAttempt.findFirst({
         where: {
           userId,
           status: ExamAttemptStatus.IN_PROGRESS,
           examId: { not: examId },
           isPreview: false,
+          exam: { type: exam.type },
         },
         select: { id: true },
       });
