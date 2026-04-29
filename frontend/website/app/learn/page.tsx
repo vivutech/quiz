@@ -9,6 +9,7 @@ import {
   FileTextOutlined,
   FireOutlined,
   HistoryOutlined,
+  LeftOutlined,
   PlayCircleOutlined,
   RightOutlined,
   TeamOutlined,
@@ -16,14 +17,14 @@ import {
 } from '@ant-design/icons';
 import { Avatar, Button, Empty, Progress, Spin, Tooltip, Typography } from 'antd';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
-import { formatExamAvailability } from '@/lib/learn-exam';
+import { formatExamAvailability, isAttemptStillActive } from '@/lib/learn-exam';
 import { pad2 } from '@/lib/quiz';
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
-import { DailyQuestWidget } from '@/components/learn/practice/DailyQuestWidget';
 import { TodayHero } from '@/components/learn/home/TodayHero';
 import { DailyActionsRow } from '@/components/learn/home/DailyActionsRow';
+import { PageShell } from '@/components/learn/shell';
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -47,7 +48,7 @@ type AttemptBrief = {
   startTime: string;
   endTime: string | null;
   totalScore: string | null;
-  exam: { title: string };
+  exam: { id: string; title: string; timeLimitMins?: number | null };
 };
 
 type UserProfile = {
@@ -131,53 +132,151 @@ const DISPLAY_MODE_LABELS: Record<string, string> = {
   ONE_BY_ONE: 'Từng câu',
 };
 
-/* ── SVG Line Chart ─────────────────────────────────────── */
-
-function SvgLineChart({ data }: { data: { label: string; count: number }[] }) {
-  const W = 260, H = 100, PAD = { t: 12, b: 28, l: 8, r: 8 };
-  const maxVal = Math.max(...data.map(d => d.count), 1);
+/* ── SVG Combo Chart — stock-and-volume layout ──────────────────────────
+ *
+ * Two stacked panels sharing the X-axis (like stock price + volume):
+ *   • Top  (taller)  : line + dot + filled area — daily attempt count.
+ *   • Bot  (shorter) : amber bars — daily average score (0-100).
+ * Days with no scored attempt render a small dash on the volume baseline
+ * so the eye still has a tick to anchor on, instead of an empty slot. */
+function SvgComboChart({
+  data,
+}: {
+  data: { label: string; count: number; score: number | null }[];
+}) {
+  const W = 260, H = 196;
+  const PAD = { t: 14, b: 18, l: 8, r: 8 };
   const innerW = W - PAD.l - PAD.r;
-  const innerH = H - PAD.t - PAD.b;
-  const step   = innerW / (data.length - 1);
 
+  // Panel geometry — top panel ~70%, bottom panel ~30%
+  const TOP_TOP = PAD.t;            // 14
+  const TOP_H   = 110;
+  const TOP_BOT = TOP_TOP + TOP_H;  // 124
+  const GAP     = 12;
+  const BOT_TOP = TOP_BOT + GAP;    // 136
+  const BOT_H   = 50;
+  const BOT_BOT = BOT_TOP + BOT_H;  // 186
+  const LABEL_Y = H - 5;            // 191
+
+  const n    = data.length;
+  const slot = innerW / n;
+  const barW = Math.min(20, slot * 0.5);
+
+  const SCORE_MAX = 100;
+  const maxCount  = Math.max(...data.map((d) => d.count), 1);
+
+  // Line points (count) — centered in slot so they line up with bars
   const points = data.map((d, i) => ({
-    x: PAD.l + i * step,
-    y: PAD.t + innerH - (d.count / maxVal) * innerH,
+    x: PAD.l + slot * i + slot / 2,
+    y: TOP_BOT - (d.count / maxCount) * TOP_H,
     count: d.count,
-    label: d.label,
   }));
-
   const pathD = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
-  const areaD = `M${points[0].x},${PAD.t + innerH} ` +
-    points.map(p => `L${p.x},${p.y}`).join(' ') +
-    ` L${points[points.length - 1].x},${PAD.t + innerH} Z`;
+  const areaD =
+    `M${points[0].x},${TOP_BOT} ` +
+    points.map((p) => `L${p.x},${p.y}`).join(' ') +
+    ` L${points[points.length - 1].x},${TOP_BOT} Z`;
 
   return (
-    <div className="bentoChartWrap">
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', overflow: 'visible' }}>
+    <div className="bentoChartWrap bentoChartWrapCombo">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        style={{ width: '100%', height: 'auto', overflow: 'visible' }}
+      >
         <defs>
-          <linearGradient id="bentoChartGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#1d8fcf" stopOpacity="0.18" />
+          <linearGradient id="bentoComboLineGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%"   stopColor="#1d8fcf" stopOpacity="0.18" />
             <stop offset="100%" stopColor="#1d8fcf" stopOpacity="0" />
           </linearGradient>
+          <linearGradient id="bentoComboBarGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%"   stopColor="#f59e0b" stopOpacity="0.85" />
+            <stop offset="100%" stopColor="#f59e0b" stopOpacity="0.45" />
+          </linearGradient>
         </defs>
-        <path d={areaD} fill="url(#bentoChartGrad)" />
-        <path d={pathD} fill="none" stroke="#1d8fcf" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+
+        {/* ── TOP PANEL: line chart for attempt count ── */}
+        {/* baseline */}
+        <line
+          x1={PAD.l} x2={W - PAD.r}
+          y1={TOP_BOT} y2={TOP_BOT}
+          stroke="rgba(15,23,42,0.08)" strokeWidth="1"
+        />
+        <path d={areaD} fill="url(#bentoComboLineGrad)" />
+        <path
+          d={pathD}
+          fill="none" stroke="#1d8fcf" strokeWidth="2"
+          strokeLinecap="round" strokeLinejoin="round"
+        />
         {points.map((p, i) => (
-          <g key={i}>
+          <g key={`pt-${i}`}>
             <circle cx={p.x} cy={p.y} r={3.5} fill="#1d8fcf" />
             {p.count > 0 && (
-              <text x={p.x} y={p.y - 8} textAnchor="middle" fontSize="9" fill="#1d8fcf" fontWeight="700">
+              <text
+                x={p.x} y={p.y - 7} textAnchor="middle"
+                fontSize="9" fontWeight="700" fill="#1d8fcf"
+              >
                 {p.count}
               </text>
             )}
           </g>
         ))}
-        {points.map((p, i) => (
-          <text key={i} x={p.x} y={H - 6} textAnchor="middle" fontSize="10" fill="rgba(15,23,42,0.4)">
-            {p.label}
-          </text>
-        ))}
+        {/* axis hint, top panel */}
+        <text
+          x={W - PAD.r} y={TOP_TOP + 8} textAnchor="end"
+          fontSize="9" fontWeight="600" fill="rgba(15,23,42,0.4)"
+        >
+          Lượt
+        </text>
+
+        {/* ── BOTTOM PANEL: bars for avg score ── */}
+        <line
+          x1={PAD.l} x2={W - PAD.r}
+          y1={BOT_BOT} y2={BOT_BOT}
+          stroke="rgba(15,23,42,0.08)" strokeWidth="1"
+        />
+        {data.map((d, i) => {
+          const cx = PAD.l + slot * i + slot / 2;
+          const v  = d.score ?? 0;
+          const h  = v > 0 ? (v / SCORE_MAX) * BOT_H : 0;
+          const y  = BOT_BOT - h;
+          if (h <= 0) {
+            return (
+              <line
+                key={`bar-${i}`}
+                x1={cx - 4} x2={cx + 4}
+                y1={BOT_BOT} y2={BOT_BOT}
+                stroke="rgba(15,23,42,0.22)" strokeWidth="1.5" strokeLinecap="round"
+              />
+            );
+          }
+          return (
+            <rect
+              key={`bar-${i}`}
+              x={cx - barW / 2} y={y} width={barW} height={h}
+              rx={2} fill="url(#bentoComboBarGrad)"
+            />
+          );
+        })}
+        {/* axis hint, bottom panel */}
+        <text
+          x={W - PAD.r} y={BOT_TOP - 2} textAnchor="end"
+          fontSize="9" fontWeight="600" fill="#b45309"
+        >
+          Điểm /100
+        </text>
+
+        {/* ── shared X-axis day labels ── */}
+        {data.map((d, i) => {
+          const cx = PAD.l + slot * i + slot / 2;
+          return (
+            <text
+              key={`x-${i}`} x={cx} y={LABEL_Y}
+              textAnchor="middle" fontSize="10" fill="rgba(15,23,42,0.4)"
+            >
+              {d.label}
+            </text>
+          );
+        })}
       </svg>
     </div>
   );
@@ -248,47 +347,72 @@ export default function LearnDashboardPage() {
   // Real leaderboard for "Xếp hạng" tile — top 5 + isMe highlight.
   const [leaderboard, setLeaderboard] = useState<LeaderboardResult | null>(null);
 
-  // Number of questions due for spaced-repetition review today (gates the
-  // "Ôn câu sai" widget in DailyActionsRow — only shows when count > 0).
-  const [wrongReviewCount, setWrongReviewCount] = useState<number>(0);
+  // Generic horizontal-slider scroller — used by featured-exams and
+  // recommended-topics tiles. Steps by one card (slide width + gap).
+  const examsSliderRef  = useRef<HTMLDivElement>(null);
+  const topicsSliderRef = useRef<HTMLDivElement>(null);
+  const scrollSlider = useCallback(
+    (
+      ref: React.RefObject<HTMLDivElement | null>,
+      slideSelector: string,
+      gap: number,
+      dir: 'prev' | 'next',
+    ) => {
+      const el = ref.current;
+      if (!el) return;
+      const slide = el.querySelector<HTMLElement>(slideSelector);
+      const step = slide ? slide.offsetWidth + gap : el.clientWidth / 2;
+      el.scrollBy({ left: dir === 'next' ? step : -step, behavior: 'smooth' });
+    },
+    [],
+  );
+  const scrollExams  = useCallback((dir: 'prev' | 'next') => scrollSlider(examsSliderRef,  '.bentoExamCard',  16, dir), [scrollSlider]);
+  const scrollTopics = useCallback((dir: 'prev' | 'next') => scrollSlider(topicsSliderRef, '.bentoTopicCard', 12, dir), [scrollSlider]);
 
   /* ── data load ── */
   const load = useCallback(async () => {
     setLoading(true);
-    try {
-      const [examsRes, attemptsRes, userRes, contestsRes, gamRes, questRes, qtRes, topicsRes, lbRes, wrongRes] = await Promise.allSettled([
-        apiFetch<ExamBrief[]>('/exams'),
-        apiFetch<AttemptBrief[]>('/attempts/me'),
-        apiFetch<UserProfile>('/users/me'),
-        apiFetch<AvailableContests>('/contests/available'),
-        apiFetch<{ level: number; totalXp: number; xpInLevel: number; xpToNext: number; percentToNext: number; streakDays: number }>('/gamification/me'),
-        apiFetch<{ id: string; questType: string; status: string; rewardXp: number }[]>('/daily-quests/today'),
-        apiFetch<
-          | { state: 'notStarted' }
-          | { state: 'inProgress'; sessionId: string }
-          | { state: 'completed'; sessionId: string; correctCount: number; totalQuestions: number; bonusXp: number }
-        >('/quick-test/today'),
-        apiFetch<RecommendedTopic[]>('/practice/sessions/topics/recommended?limit=4'),
-        apiFetch<LeaderboardResult>('/leaderboards/overall?period=30d&limit=5'),
-        apiFetch<{ count: number }>('/practice/sessions/wrong-review/count'),
-      ]);
-      setExams(examsRes.status === 'fulfilled' ? examsRes.value : []);
-      setAttempts(attemptsRes.status === 'fulfilled' ? attemptsRes.value : []);
-      setUser(userRes.status === 'fulfilled' ? userRes.value : null);
+
+    // CRITICAL PATH — TodayHero + DailyActionsRow need user/attempts/
+    // gamification/quickTest/exams. Fetch these first and unblock the
+    // above-the-fold render as soon as they settle.
+    const criticalPath = await Promise.allSettled([
+      apiFetch<ExamBrief[]>('/exams'),
+      apiFetch<AttemptBrief[]>('/attempts/me'),
+      apiFetch<UserProfile>('/users/me'),
+      apiFetch<{ level: number; totalXp: number; xpInLevel: number; xpToNext: number; percentToNext: number; streakDays: number }>('/gamification/me'),
+      apiFetch<
+        | { state: 'notStarted' }
+        | { state: 'inProgress'; sessionId: string }
+        | { state: 'completed'; sessionId: string; correctCount: number; totalQuestions: number; bonusXp: number }
+      >('/quick-test/today'),
+    ]);
+    const [examsRes, attemptsRes, userRes, gamRes, qtRes] = criticalPath;
+    setExams(examsRes.status === 'fulfilled' ? examsRes.value : []);
+    setAttempts(attemptsRes.status === 'fulfilled' ? attemptsRes.value : []);
+    setUser(userRes.status === 'fulfilled' ? userRes.value : null);
+    setGamification(gamRes.status === 'fulfilled' ? gamRes.value : null);
+    setQuickTest(qtRes.status === 'fulfilled' ? qtRes.value : null);
+    setLoading(false); // unblock above-the-fold render
+
+    // BACKGROUND PATH — secondary widgets (contest countdown, daily quest
+    // progress, recommended topics, leaderboard). These can load late
+    // without blocking the primary CTA. Fire-and-forget.
+    void Promise.allSettled([
+      apiFetch<AvailableContests>('/contests/available'),
+      apiFetch<{ id: string; questType: string; status: string; rewardXp: number }[]>('/daily-quests/today'),
+      apiFetch<RecommendedTopic[]>('/practice/sessions/topics/recommended?limit=9'),
+      apiFetch<LeaderboardResult>('/leaderboards/overall?period=30d&limit=5'),
+    ]).then(([contestsRes, questRes, topicsRes, lbRes]) => {
       setContests(
         contestsRes.status === 'fulfilled'
           ? contestsRes.value
           : { ongoing: [], upcoming: [] },
       );
-      setGamification(gamRes.status === 'fulfilled' ? gamRes.value : null);
       setQuests(questRes.status === 'fulfilled' ? questRes.value : []);
-      setQuickTest(qtRes.status === 'fulfilled' ? qtRes.value : null);
       setRecommendedTopics(topicsRes.status === 'fulfilled' ? topicsRes.value : []);
       setLeaderboard(lbRes.status === 'fulfilled' ? lbRes.value : null);
-      setWrongReviewCount(wrongRes.status === 'fulfilled' ? wrongRes.value.count : 0);
-    } finally {
-      setLoading(false);
-    }
+    });
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -360,7 +484,9 @@ export default function LearnDashboardPage() {
       if (activeTab === 'topic' && e.type && e.type !== 'PRACTICE') return false;
       if (activeTab === 'exam' && e.type && e.type !== 'MOCK') return false;
       if (activeTab === 'inprogress') {
-        const inProg = attempts.some(a => a.exam.title === e.title && a.status === 'IN_PROGRESS');
+        // Match by examId — multiple exams can share a title, matching on
+        // title would collapse them and falsely promote unrelated attempts.
+        const inProg = attempts.some(a => a.exam.id === e.id && a.status === 'IN_PROGRESS');
         if (!inProg) return false;
       }
       if (selectedDept !== 'ALL') {
@@ -389,9 +515,17 @@ export default function LearnDashboardPage() {
   [attempts]);
 
   /* ── TodayHero state-machine inputs ────────────────────────────── */
-  // First in-progress attempt — for "Tiếp tục" priority
+  // First STILL-ACTIVE in-progress attempt — for "Tiếp tục" priority.
+  // Filter out attempts whose deadline has passed: status='IN_PROGRESS' alone
+  // can be stale (BE auto-expire runs on /attempt/start, not eagerly), so
+  // promoting an expired attempt would funnel the user into a route that the
+  // server immediately closes. Local check matches /attempt/start behaviour.
   const firstInProgress = useMemo(() => {
-    const a = attempts.find((x) => x.status === 'IN_PROGRESS');
+    const a = attempts.find(
+      (x) =>
+        x.status === 'IN_PROGRESS' &&
+        isAttemptStillActive({ startTime: x.startTime, timeLimitMins: x.exam?.timeLimitMins }),
+    );
     if (!a) return null;
     return { attemptId: a.id, examTitle: a.exam.title };
   }, [attempts]);
@@ -405,8 +539,9 @@ export default function LearnDashboardPage() {
 
   // First exam never attempted — for "Đề mới" priority
   const newExam = useMemo(() => {
-    const attemptedTitles = new Set(attempts.map((a) => a.exam.title));
-    return exams.find((e) => !attemptedTitles.has(e.title)) ?? null;
+    // Match by examId — title can collide across exams.
+    const attemptedExamIds = new Set(attempts.map((a) => a.exam.id));
+    return exams.find((e) => !attemptedExamIds.has(e.id)) ?? null;
   }, [exams, attempts]);
 
   // Has any activity today? — for streak-keep priority
@@ -441,6 +576,48 @@ export default function LearnDashboardPage() {
     });
   }, [attempts]);
 
+  /* 7-day avg score (percent) — derived from completed attempts only.
+     value=null when there's no scored attempt that day → renders as a dash. */
+  const sevenDayAvgScore = useMemo(() => {
+    const now = new Date();
+    const DAY_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(now);
+      d.setDate(d.getDate() - (6 - i));
+      const scores = attempts
+        .filter((a) => {
+          if (a.status !== 'COMPLETED') return false;
+          const da = new Date(a.startTime);
+          return da.getFullYear() === d.getFullYear() &&
+                 da.getMonth()    === d.getMonth()    &&
+                 da.getDate()     === d.getDate();
+        })
+        .map((a) => scorePercent(a.totalScore))
+        .filter((s): s is number => s != null);
+      const value = scores.length === 0
+        ? null
+        : Math.round(scores.reduce((sum, n) => sum + n, 0) / scores.length);
+      return { label: DAY_LABELS[d.getDay()], value };
+    });
+  }, [attempts]);
+
+  /* Combo series — one row per day with both metrics. Used by SvgComboChart. */
+  const comboData = useMemo(() =>
+    sevenDayData.map((d, i) => ({
+      label: d.label,
+      count: d.count,
+      score: sevenDayAvgScore[i]?.value ?? null,
+    })),
+  [sevenDayData, sevenDayAvgScore]);
+
+  const dailyAvgOverall = useMemo(() => {
+    const vals = sevenDayAvgScore
+      .map((d) => d.value)
+      .filter((v): v is number => v != null);
+    if (vals.length === 0) return null;
+    return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+  }, [sevenDayAvgScore]);
+
   /* Leaderboard rows + me — real data from /leaderboards/overall */
   const leaderboardRows = useMemo<LeaderboardEntry[]>(() => {
     if (!leaderboard) return [];
@@ -470,10 +647,6 @@ export default function LearnDashboardPage() {
   const WEEKLY_GOAL = 5;
   const weeklyPct   = Math.min(100, Math.round((weeklyDone / WEEKLY_GOAL) * 100));
 
-  const weekAvg = useMemo(() =>
-    (sevenDayData.reduce((s, d) => s + d.count, 0) / 7).toFixed(1),
-  [sevenDayData]);
-
   /* total time spent across completed/in-progress attempts */
   const timeSpentLabel = useMemo(() => {
     let totalMs = 0;
@@ -501,7 +674,8 @@ export default function LearnDashboardPage() {
 
   /* ── render ── */
   return (
-    <div className="bentoDash">
+    <PageShell>
+      <div className="bentoDash">
       <div className="bentoGrid">
 
         {/* ─── TIER 1 — TODAY HERO (span 12, single primary action) ─── */}
@@ -519,67 +693,15 @@ export default function LearnDashboardPage() {
           />
         </div>
 
-        {/* ─── TIER 1.5 — DAILY ACTIONS ROW (always-visible quick shortcuts) ─── */}
+        {/* ─── TIER 1.5 — Practice 10 shortcut + Tiến độ tổng quan ─── */}
         <div style={{ gridColumn: 'span 12' }}>
           <DailyActionsRow
-            quickTest={quickTest}
-            wrongReviewCount={wrongReviewCount}
+            completedCount={stats.completed}
+            avgAccuracyPercent={stats.avgScore}
+            timeSpentLabel={timeSpentLabel}
+            weeklyDone={weeklyDone}
+            weeklyGoal={WEEKLY_GOAL}
           />
-        </div>
-
-        {/* ─── TIER 2 — DAILY GOALS STRIP (4 stat chips) ─── */}
-        <div style={{ gridColumn: 'span 12' }}>
-          <div className="cmdPanelStats" aria-label="Số liệu hôm nay">
-            <Link href="/learn/daily-quest" className="cmdStat cmdStatQuest">
-              <div className="cmdStatIcon">🎯</div>
-              <div className="cmdStatBody">
-                <div className="cmdStatLabel">Nhiệm vụ hôm nay</div>
-                <div className="cmdStatValue">
-                  <strong>{quests.filter((q) => q.status === 'COMPLETED').length}</strong>
-                  <span className="cmdStatDim">/{quests.length || 4}</span>
-                  <span className="cmdStatHint">+{quests.filter((q) => q.status === 'COMPLETED').reduce((s, q) => s + q.rewardXp, 0)}/{quests.reduce((s, q) => s + q.rewardXp, 0) || 140} XP</span>
-                </div>
-              </div>
-              <div className="cmdStatArrow">→</div>
-            </Link>
-
-            <div className="cmdStat">
-              <div className="cmdStatIcon">📋</div>
-              <div className="cmdStatBody">
-                <div className="cmdStatLabel">Đã hoàn thành</div>
-                <div className="cmdStatValue">
-                  <strong>{stats.completed}</strong>
-                  <span className="cmdStatDim">đề</span>
-                  <span className="cmdStatHint">·  {stats.avgScore != null ? `${stats.avgScore}%` : '—'} đúng</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="cmdStat">
-              <div className="cmdStatIcon">⏱</div>
-              <div className="cmdStatBody">
-                <div className="cmdStatLabel">Thời gian học</div>
-                <div className="cmdStatValue">
-                  <strong>{timeSpentLabel}</strong>
-                </div>
-              </div>
-            </div>
-
-            <div className="cmdStat cmdStatGoal">
-              <div className="cmdStatIcon">🎓</div>
-              <div className="cmdStatBody">
-                <div className="cmdStatLabel">Mục tiêu tuần</div>
-                <div className="cmdStatValue">
-                  <strong>{weeklyDone}/{WEEKLY_GOAL}</strong>
-                  <span className="cmdStatDim">đề</span>
-                  <span className="cmdStatHint">·  {weeklyPct}%</span>
-                </div>
-                <div className="cmdStatProgress">
-                  <div className="cmdStatProgressFill" style={{ width: `${weeklyPct}%` }} />
-                </div>
-              </div>
-            </div>
-          </div>
         </div>
 
         {/* ─── FILTER PILLS (span 12, standalone row) ─── */}
@@ -635,17 +757,29 @@ export default function LearnDashboardPage() {
             <span>
               🔥 <span>Đề thi nổi bật</span>
             </span>
-            {filteredExams.length > 3 && (
-              <Link href="/learn/practice" className="bentoTileLink">
-                Xem tất cả
-              </Link>
-            )}
+            <div className="bentoExamsHeadRight">
+              {featuredExams.length > 2 && (
+                <div className="bentoExamsNav" role="group" aria-label="Điều hướng đề thi">
+                  <button type="button" onClick={() => scrollExams('prev')} aria-label="Đề trước">
+                    <LeftOutlined />
+                  </button>
+                  <button type="button" onClick={() => scrollExams('next')} aria-label="Đề tiếp theo">
+                    <RightOutlined />
+                  </button>
+                </div>
+              )}
+              {filteredExams.length > 3 && (
+                <Link href="/learn/practice" className="bentoTileLink">
+                  Xem tất cả
+                </Link>
+              )}
+            </div>
           </div>
 
-          <div className="bentoExamsGrid">
+          <div ref={examsSliderRef} className="bentoExamsSlider">
             {featuredExams.length === 0 ? (
-              <Empty description="Không có đề phù hợp" style={{ padding: '20px 0', gridColumn: '1 / -1' }} />
-            ) : featuredExams.slice(0, 3).map(e => {
+              <Empty description="Không có đề phù hợp" style={{ padding: '20px 0', width: '100%' }} />
+            ) : featuredExams.map(e => {
               const win       = formatExamAvailability(e.availableFrom, e.availableUntil);
               const locked    = !win.canStart;
               const icon      = examIcon(e.id);
@@ -758,37 +892,55 @@ export default function LearnDashboardPage() {
           <div className="bentoRecentList">
             {recentAttempts.length === 0 ? (
               <div className="bentoEmptyInline">Chưa có bài nào</div>
-            ) : recentAttempts.slice(0, 3).map(a => {
-              const pct = scorePercent(a.totalScore);
+            ) : recentAttempts.slice(0, 4).map((a) => {
+              const pct  = scorePercent(a.totalScore);
+              const band = pct == null ? null : pct >= 80 ? 'high' : pct >= 50 ? 'mid' : 'low';
+              const isInProgress = a.status === 'IN_PROGRESS';
               return (
                 <Link
                   key={a.id}
-                  href={a.status === 'IN_PROGRESS' ? `/learn/attempt/${a.id}` : `/learn/history/${a.id}`}
+                  href={isInProgress ? `/learn/attempt/${a.id}` : `/learn/history/${a.id}`}
                   className="bentoRecentItem"
                 >
-                  <div className="bentoRecentBody">
+                  <div className="bentoRecentRow1">
                     <div className="bentoRecentTitle">{a.exam.title}</div>
-                    <div className="bentoRecentMeta">
-                      <span>{fmtRelativeTime(a.startTime)}</span>
-                      {pct !== null && (
-                        <>
-                          <span aria-hidden> · </span>
-                          <span style={{ color: statusColor(a.status) }}>{statusLabel(a.status)}</span>
-                        </>
-                      )}
-                    </div>
+                    {pct !== null ? (
+                      <span className={`bentoRecentChip bentoRecentChip-${band}`}>
+                        {pct}
+                        <span className="bentoRecentChipMax">/100</span>
+                      </span>
+                    ) : (
+                      <span className="bentoRecentChip bentoRecentChipNeutral">
+                        {statusLabel(a.status)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="bentoRecentMeta">
+                    <span>{fmtRelativeTime(a.startTime)}</span>
                     {pct !== null && (
-                      <div className="bentoRecentBar">
-                        <div className="bentoRecentBarFill" style={{ width: `${pct}%` }} />
-                      </div>
+                      <>
+                        <span aria-hidden> · </span>
+                        <span style={{ color: statusColor(a.status) }}>{statusLabel(a.status)}</span>
+                      </>
                     )}
                   </div>
                   {pct !== null && (
-                    <span className="bentoRecentScore">{pct}%</span>
+                    <div className={`bentoRecentBar bentoRecentBar-${band}`}>
+                      <div className="bentoRecentBarFill" style={{ width: `${pct}%` }} />
+                    </div>
                   )}
                 </Link>
               );
             })}
+          </div>
+          {/* foot summary — mirrors the chart card's foot for visual symmetry */}
+          <div className="bentoRecentFoot">
+            <span>Đã làm: <strong>{stats.completed}</strong></span>
+            <span>
+              TB điểm:{' '}
+              <strong>{stats.avgScore != null ? stats.avgScore : '—'}</strong>
+              {stats.avgScore != null && '/100'}
+            </span>
           </div>
         </section>
 
@@ -801,10 +953,16 @@ export default function LearnDashboardPage() {
             </span>
             <span className="bentoTileMuted">7 ngày qua</span>
           </div>
-          <SvgLineChart data={sevenDayData} />
+
+          <SvgComboChart data={comboData} />
+
           <div className="bentoChartFoot">
             <span>Tổng: <strong>{attempts.length}</strong> lượt</span>
-            <span>TB: <strong>{weekAvg}</strong>/ngày</span>
+            <span>
+              TB điểm:{' '}
+              <strong>{dailyAvgOverall != null ? dailyAvgOverall : '—'}</strong>
+              {dailyAvgOverall != null && '/100'}
+            </span>
           </div>
         </section>
 
@@ -885,9 +1043,21 @@ export default function LearnDashboardPage() {
               <BulbOutlined />
               <span>Chủ đề bạn nên ôn tiếp</span>
             </span>
-            <Link href="/learn/practice/setup" className="bentoTileLink">
-              Tạo phiên ôn
-            </Link>
+            <div className="bentoExamsHeadRight">
+              {recommendedTopics.length > 3 && (
+                <div className="bentoExamsNav" role="group" aria-label="Điều hướng chủ đề">
+                  <button type="button" onClick={() => scrollTopics('prev')} aria-label="Chủ đề trước">
+                    <LeftOutlined />
+                  </button>
+                  <button type="button" onClick={() => scrollTopics('next')} aria-label="Chủ đề tiếp theo">
+                    <RightOutlined />
+                  </button>
+                </div>
+              )}
+              <Link href="/learn/practice/setup" className="bentoTileLink">
+                Tạo phiên ôn
+              </Link>
+            </div>
           </div>
           {recommendedTopics.length === 0 ? (
             <Empty
@@ -900,7 +1070,7 @@ export default function LearnDashboardPage() {
               style={{ padding: '12px 0' }}
             />
           ) : (
-            <div className="bentoTopicsGrid">
+            <div ref={topicsSliderRef} className="bentoTopicsSlider">
               {recommendedTopics.map(t => (
                 <Link
                   key={t.topicId}
@@ -936,6 +1106,7 @@ export default function LearnDashboardPage() {
         </section>
 
       </div>
-    </div>
+      </div>
+    </PageShell>
   );
 }

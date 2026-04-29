@@ -112,8 +112,12 @@ body {
   --space-16: 64px;
 
   /* ── Layout shell (single source of truth) ──────────────────────────── */
-  --shell-max-width: 1120px;            /* default — most pages */
-  --shell-max-width-wide: 1280px;       /* dashboards, data-dense */
+  /* Default bumped from 1120 → 1280 so 3-column grids breathe (cards in
+     the practice/learn pages were cramped at 1120 with 12px gaps). The
+     "narrow" variant stays at 720 for forms/reading. The "wide" variant
+     stays as a roomier 1440 for data-dense pages that need more space. */
+  --shell-max-width: 1280px;            /* default — most pages */
+  --shell-max-width-wide: 1440px;       /* dashboards, data-dense */
   --shell-max-width-narrow: 720px;      /* forms, reading, results */
   --shell-padding-x: 16px;
   --shell-padding-x-md: 24px;           /* ≥768px */
@@ -304,10 +308,6 @@ h1, h2, h3, h4, h5, h6 {
 .brandNameOnDark {
   color: #ffffff;
   text-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-}
-
-.brandNameOnLight {
-  color: var(--brand-primary);
 }
 
 .landingBanner .landingHeader {
@@ -1817,307 +1817,6 @@ h1, h2, h3, h4, h5, h6 {
   }
 }
 
-/* =============================================
-   LEARNING PROGRESS BLOCK (lpBlock)
-   ============================================= */
-
-.lpBlock {
-  border-radius: 18px;
-  border: 1.5px solid rgba(0, 0, 0, 0.07);
-  background: #fff;
-  overflow: hidden;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.05);
-}
-
-/* Header */
-.lpBlockHeader {
-  padding: 14px 20px 13px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-  background: linear-gradient(135deg, rgba(29, 143, 207, 0.04), rgba(255, 255, 255, 0.98));
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.lpBlockTitle {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--ink-800);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  letter-spacing: -0.01em;
-}
-
-.lpStreakBadge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  background: rgba(245, 158, 11, 0.1);
-  border: 1px solid rgba(245, 158, 11, 0.25);
-  color: #d97706;
-  white-space: nowrap;
-}
-
-/* 4 stat items row */
-.lpStats4 {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-}
-
-.lpStatItem {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 18px;
-  border-right: 1px solid rgba(0, 0, 0, 0.06);
-  transition: background 0.15s ease;
-}
-
-.lpStatItem:last-child {
-  border-right: none;
-}
-
-.lpStatItem:hover {
-  background: rgba(29, 143, 207, 0.025);
-}
-
-.lpStatIcon {
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-  flex-shrink: 0;
-}
-
-.lpStatContent {
-  min-width: 0;
-}
-
-.lpStatValue {
-  font-size: 22px;
-  font-weight: 800;
-  color: var(--ink-800);
-  line-height: 1;
-  letter-spacing: -0.02em;
-}
-
-.lpStatLabel {
-  font-size: 11px;
-  color: rgba(15, 23, 42, 0.5);
-  margin-top: 4px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Middle: weekly goal + activity chart */
-.lpMiddle {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-}
-
-.lpGoal {
-  padding: 16px 20px;
-  border-right: 1px solid rgba(0, 0, 0, 0.06);
-}
-
-.lpGoalHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.lpGoalCount {
-  font-size: 14px;
-  font-weight: 700;
-  color: #1d8fcf;
-  white-space: nowrap;
-}
-
-.lpActivity {
-  padding: 16px 20px;
-}
-
-.lpSectionLabel {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink-800);
-}
-
-.lpActivityChart {
-  display: flex;
-  align-items: flex-end;
-  gap: 5px;
-  height: 80px;
-  margin-top: 10px;
-}
-
-.lpActivityCol {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  height: 100%;
-  gap: 3px;
-}
-
-.lpActivityCount {
-  font-size: 10px;
-  font-weight: 700;
-  color: #1d8fcf;
-  line-height: 1;
-}
-
-.lpActivityBarWrap {
-  flex: 1;
-  width: 100%;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-}
-
-.lpActivityBar {
-  width: 100%;
-  max-width: 22px;
-  min-height: 4px;
-  border-radius: 4px 4px 0 0;
-  background: rgba(29, 143, 207, 0.15);
-  transition: height 0.3s ease;
-}
-
-.lpActivityBarDone {
-  background: rgba(29, 143, 207, 0.35);
-}
-
-.lpActivityBarToday {
-  background: #1d8fcf;
-  box-shadow: 0 4px 10px rgba(29, 143, 207, 0.3);
-}
-
-.lpActivityLabel {
-  font-size: 10px;
-  color: rgba(15, 23, 42, 0.45);
-  white-space: nowrap;
-  line-height: 1;
-}
-
-.lpActivityLabelToday {
-  color: #1d8fcf;
-  font-weight: 700;
-}
-
-/* Bottom: personal progress + recent results */
-.lpBottom {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-}
-
-.lpPersonal {
-  padding: 16px 20px;
-  border-right: 1px solid rgba(0, 0, 0, 0.06);
-}
-
-.lpRecent {
-  padding: 16px 20px;
-}
-
-.lpRecentRow {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 8px 0;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
-}
-
-.lpRecentRow:last-child {
-  border-bottom: none;
-  padding-bottom: 0;
-}
-
-.lpRecentTitle {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-800);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  line-height: 1.35;
-}
-
-.lpRecentMeta {
-  font-size: 11px;
-  color: rgba(15, 23, 42, 0.45);
-  margin-top: 2px;
-}
-
-/* ── Responsive ── */
-@media (max-width: 1023px) {
-  .lpStats4 {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  .lpStatItem:nth-child(2) {
-    border-right: none;
-  }
-
-  .lpStatItem:nth-child(1),
-  .lpStatItem:nth-child(2) {
-    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-  }
-}
-
-@media (max-width: 639px) {
-  .lpMiddle {
-    grid-template-columns: 1fr;
-  }
-
-  .lpGoal {
-    border-right: none;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-  }
-
-  .lpBottom {
-    grid-template-columns: 1fr;
-  }
-
-  .lpPersonal {
-    border-right: none;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-  }
-
-  .lpStatValue {
-    font-size: 20px;
-  }
-
-  .lpBlockHeader {
-    padding: 12px 16px;
-  }
-
-  .lpStatItem {
-    padding: 14px 14px;
-    gap: 10px;
-  }
-
-  .lpGoal,
-  .lpActivity,
-  .lpPersonal,
-  .lpRecent {
-    padding: 14px 16px;
-  }
-}
 
 /* =============================================
    HEADER v2 — search bar + center column
@@ -3892,230 +3591,6 @@ body {
   font-weight: 500;
 }
 
-/* ─── HERO (span 8) — dark ink card, brand accent — strong focal point ─── */
-.bentoHero {
-  grid-column: span 8;
-  background:
-    radial-gradient(circle at 100% 0%, rgba(29, 143, 207, 0.22), transparent 55%),
-    linear-gradient(135deg, var(--ink) 0%, var(--ink-2) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  padding: 40px;
-  min-height: 220px;
-  flex-direction: row;
-  gap: 24px;
-  align-items: center;
-  color: #fff;
-  overflow: hidden;
-  box-shadow: 0 10px 30px -12px rgba(15, 23, 42, 0.3);
-}
-.bentoHero::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(circle at 90% 100%, rgba(29, 143, 207, 0.18), transparent 50%);
-  pointer-events: none;
-}
-.bentoHero:hover {
-  border-color: rgba(255, 255, 255, 0.1);
-  box-shadow: 0 14px 36px -14px rgba(15, 23, 42, 0.38);
-}
-.bentoHeroBody {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  position: relative;
-  z-index: 1;
-}
-.bentoHeroGreet {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--fs-sm);
-  color: rgba(255, 255, 255, 0.7);
-  font-weight: 500;
-}
-.bentoHeroGreet strong {
-  color: #fff;
-  font-weight: 600;
-}
-.bentoHeroTitle {
-  margin: 0;
-  font-size: var(--fs-lg);
-  font-weight: 600;
-  line-height: 1.2;
-  color: #fff;
-  letter-spacing: -0.015em;
-}
-.bentoHeroSub {
-  margin: 0;
-  font-size: var(--fs-md);
-  color: rgba(255, 255, 255, 0.72);
-  line-height: 1.6;
-  max-width: 56ch;
-}
-.bentoHeroCtas {
-  display: flex;
-  gap: 10px;
-  margin-top: 18px;
-  flex-wrap: wrap;
-}
-/* Primary: brand-blue pill — single bright entry point */
-.bentoHero .bentoHeroBtnPrimary.ant-btn {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: #fff;
-  border-radius: 10px;
-  font-weight: 500;
-  font-size: var(--fs-md);
-  height: 42px;
-  padding: 0 20px;
-}
-.bentoHero .bentoHeroBtnPrimary.ant-btn:hover {
-  background: var(--brand-strong) !important;
-  border-color: var(--brand-strong) !important;
-}
-/* Secondary: translucent outline on dark */
-.bentoHero .bentoHeroBtnGhost.ant-btn {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  color: #fff;
-  border-radius: 10px;
-  font-weight: 500;
-  font-size: var(--fs-md);
-  height: 42px;
-  padding: 0 20px;
-}
-.bentoHero .bentoHeroBtnGhost.ant-btn:hover {
-  background: rgba(255, 255, 255, 0.12) !important;
-  border-color: rgba(255, 255, 255, 0.28) !important;
-  color: #fff !important;
-}
-.bentoHeroArt {
-  position: relative;
-  width: 160px;
-  height: 160px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1;
-}
-.bentoHeroArtBlob {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle, rgba(29, 143, 207, 0.45) 0%, rgba(29, 143, 207, 0.08) 60%, transparent 100%);
-  border-radius: 50%;
-}
-.bentoHeroArtEmoji {
-  font-size: 72px;
-  line-height: 1;
-  position: relative;
-  filter: drop-shadow(0 6px 16px rgba(29, 143, 207, 0.4));
-}
-
-/* ─── PROGRESS OVERVIEW (span 4) ─── */
-.bentoOverview {
-  grid-column: span 4;
-}
-.bentoOverviewRow {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-.bentoOverviewStat {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.bentoOverviewStatIcon {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 17px;
-  flex-shrink: 0;
-  background: var(--brand-soft);
-  color: var(--brand);
-}
-/* All stat icons use the single brand tint — no rainbow */
-.bentoOverviewIconBlue,
-.bentoOverviewIconGreen,
-.bentoOverviewIconOrange {
-  background: var(--brand-soft);
-  color: var(--brand);
-}
-.bentoOverviewStatText { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.bentoOverviewStatLbl {
-  font-size: var(--fs-sm);
-  color: var(--muted);
-  font-weight: 500;
-  line-height: 1.2;
-}
-.bentoOverviewStatVal {
-  font-size: var(--fs-lg);
-  font-weight: 600;
-  color: var(--ink);
-  line-height: 1.15;
-  letter-spacing: -0.015em;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-}
-.bentoOverviewStatVal span {
-  font-size: var(--fs-sm);
-  color: var(--muted);
-  font-weight: 500;
-}
-.bentoOverviewStatValSm { font-size: var(--fs-md); font-weight: 600; }
-.bentoOverviewGoal {
-  margin-top: auto;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  row-gap: 8px;
-  column-gap: 12px;
-}
-.bentoOverviewGoalHead {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  grid-column: 1 / -1;
-  font-size: var(--fs-sm);
-  color: var(--muted);
-  font-weight: 500;
-}
-.bentoOverviewGoalHead strong {
-  color: var(--ink);
-  font-weight: 600;
-}
-.bentoOverviewGoalBar {
-  grid-column: 1;
-  height: 6px;
-  background: var(--wash);
-  border-radius: 999px;
-  overflow: hidden;
-}
-.bentoOverviewGoalBarFill {
-  height: 100%;
-  background: var(--brand);
-  border-radius: inherit;
-  transition: width 320ms ease;
-}
-.bentoOverviewGoalPct {
-  grid-column: 2;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  min-width: 36px;
-  text-align: right;
-}
 
 /* ═════════════════════════════════════════════════════════════════════════
    COMMAND PANEL — Phase 3b cleanup
@@ -4364,11 +3839,68 @@ body {
 .bentoExams {
   grid-column: span 8;
 }
-.bentoExamsGrid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+/* Horizontal slider — 2 cards per view, scroll-snap so titles don't get cropped */
+.bentoExamsSlider {
+  display: flex;
   gap: 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline) transparent;
   flex: 1 1 auto;
+  padding-bottom: 4px;
+  /* let cards' bottom shadow breathe so it doesn't get clipped on snap */
+  margin: 0 -2px;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+.bentoExamsSlider::-webkit-scrollbar { height: 6px; }
+.bentoExamsSlider::-webkit-scrollbar-track { background: transparent; }
+.bentoExamsSlider::-webkit-scrollbar-thumb {
+  background: var(--hairline);
+  border-radius: 999px;
+}
+.bentoExamsSlider .bentoExamCard {
+  /* 2 per view: half of the slider minus half of the 16px gap */
+  flex: 0 0 calc(50% - 8px);
+  scroll-snap-align: start;
+}
+/* Header row: nav buttons + "Xem tất cả" link */
+.bentoExamsHeadRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.bentoExamsNav {
+  display: inline-flex;
+  gap: 4px;
+}
+.bentoExamsNav button {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  padding: 0;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+.bentoExamsNav button:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+.bentoExamsNav button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 .bentoExamCard {
   display: flex;
@@ -4718,46 +4250,80 @@ body {
 .bentoRecentList {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   flex: 1 1 auto;
+  min-height: 0;
 }
 .bentoRecentItem {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
   border-radius: 10px;
   transition: background 120ms ease;
   text-decoration: none;
   color: inherit;
 }
 .bentoRecentItem:hover { background: var(--wash); }
-.bentoRecentBody {
-  flex: 1;
-  min-width: 0;
+.bentoRecentRow1 {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: flex-start;
+  gap: 10px;
+  justify-content: space-between;
 }
 .bentoRecentTitle {
+  flex: 1;
+  min-width: 0;
   font-size: var(--fs-md);
   font-weight: 500;
   color: var(--ink);
+  line-height: 1.4;
+  /* Allow up to 2 lines so long exam titles don't get cut mid-word */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-word;
 }
 .bentoRecentMeta {
   font-size: var(--fs-sm);
   color: var(--muted);
 }
+/* Score chip — color-coded by score band for instant readability */
+.bentoRecentChip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 10px;
+  border-radius: 999px;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.bentoRecentChipMax {
+  font-size: 9px;
+  font-weight: 500;
+  margin-left: 1px;
+  opacity: 0.75;
+}
+.bentoRecentChip-high { background: rgba(34, 197, 94, 0.12);  color: #15803d; }
+.bentoRecentChip-mid  { background: rgba(245, 158, 11, 0.16); color: #b45309; }
+.bentoRecentChip-low  { background: rgba(239, 68, 68, 0.12);  color: #b91c1c; }
+.bentoRecentChipNeutral {
+  font-size: 12px;
+  background: rgba(29, 143, 207, 0.12);
+  color: var(--brand);
+}
+/* Progress bar — full-width, color-matched to chip band */
 .bentoRecentBar {
-  height: 3px;
+  height: 5px;
   background: var(--wash);
   border-radius: 999px;
   overflow: hidden;
-  margin-top: 6px;
-  max-width: 200px;
 }
 .bentoRecentBarFill {
   height: 100%;
@@ -4765,13 +4331,21 @@ body {
   border-radius: inherit;
   transition: width 300ms ease;
 }
-.bentoRecentScore {
-  font-size: var(--fs-md);
-  font-weight: 600;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
+.bentoRecentBar-high .bentoRecentBarFill { background: #22c55e; }
+.bentoRecentBar-mid  .bentoRecentBarFill { background: #f59e0b; }
+.bentoRecentBar-low  .bentoRecentBarFill { background: #ef4444; }
+/* Foot row — pinned bottom, mirrors .bentoChartFoot exactly so the
+   two adjacent cards share the same baseline rhythm */
+.bentoRecentFoot {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+  margin-top: auto;
 }
+.bentoRecentFoot strong { font-weight: 600; color: var(--ink); }
 .bentoEmptyInline {
   text-align: center;
   padding: 32px 0;
@@ -4783,18 +4357,26 @@ body {
 .bentoChart {
   grid-column: span 4;
 }
+/* Combo chart — stacked panels: line (lượt) on top, bars (điểm) below.
+   Axis hints are rendered inside the SVG so no external legend is needed. */
 .bentoChartWrap {
   flex: 1 1 auto;
   display: flex;
   align-items: center;
-  min-height: 120px;
+  min-height: 200px;
+}
+.bentoChartWrapCombo {
+  /* SVG aspect 260:196 → ~75% of width. At ~320px tile width that's ~240px. */
+  min-height: 220px;
 }
 .bentoChartFoot {
   display: flex;
   justify-content: space-between;
   font-size: var(--fs-sm);
   color: var(--muted);
-  padding-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+  margin-top: auto;
 }
 .bentoChartFoot strong { font-weight: 600; color: var(--ink); }
 
@@ -4802,10 +4384,31 @@ body {
 .bentoTopics {
   grid-column: span 12;
 }
-.bentoTopicsGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+/* Horizontal slider — 3 cards per view, scroll-snap */
+.bentoTopicsSlider {
+  display: flex;
   gap: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline) transparent;
+  padding-bottom: 4px;
+  margin: 0 -2px;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+.bentoTopicsSlider::-webkit-scrollbar { height: 6px; }
+.bentoTopicsSlider::-webkit-scrollbar-track { background: transparent; }
+.bentoTopicsSlider::-webkit-scrollbar-thumb {
+  background: var(--hairline);
+  border-radius: 999px;
+}
+.bentoTopicsSlider .bentoTopicCard {
+  /* 3 per view: a third of the slider minus 2/3 of the 12px gap */
+  flex: 0 0 calc((100% - 24px) / 3);
+  scroll-snap-align: start;
 }
 .bentoTopicCard {
   display: flex;
@@ -4845,9 +4448,12 @@ body {
   font-weight: 500;
   color: var(--ink);
   line-height: 1.3;
+  /* Wrap up to 2 lines so long topic names aren't cut mid-word */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-word;
 }
 .bentoTopicStats {
   font-size: var(--fs-sm);
@@ -4903,7 +4509,8 @@ body {
     pointer-events: none;
   }
   .bentoHeroArtEmoji { font-size: 48px; }
-  .bentoExamsGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Topics slider: 2 per view on tablet portrait */
+  .bentoTopicsSlider .bentoTopicCard { flex: 0 0 calc((100% - 12px) / 2); }
   .bentoRecent { grid-column: span 12; }
   .bentoChart  { grid-column: span 12; }
 }
@@ -4920,7 +4527,9 @@ body {
   .bentoHeroArt { width: 80px; height: 80px; margin-top: -60px; }
   .bentoHeroArtEmoji { font-size: 38px; }
   .bentoOverviewRow { grid-template-columns: 1fr; gap: 12px; }
-  .bentoExamsGrid { grid-template-columns: 1fr; }
+  /* Sliders drop to 1 card per view on mobile so titles never get cropped */
+  .bentoExamsSlider .bentoExamCard { flex: 0 0 calc(100% - 4px); }
+  .bentoTopicsSlider .bentoTopicCard { flex: 0 0 calc(100% - 4px); }
   .bentoFilterBar { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
   .bentoPill { padding: 8px 12px; flex-shrink: 0; }
   .bentoCountdownUnit { padding: 8px 2px; }
@@ -5404,35 +5013,80 @@ body {
   transition: width 0.3s ease;
 }
 
-/* cta */
+/* cta — compact + right-aligned outline (match practice ExamCard pattern) */
 .mxCardCta {
-  display: block;
+  display: flex;
+  justify-content: flex-end;
   margin-top: auto;
   text-decoration: none;
 }
 .mxCardBtn {
-  width: 100%;
-  padding: 9px 0;
-  border-radius: 10px;
-  background: var(--brand-primary, #1d8fcf);
-  color: #fff;
+  padding: 7px 14px;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--brand-primary, #1d8fcf);
   font-size: 13.5px;
   font-weight: 600;
-  border: none;
+  border: 1px solid var(--brand-primary, #1d8fcf);
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
-  transition: background 0.15s ease, opacity 0.15s ease;
+  transition:
+    transform 180ms ease,
+    box-shadow 180ms ease,
+    background 160ms ease,
+    color 160ms ease;
 }
 .mxCardBtn:hover:not(:disabled) {
-  background: #1678b3;
+  background: var(--brand-primary, #1d8fcf);
+  color: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(29, 143, 207, 0.22);
 }
 .mxCardBtnDisabled {
-  background: rgba(15, 23, 42, 0.06) !important;
+  background: rgba(15, 23, 42, 0.04) !important;
   color: rgba(15, 23, 42, 0.35) !important;
+  border-color: rgba(15, 23, 42, 0.10) !important;
   cursor: not-allowed;
+}
+
+/* ──────────────────────────────────────────────────────────────────────
+   GLOBAL BUTTON HOVER — applies to every AntD <Button> across the app.
+   AntD's default hover is too subtle (only color shift); add a soft
+   1px lift + tinted shadow so all buttons have a tactile, consistent
+   "press affordance". Disabled / loading states are explicitly excluded.
+   ────────────────────────────────────────────────────────────────────── */
+.ant-btn {
+  transition:
+    transform 180ms ease,
+    box-shadow 180ms ease,
+    background 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease !important;
+}
+.ant-btn:not(:disabled):not(.ant-btn-disabled):not(.ant-btn-loading):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.10);
+}
+/* Stronger brand-tinted lift for primary CTAs */
+.ant-btn-primary:not(:disabled):not(.ant-btn-disabled):not(.ant-btn-loading):hover {
+  box-shadow: 0 8px 22px rgba(29, 143, 207, 0.28);
+}
+/* Subtler lift for text/link buttons (no background to reflect light) */
+.ant-btn-text:not(:disabled):not(.ant-btn-disabled):hover,
+.ant-btn-link:not(:disabled):not(.ant-btn-disabled):hover {
+  transform: none;
+  box-shadow: none;
+}
+/* Reset on active/press — quick sink to give pressed feedback */
+.ant-btn:not(:disabled):not(.ant-btn-disabled):active {
+  transform: translateY(0);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.10);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ant-btn { transition: background 160ms ease, color 160ms ease !important; }
+  .ant-btn:not(:disabled):hover { transform: none !important; }
 }
 
 /* ── empty / loading ── */

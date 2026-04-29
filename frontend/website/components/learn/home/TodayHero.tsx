@@ -26,7 +26,7 @@ import {
 } from '@ant-design/icons';
 import { Button } from 'antd';
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 
 // ── Inputs (caller resolves all data) ────────────────────────────────────────
 
@@ -171,7 +171,23 @@ function pickAction(state: TodayHeroInput): ActionShape {
 // ── Component ────────────────────────────────────────────────────────────────
 
 export function TodayHero(props: TodayHeroInput) {
-  const action = pickAction(props);
+  // Memoize on the data inputs that drive the state machine — `pickAction`
+  // is pure but allocates JSX (icons), so re-running on every parent render
+  // creates fresh React elements unnecessarily.
+  const action = useMemo(
+    () => pickAction(props),
+    // Flat deps — only the fields pickAction reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      props.inProgress?.attemptId,
+      props.weakTopic?.topicId,
+      props.weakTopic?.accuracy,
+      props.quickTest?.state,
+      props.streakDays,
+      props.hasActivityToday,
+      props.newExam?.id,
+    ],
+  );
   const greeting = greetingForHour();
   const palette = getPalette(action.variant);
 

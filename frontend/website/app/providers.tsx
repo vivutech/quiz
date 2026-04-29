@@ -21,6 +21,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <ConfigProvider
         locale={viVN}
         theme={{
+          // CSS Variable mode (antd ≥5.13). Emits theme tokens as CSS
+          // custom properties instead of per-component runtime style
+          // injection. Eliminates the "[Ant Design CSS-in-JS] You are
+          // registering a cleanup function after unmount" warning that
+          // races when conditional Tag/Card subtrees mount→unmount in
+          // StrictMode (Next.js 16 dev). See:
+          // https://ant.design/docs/react/css-variables
+          cssVar: true,
+          hashed: false,
           token: {
             colorPrimary: '#1d8fcf',
             colorInfo: '#2eabe2',

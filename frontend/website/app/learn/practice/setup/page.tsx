@@ -160,14 +160,14 @@ export default function PracticeSetupPage() {
 
   if (loading) {
     return (
-      <PageShell width="narrow">
+      <PageShell>
         <LoadingPlaceholder size="lg" />
       </PageShell>
     );
   }
 
   return (
-    <PageShell width="narrow">
+    <PageShell>
       <PageHero
         back={{ href: '/learn/practice', label: 'Ôn luyện' }}
         icon={<PlayCircleOutlined />}

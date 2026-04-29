@@ -49,3 +49,24 @@ export const ATTEMPT_STATUS_VI: Record<string, string> = {
 export function attemptStatusLabel(s: string): string {
   return ATTEMPT_STATUS_VI[s] ?? s;
 }
+
+/**
+ * Bài thi cũ còn thời gian không?
+ *
+ * Status === 'IN_PROGRESS' không đủ — BE có thể chưa kịp auto-expire.
+ * Compute deadline locally để FE không funnel user vào attempt đã chết.
+ *
+ *  - timeLimitMins == null/0 (open-ended) → coi như còn (không tự đóng)
+ *  - else                                 → now < startTime + timeLimit phút
+ */
+export function isAttemptStillActive(args: {
+  startTime: string;
+  timeLimitMins?: number | null;
+}): boolean {
+  const limit = args.timeLimitMins;
+  if (limit == null || limit <= 0) return true;
+  const start = new Date(args.startTime).getTime();
+  if (!Number.isFinite(start)) return true;
+  const deadline = start + limit * 60_000;
+  return Date.now() < deadline;
+}

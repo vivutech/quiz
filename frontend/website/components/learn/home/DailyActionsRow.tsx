@@ -1,340 +1,561 @@
 'use client';
 
 /**
- * DailyActionsRow — always-visible daily quick shortcuts on the home dashboard.
+ * DailyActionsRow — 2-column home panel below TodayHero.
  *
- * Sits BELOW the TodayHero. While TodayHero shows ONE smart contextual CTA
- * (resume/weak/quick-test/streak/new-exam picked by state machine), this row
- * shows persistent quick-launch shortcuts:
+ * Layout (per user spec):
+ *   ┌─────────────────────────┐  ┌──────────────────────────┐
+ *   │ 📚 Ôn nhanh 10 câu     │  │ Tiến độ tổng quan       │
+ *   │   (action shortcut)    │  │   3 stats + weekly goal │
+ *   └─────────────────────────┘  └──────────────────────────┘
  *
- *   [⚡ Quick Test (3 states)] [📚 Ôn nhanh 10 câu] [🔁 Ôn câu sai (if count > 0)]
+ * Quick Test is intentionally NOT here — it lives in the TodayHero state
+ * machine (priority 3). Surfacing it twice on the same fold was redundant.
  *
- * Built with the Phase 1 design tokens (--accent-warm, --brand-primary, etc).
- * Replaces the old qtWidget* / practice10* / dailyActionsRow CSS classes that
- * were removed in Phase 5 cleanup.
+ * Built with Phase 1 design tokens. Replaces the old qtWidget- and
+ * practice10- prefixed CSS classes that were removed in Phase 5 cleanup.
  */
 
-import { RightOutlined } from '@ant-design/icons';
+import {
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  FileTextOutlined,
+  ReadOutlined,
+  RightOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons';
 import Link from 'next/link';
-import type { CSSProperties, ReactNode } from 'react';
+import type { FocusEvent, MouseEvent, ReactNode } from 'react';
 
-export type QuickTestState =
-  | { state: 'notStarted' }
-  | { state: 'inProgress'; sessionId: string }
-  | {
-      state: 'completed';
-      sessionId: string;
-      correctCount: number;
-      totalQuestions: number;
-      bonusXp: number;
-    }
-  | null;
-
-interface DailyActionsRowProps {
-  quickTest: QuickTestState;
-  /** Optional: number of questions due for spaced-repetition review today.
-   *  When > 0, render a 3rd card linking to /learn/practice/review-wrong. */
-  wrongReviewCount?: number;
+/** Card hover/focus helpers. Both mouse hover AND keyboard focus trigger the
+ *  same lift effect — without onFocus, tab-navigated users got no
+ *  affordance that the card was active. */
+function liftCardActive(e: MouseEvent<HTMLAnchorElement> | FocusEvent<HTMLAnchorElement>) {
+  e.currentTarget.style.boxShadow = 'var(--shadow-raised)';
+  e.currentTarget.style.transform = 'translateY(-1px)';
+  e.currentTarget.style.borderColor = 'rgba(29, 143, 207, 0.45)';
+}
+function liftCardRest(e: MouseEvent<HTMLAnchorElement> | FocusEvent<HTMLAnchorElement>) {
+  e.currentTarget.style.boxShadow = 'var(--shadow-flat)';
+  e.currentTarget.style.transform = 'translateY(0)';
+  e.currentTarget.style.borderColor = 'var(--border-subtle)';
 }
 
-export function DailyActionsRow({ quickTest, wrongReviewCount }: DailyActionsRowProps) {
+interface DailyActionsRowProps {
+  /** Number of practice attempts completed by user (lifetime / aggregate). */
+  completedCount: number;
+  /** Average accuracy percentage 0-100, or null if no completed attempts. */
+  avgAccuracyPercent: number | null;
+  /** Total time spent learning, pre-formatted (e.g. "21m" / "2h 30m"). */
+  timeSpentLabel: string;
+  /** Practice attempts done this week (Mon → Sun). */
+  weeklyDone: number;
+  /** Weekly goal target (e.g. 5). */
+  weeklyGoal: number;
+}
+
+export function DailyActionsRow({
+  completedCount,
+  avgAccuracyPercent,
+  timeSpentLabel,
+  weeklyDone,
+  weeklyGoal,
+}: DailyActionsRowProps) {
   return (
     <section
-      aria-label="Hành động nhanh hôm nay"
+      aria-label="Hành động nhanh + Tiến độ tổng quan"
       style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
         gap: 'var(--space-3)',
         marginBottom: 'var(--space-6)',
       }}
     >
-      {/* Quick Test — 3 states */}
-      {(!quickTest || quickTest.state === 'notStarted') && (
-        <ActionCard
-          href="/learn/quick-test"
-          variant="warm"
-          icon="⚡"
-          title="Quick Test hôm nay"
-          badge="MỚI"
-          subtitle={
-            <>
-              5 câu · 60s · tối đa <strong>+50 XP</strong>
-            </>
-          }
-          cta="Bắt đầu"
-        />
-      )}
-
-      {quickTest?.state === 'inProgress' && (
-        <ActionCard
-          href={`/learn/quick-test/run/${quickTest.sessionId}`}
-          variant="warm-strong"
-          icon="⚡"
-          title="Quick Test chưa kết thúc"
-          subtitle="Đồng hồ vẫn chạy — quay lại ngay!"
-          cta="Tiếp tục"
-        />
-      )}
-
-      {quickTest?.state === 'completed' && (
-        <ActionCard
-          href={`/learn/quick-test/result/${quickTest.sessionId}`}
-          variant="success"
-          icon="✅"
-          title="Quick Test xong hôm nay"
-          score={`${quickTest.correctCount}/${quickTest.totalQuestions}`}
-          subtitle={`+${quickTest.bonusXp} XP · Reset 0h ngày mai 🌙`}
-          cta="Xem chi tiết"
-          ctaVariant="ghost"
-        />
-      )}
-
-      {/* Ôn nhanh 10 câu — always available */}
-      <ActionCard
-        href="/learn/practice/setup?totalQuestions=10"
-        variant="brand"
-        icon="📚"
-        title="Ôn nhanh 10 câu"
-        badge="KHÔNG GIỚI HẠN"
-        subtitle="Chọn chủ đề bạn quan tâm · chấm + giải thích từng câu"
-        cta="Tạo phiên"
+      <Practice10Card />
+      <OverviewCard
+        completedCount={completedCount}
+        avgAccuracyPercent={avgAccuracyPercent}
+        timeSpentLabel={timeSpentLabel}
+        weeklyDone={weeklyDone}
+        weeklyGoal={weeklyGoal}
       />
-
-      {/* Ôn câu sai — only render if there's something to review */}
-      {wrongReviewCount != null && wrongReviewCount > 0 && (
-        <ActionCard
-          href="/learn/practice/review-wrong"
-          variant="danger"
-          icon="🔁"
-          title="Ôn câu sai"
-          badge={`${wrongReviewCount} CÂU`}
-          subtitle="Spaced repetition — câu sai quay lại đến khi thuộc"
-          cta="Ôn lại"
-        />
-      )}
     </section>
   );
 }
 
-// ── Internal card primitive ──────────────────────────────────────────────────
+// ── Card 1: Ôn nhanh 10 câu ──────────────────────────────────────────────────
 
-type CardVariant = 'warm' | 'warm-strong' | 'success' | 'brand' | 'danger';
-
-interface ActionCardProps {
-  href: string;
-  variant: CardVariant;
-  icon: string;
-  title: string;
-  badge?: string;
-  score?: string;
-  subtitle: ReactNode;
-  cta: string;
-  ctaVariant?: 'solid' | 'ghost';
-}
-
-function ActionCard({
-  href,
-  variant,
-  icon,
-  title,
-  badge,
-  score,
-  subtitle,
-  cta,
-  ctaVariant = 'solid',
-}: ActionCardProps) {
-  const palette = getPalette(variant);
-
-  const cardStyle: CSSProperties = {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--space-3)',
-    padding: 'var(--space-4) var(--space-4)',
-    borderRadius: 'var(--radius-lg)',
-    background: palette.bg,
-    border: `1px solid ${palette.border}`,
-    boxShadow: 'var(--shadow-flat)',
-    textDecoration: 'none',
-    color: 'inherit',
-    transition: `box-shadow var(--duration-base) var(--ease-out),
-                 transform var(--duration-base) var(--ease-out),
-                 border-color var(--duration-base) var(--ease-out)`,
-    position: 'relative',
-    overflow: 'hidden',
-    minHeight: 84,
-  };
-
-  const ctaStyle: CSSProperties =
-    ctaVariant === 'ghost'
-      ? {
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 6,
-          background: 'rgba(255, 255, 255, 0.7)',
-          color: palette.accent,
-          fontSize: 'var(--text-body)',
-          fontWeight: 700,
-          padding: '8px 14px',
-          borderRadius: 'var(--radius-md)',
-          border: `1px solid ${palette.border}`,
-          flexShrink: 0,
-          whiteSpace: 'nowrap',
-        }
-      : {
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 6,
-          background: palette.accent,
-          color: '#fff',
-          fontSize: 'var(--text-body)',
-          fontWeight: 700,
-          padding: '10px 16px',
-          borderRadius: 'var(--radius-md)',
-          flexShrink: 0,
-          whiteSpace: 'nowrap',
-        };
-
+function Practice10Card() {
   return (
     <Link
-      href={href}
-      style={cardStyle}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.boxShadow = 'var(--shadow-raised)';
-        e.currentTarget.style.transform = 'translateY(-1px)';
-        e.currentTarget.style.borderColor = palette.accent;
+      href="/learn/practice/setup?totalQuestions=10"
+      style={{
+        position: 'relative',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 10,
+        padding: '12px 16px 14px',
+        borderRadius: 'var(--radius-lg)',
+        background: 'var(--surface-base)',
+        border: '1px solid var(--border-subtle)',
+        boxShadow: 'var(--shadow-flat)',
+        overflow: 'hidden',
+        textDecoration: 'none',
+        color: 'inherit',
+        transition: `box-shadow var(--duration-base) var(--ease-out),
+                     transform var(--duration-base) var(--ease-out),
+                     border-color var(--duration-base) var(--ease-out)`,
       }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.boxShadow = 'var(--shadow-flat)';
-        e.currentTarget.style.transform = 'translateY(0)';
-        e.currentTarget.style.borderColor = palette.border;
-      }}
+      onMouseEnter={liftCardActive}
+      onMouseLeave={liftCardRest}
+      onFocus={liftCardActive}
+      onBlur={liftCardRest}
     >
+      {/* Decorative top stripe — pure brand (action card) */}
       <div
         aria-hidden
         style={{
-          width: 44,
-          height: 44,
-          borderRadius: 'var(--radius-md)',
-          background: 'rgba(255, 255, 255, 0.85)',
-          display: 'inline-flex',
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 3,
+          background:
+            'linear-gradient(90deg, var(--brand-primary) 0%, var(--brand-primary-light) 100%)',
+          opacity: 0.85,
+        }}
+      />
+
+      {/* Eyebrow — same family as OverviewCard / TodayHero */}
+      <div
+        style={{
+          display: 'flex',
           alignItems: 'center',
-          justifyContent: 'center',
-          fontSize: 22,
-          flexShrink: 0,
-          boxShadow: 'var(--shadow-flat)',
+          justifyContent: 'space-between',
+          gap: 8,
         }}
       >
-        {icon}
-      </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div
+        <span
           style={{
-            display: 'flex',
+            fontSize: 11,
+            lineHeight: '14px',
+            fontWeight: 700,
+            letterSpacing: 1.4,
+            textTransform: 'uppercase',
+            color: 'var(--brand-primary)',
+          }}
+        >
+          Ôn luyện nhanh
+        </span>
+        <span
+          style={{
+            background: 'var(--brand-primary-soft)',
+            color: 'var(--brand-primary)',
+            fontSize: 9,
+            fontWeight: 700,
+            padding: '2px 7px',
+            borderRadius: 'var(--radius-sm)',
+            letterSpacing: 0.5,
+            border: '1px solid rgba(29, 143, 207, 0.20)',
+          }}
+        >
+          KHÔNG GIỚI HẠN
+        </span>
+      </div>
+
+      {/* 3 spec columns — mirrors Overview KPI rhythm */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+          gap: 10,
+        }}
+      >
+        <Spec icon={<ReadOutlined />} label="Số câu" value="10" unit="câu" />
+        <Spec icon={<ClockCircleOutlined />} label="Thời gian" value="~12" unit="phút" />
+        <Spec
+          icon={<ThunderboltOutlined />}
+          label="Phần thưởng"
+          value="+30"
+          unit="XP"
+          valueColor="var(--accent-warm)"
+        />
+      </div>
+
+      {/* Hairline divider */}
+      <div style={{ height: 1, background: 'var(--ink-100)', margin: '2px -2px 0' }} aria-hidden />
+
+      {/* Footer: subtitle + CTA */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          flexWrap: 'wrap',
+        }}
+      >
+        <span
+          style={{
+            fontSize: 'var(--text-caption)',
+            lineHeight: '16px',
+            color: 'var(--ink-500)',
+            minWidth: 0,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
+          Chọn chủ đề bạn quan tâm · chấm + giải thích
+        </span>
+        <span
+          style={{
+            display: 'inline-flex',
             alignItems: 'center',
-            gap: 'var(--space-2)',
-            flexWrap: 'wrap',
-            marginBottom: 2,
+            gap: 5,
+            background: 'var(--brand-primary)',
+            color: '#fff',
+            fontSize: 'var(--text-caption)',
+            fontWeight: 700,
+            padding: '6px 12px',
+            borderRadius: 'var(--radius-md)',
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
           }}
         >
-          <span
-            style={{
-              fontSize: 'var(--text-h3)',
-              lineHeight: 'var(--text-h3-lh)',
-              fontWeight: 700,
-              color: palette.titleColor,
-            }}
-          >
-            {title}
-          </span>
-          {badge && (
-            <span
-              style={{
-                background: palette.accent,
-                color: '#fff',
-                fontSize: 10,
-                fontWeight: 700,
-                padding: '2px 7px',
-                borderRadius: 'var(--radius-sm)',
-                letterSpacing: 0.5,
-              }}
-            >
-              {badge}
-            </span>
-          )}
-          {score && (
-            <span
-              style={{
-                background: 'var(--accent-success)',
-                color: '#fff',
-                fontSize: 11,
-                fontWeight: 700,
-                padding: '3px 9px',
-                borderRadius: 'var(--radius-sm)',
-                letterSpacing: 0.3,
-              }}
-            >
-              {score}
-            </span>
-          )}
-        </div>
-        <div
-          style={{
-            fontSize: 'var(--text-body)',
-            lineHeight: '20px',
-            color: palette.subtitleColor,
-          }}
-        >
-          {subtitle}
-        </div>
-      </div>
-      <div style={ctaStyle}>
-        {cta} <RightOutlined />
+          Tạo phiên <RightOutlined />
+        </span>
       </div>
     </Link>
   );
 }
 
-function getPalette(v: CardVariant) {
-  switch (v) {
-    case 'warm':
-      return {
-        bg: 'linear-gradient(135deg, #fef3c7 0%, #fed7aa 100%)',
-        border: 'rgba(245, 158, 11, 0.30)',
-        accent: 'var(--accent-warm)',
-        titleColor: 'var(--ink-900)',
-        subtitleColor: '#a16207',
-      };
-    case 'warm-strong':
-      return {
-        bg: 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
-        border: '#f59e0b',
-        accent: '#d97706',
-        titleColor: 'var(--ink-900)',
-        subtitleColor: '#a16207',
-      };
-    case 'success':
-      return {
-        bg: 'linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%)',
-        border: '#86efac',
-        accent: 'var(--accent-success)',
-        titleColor: 'var(--ink-900)',
-        subtitleColor: '#15803d',
-      };
-    case 'brand':
-      return {
-        bg: 'linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%)',
-        border: 'rgba(29, 143, 207, 0.30)',
-        accent: 'var(--brand-primary)',
-        titleColor: 'var(--ink-900)',
-        subtitleColor: '#1e7bb0',
-      };
-    case 'danger':
-      return {
-        bg: 'linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%)',
-        border: 'rgba(220, 38, 38, 0.25)',
-        accent: 'var(--accent-danger)',
-        titleColor: 'var(--ink-900)',
-        subtitleColor: '#b91c1c',
-      };
-  }
+interface SpecProps {
+  icon: ReactNode;
+  label: string;
+  value: ReactNode;
+  unit?: string;
+  valueColor?: string;
 }
+
+function Spec({ icon, label, value, unit, valueColor }: SpecProps) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+      <div
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 5,
+          fontSize: 10,
+          lineHeight: '14px',
+          fontWeight: 600,
+          letterSpacing: 0.8,
+          textTransform: 'uppercase',
+          color: 'var(--ink-500)',
+        }}
+      >
+        <span
+          aria-hidden
+          style={{
+            color: 'var(--brand-primary)',
+            fontSize: 11,
+            display: 'inline-flex',
+            alignItems: 'center',
+          }}
+        >
+          {icon}
+        </span>
+        {label}
+      </div>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'baseline',
+          gap: 3,
+          fontSize: 22,
+          lineHeight: '26px',
+          fontWeight: 800,
+          letterSpacing: '-0.02em',
+          color: valueColor ?? 'var(--ink-900)',
+          fontVariantNumeric: 'tabular-nums',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+        }}
+      >
+        {value}
+        {unit && (
+          <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--ink-500)', letterSpacing: 0 }}>
+            {unit}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── Card 2: Tiến độ tổng quan ────────────────────────────────────────────────
+
+interface OverviewCardProps {
+  completedCount: number;
+  avgAccuracyPercent: number | null;
+  timeSpentLabel: string;
+  weeklyDone: number;
+  weeklyGoal: number;
+}
+
+function OverviewCard({
+  completedCount,
+  avgAccuracyPercent,
+  timeSpentLabel,
+  weeklyDone,
+  weeklyGoal,
+}: OverviewCardProps) {
+  const weeklyPct = Math.min(100, Math.round((weeklyDone / Math.max(1, weeklyGoal)) * 100));
+  const goalReached = weeklyPct >= 100;
+
+  return (
+    <Link
+      href="/learn/results"
+      style={{
+        position: 'relative',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 10,
+        padding: '12px 16px 14px',
+        borderRadius: 'var(--radius-lg)',
+        background: 'var(--surface-base)',
+        border: '1px solid var(--border-subtle)',
+        boxShadow: 'var(--shadow-flat)',
+        overflow: 'hidden',
+        textDecoration: 'none',
+        color: 'inherit',
+        transition: `box-shadow var(--duration-base) var(--ease-out),
+                     transform var(--duration-base) var(--ease-out),
+                     border-color var(--duration-base) var(--ease-out)`,
+      }}
+      onMouseEnter={liftCardActive}
+      onMouseLeave={liftCardRest}
+      onFocus={liftCardActive}
+      onBlur={liftCardRest}
+    >
+      {/* Decorative top stripe — editorial brand accent (matches TodayHero eyebrow) */}
+      <div
+        aria-hidden
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 3,
+          background:
+            'linear-gradient(90deg, var(--brand-primary) 0%, var(--brand-primary-light) 50%, var(--accent-success) 100%)',
+          opacity: 0.85,
+        }}
+      />
+
+      {/* Eyebrow micro-label — same family as TodayHero/PageHero eyebrows */}
+      <div
+        style={{
+          fontSize: 11,
+          lineHeight: '14px',
+          fontWeight: 700,
+          letterSpacing: 1.4,
+          textTransform: 'uppercase',
+          color: 'var(--brand-primary)',
+        }}
+      >
+        Tiến độ tổng quan
+      </div>
+
+      {/* 3 KPI columns — big numbers, tiny uppercase labels */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+          gap: 10,
+        }}
+      >
+        <Kpi icon={<FileTextOutlined />} label="Làm bài" value={completedCount} unit="đề" />
+        <Kpi
+          icon={<CheckCircleOutlined />}
+          label="Đúng"
+          value={avgAccuracyPercent != null ? avgAccuracyPercent : '—'}
+          unit={avgAccuracyPercent != null ? '%' : ''}
+          valueColor={
+            avgAccuracyPercent == null
+              ? undefined
+              : avgAccuracyPercent >= 70
+              ? 'var(--accent-success)'
+              : avgAccuracyPercent >= 50
+              ? '#a16207'
+              : 'var(--accent-danger)'
+          }
+        />
+        <Kpi icon={<ClockCircleOutlined />} label="Thời gian" value={timeSpentLabel} />
+      </div>
+
+      {/* Hairline divider */}
+      <div style={{ height: 1, background: 'var(--ink-100)', margin: '2px -2px 0' }} aria-hidden />
+
+      {/* Weekly goal: label/value on top, slim bar with % chip on right */}
+      <div>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'baseline',
+            justifyContent: 'space-between',
+            gap: 8,
+            marginBottom: 6,
+          }}
+        >
+          <span
+            style={{
+              fontSize: 11,
+              fontWeight: 600,
+              letterSpacing: 0.8,
+              textTransform: 'uppercase',
+              color: 'var(--ink-500)',
+            }}
+          >
+            Mục tiêu tuần
+          </span>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'baseline',
+              gap: 6,
+              fontSize: 'var(--text-caption)',
+              lineHeight: '16px',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            <strong style={{ color: 'var(--ink-900)', fontSize: 13 }}>
+              {weeklyDone}
+              <span style={{ color: 'var(--ink-400)', fontWeight: 500 }}>/{weeklyGoal}</span>
+            </strong>
+            <span style={{ color: 'var(--ink-500)' }}>đề</span>
+            <span
+              style={{
+                marginLeft: 4,
+                background: goalReached ? 'var(--accent-success)' : 'var(--brand-primary)',
+                color: '#fff',
+                fontSize: 10,
+                fontWeight: 700,
+                padding: '2px 7px',
+                borderRadius: 'var(--radius-sm)',
+              }}
+            >
+              {weeklyPct}%
+            </span>
+          </span>
+        </div>
+
+        {/* Slim segmented bar — 1 segment per goal-unit; filled = done.
+            Defensive: if a caller passes weeklyGoal <= 0 we'd end up with
+            `repeat(0, 1fr)` which is invalid CSS — fall back to 1 segment. */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: `repeat(${Math.max(1, weeklyGoal)}, 1fr)`,
+            gap: 3,
+          }}
+          role="progressbar"
+          aria-valuenow={weeklyPct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          {Array.from({ length: weeklyGoal }).map((_, i) => {
+            const filled = i < weeklyDone;
+            return (
+              <div
+                key={i}
+                style={{
+                  height: 6,
+                  borderRadius: 999,
+                  background: filled
+                    ? goalReached
+                      ? 'var(--accent-success)'
+                      : 'var(--brand-primary)'
+                    : 'var(--ink-100)',
+                  transition: `background var(--duration-slow) var(--ease-out) ${i * 30}ms`,
+                }}
+              />
+            );
+          })}
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+interface KpiProps {
+  icon: ReactNode;
+  label: string;
+  value: ReactNode;
+  unit?: string;
+  valueColor?: string;
+}
+
+function Kpi({ icon, label, value, unit, valueColor }: KpiProps) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+      <div
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 5,
+          fontSize: 10,
+          lineHeight: '14px',
+          fontWeight: 600,
+          letterSpacing: 0.8,
+          textTransform: 'uppercase',
+          color: 'var(--ink-500)',
+        }}
+      >
+        <span
+          aria-hidden
+          style={{
+            color: 'var(--brand-primary)',
+            fontSize: 11,
+            display: 'inline-flex',
+            alignItems: 'center',
+          }}
+        >
+          {icon}
+        </span>
+        {label}
+      </div>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'baseline',
+          gap: 3,
+          fontSize: 22,
+          lineHeight: '26px',
+          fontWeight: 800,
+          letterSpacing: '-0.02em',
+          color: valueColor ?? 'var(--ink-900)',
+          fontVariantNumeric: 'tabular-nums',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+        }}
+      >
+        {value}
+        {unit && (
+          <span
+            style={{
+              fontSize: 11,
+              fontWeight: 500,
+              color: 'var(--ink-500)',
+              letterSpacing: 0,
+            }}
+          >
+            {unit}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+

@@ -29,6 +29,9 @@ import type { CSSProperties, ReactNode } from 'react';
 export type PageHeroVariant = 'default' | 'accent' | 'warm';
 
 interface PageHeroProps {
+  /** Back link. `href` must be an internal route starting with `/` —
+   *  external URLs and pseudo-protocols (javascript:, data:) are rejected
+   *  to prevent caller bugs from creating unexpected navigation. */
   back?: { href: string; label?: string };
   icon?: ReactNode;
   eyebrow?: string;
@@ -39,6 +42,14 @@ interface PageHeroProps {
   variant?: PageHeroVariant;
   className?: string;
   style?: CSSProperties;
+}
+
+/** Only allow internal routes for the back button. Returns null for any
+ *  href that's empty, external (http://...), or a pseudo-protocol. */
+function safeBackHref(href: string | undefined): string | null {
+  if (!href || typeof href !== 'string') return null;
+  if (!href.startsWith('/') || href.startsWith('//')) return null;
+  return href;
 }
 
 export function PageHero({
@@ -53,12 +64,13 @@ export function PageHero({
   style,
 }: PageHeroProps) {
   const variantStyles = getVariantStyles(variant);
+  const backHref = back ? safeBackHref(back.href) : null;
 
   return (
     <header className={className} style={{ marginBottom: 'var(--space-6)', ...style }}>
-      {back && (
+      {back && backHref && (
         <div style={{ marginBottom: 'var(--space-3)' }}>
-          <Link href={back.href} style={{ textDecoration: 'none' }}>
+          <Link href={backHref} style={{ textDecoration: 'none' }}>
             <Button type="text" icon={<ArrowLeftOutlined />} size="small">
               {back.label ?? 'Quay lại'}
             </Button>
@@ -118,7 +130,7 @@ export function PageHero({
             style={{
               margin: 0,
               fontSize: 'var(--text-h1)',
-              lineHeight: 'var(--text-h1-lh) / 1' as unknown as string,
+              lineHeight: 'var(--text-h1-lh)',
               color: variantStyles.titleColor,
               fontWeight: 700,
               letterSpacing: '-0.01em',

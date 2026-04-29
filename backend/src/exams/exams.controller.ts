@@ -21,6 +21,7 @@ import { AddExamQuestionDto } from './dto/add-exam-question.dto';
 import { CreateExamDto } from './dto/create-exam.dto';
 import { CreateExamSectionDto } from './dto/create-section.dto';
 import { CreateQuestionGroupDto } from './dto/create-question-group.dto';
+import { CreateUserCustomExamDto } from './dto/create-user-custom-exam.dto';
 import { PatchQuestionGroupDto } from './dto/patch-question-group.dto';
 import { UpdateExamDto } from './dto/update-exam.dto';
 import { UpdateExamSectionDto } from './dto/update-section.dto';
@@ -66,15 +67,7 @@ export class ExamsController {
   })
   createUserCustom(
     @CurrentUser('id') userId: string,
-    @Body()
-    dto: {
-      title: string;
-      description?: string;
-      questionIds: string[];
-      timeLimitMins?: number | null;
-      revealAnswersAfterSubmit?: boolean;
-      visibility?: 'PRIVATE' | 'DEPARTMENT' | 'PUBLIC';
-    },
+    @Body() dto: CreateUserCustomExamDto,
   ) {
     return this.exams.createUserCustomExam({ ...dto, userId });
   }

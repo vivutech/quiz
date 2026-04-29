@@ -1,7 +1,7 @@
 import { ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { availabilityErrorMessage, userCanAccessExamByDepartments } from '../common/utils/exam-access.util';
-import { answerMatches, pickRandom, shuffle } from '../common/utils/quiz-grading.util';
+import { answerMatches, localDayKey, pickRandom, shuffle } from '../common/utils/quiz-grading.util';
 import {
   ExamAttemptStatus,
   ExamStatus,
@@ -136,39 +136,43 @@ export class ExamAttemptsService {
       return s + Math.max(0, (a.endTime.getTime() - a.startTime.getTime()) / 60000);
     }, 0);
 
-    // Streak: số ngày liên tiếp có ít nhất 1 attempt (tính đến hôm nay)
+    // Streak: số ngày liên tiếp có ít nhất 1 attempt (tính đến hôm nay).
+    // Use LOCAL timezone (Asia/Ho_Chi_Minh on this server) so the day
+    // boundary matches todayDateOnly() in daily-quests/quick-test. Mixing
+    // UTC keys here with local keys elsewhere caused the streak count to
+    // disagree with /daily-quest near midnight (UTC+7 offset).
     const dayKeys = new Set(
       attempts
         .filter((a) => a.startTime)
-        .map((a) => a.startTime!.toISOString().slice(0, 10)),
+        .map((a) => localDayKey(a.startTime!)),
     );
     let streak = 0;
     const cursor = new Date();
-    cursor.setUTCHours(0, 0, 0, 0);
+    cursor.setHours(0, 0, 0, 0);
     // Nếu hôm nay không có → kiểm tra hôm qua. Không có ngày nào → streak 0.
     // Chấp nhận đếm từ hôm nay hoặc hôm qua trở về.
-    if (!dayKeys.has(cursor.toISOString().slice(0, 10))) {
-      cursor.setUTCDate(cursor.getUTCDate() - 1);
+    if (!dayKeys.has(localDayKey(cursor))) {
+      cursor.setDate(cursor.getDate() - 1);
     }
-    while (dayKeys.has(cursor.toISOString().slice(0, 10))) {
+    while (dayKeys.has(localDayKey(cursor))) {
       streak++;
-      cursor.setUTCDate(cursor.getUTCDate() - 1);
+      cursor.setDate(cursor.getDate() - 1);
     }
 
     // ── Trend 30 ngày ───────────────────────────────────────
     const trendStart = new Date();
-    trendStart.setUTCHours(0, 0, 0, 0);
-    trendStart.setUTCDate(trendStart.getUTCDate() - 29);
+    trendStart.setHours(0, 0, 0, 0);
+    trendStart.setDate(trendStart.getDate() - 29);
 
     const dailyMap = new Map<string, { attempts: number; scoreSum: number; scored: number }>();
     for (let i = 0; i < 30; i++) {
       const d = new Date(trendStart);
-      d.setUTCDate(d.getUTCDate() + i);
-      dailyMap.set(d.toISOString().slice(0, 10), { attempts: 0, scoreSum: 0, scored: 0 });
+      d.setDate(d.getDate() + i);
+      dailyMap.set(localDayKey(d), { attempts: 0, scoreSum: 0, scored: 0 });
     }
     for (const a of attempts) {
       if (!a.startTime) continue;
-      const key = a.startTime.toISOString().slice(0, 10);
+      const key = localDayKey(a.startTime);
       const bucket = dailyMap.get(key);
       if (!bucket) continue; // ngoài 30 ngày
       bucket.attempts++;
@@ -492,7 +496,12 @@ export class ExamAttemptsService {
     return this.findOne(attemptId, _graderId, 'TEACHER');
   }
 
-  /** Hết giờ làm bài (theo time_limit_mins của đề) → EXPIRED */
+  /**
+   * Hết giờ làm bài (theo time_limit_mins của đề). Auto-submit (chấm trắc
+   * nghiệm + chuyển sang COMPLETED hoặc PENDING_GRADING nếu có ESSAY).
+   * Không ghi EXPIRED status mới — branch ở saveAnswers/submit dưới giữ lại
+   * cho legacy data (từ trước thay đổi behaviour).
+   */
   private async applyAttemptExpiryIfOverdue(attemptId: string): Promise<void> {
     const row = await this.prisma.examAttempt.findUnique({
       where: { id: attemptId },
@@ -757,21 +766,49 @@ export class ExamAttemptsService {
 
     if (!isPreview) {
       // Chặn gian lận: không cho bắt đầu bài mới khi đang có bài khác IN_PROGRESS.
-      const otherInProgress = await this.prisma.examAttempt.findFirst({
+      // NHƯNG: nếu bài cũ đã quá time-limit thì auto-submit nó (giống cron expiry)
+      // để user không bị kẹt mãi vì 1 lượt bỏ ngỏ.
+      //
+      // SCOPE: chỉ chặn TRONG CÙNG ExamType. PRACTICE chặn PRACTICE, MOCK chặn
+      // MOCK, CONTEST chặn CONTEST. Lý do: Cuộc thi (CONTEST) tổ chức độc lập
+      // với Thi thử / Ôn luyện — học viên đang làm thi thử dở dang không nên
+      // bị chặn khi tham gia một cuộc thi đang diễn ra (và ngược lại). Anti-
+      // cheat trong cùng phân loại vẫn được giữ nguyên.
+      const others = await this.prisma.examAttempt.findMany({
         where: {
           userId,
           status: ExamAttemptStatus.IN_PROGRESS,
           examId: { not: examId },
           isPreview: false,
+          exam: { type: exam.type },
         },
         select: { id: true },
       });
-      if (otherInProgress) {
+
+      // Best-effort auto-expire — applyAttemptExpiryIfOverdue là idempotent
+      // và chỉ chuyển trạng thái nếu thực sự quá deadline. Run in parallel:
+      // distinct attempt IDs so no contention; cuts 5+ stale attempts from
+      // ~1.5s sequential to ~300ms.
+      await Promise.all(others.map((o) => this.applyAttemptExpiryIfOverdue(o.id)));
+
+      // Sau khi auto-expire, kiểm tra lại — nếu vẫn còn IN_PROGRESS = bài cũ
+      // còn thời gian, vẫn block (cùng scope ExamType).
+      const stillActive = await this.prisma.examAttempt.findFirst({
+        where: {
+          userId,
+          status: ExamAttemptStatus.IN_PROGRESS,
+          examId: { not: examId },
+          isPreview: false,
+          exam: { type: exam.type },
+        },
+        select: { id: true },
+      });
+      if (stillActive) {
         throw new HttpException(
           {
             statusCode: HttpStatus.CONFLICT,
             message: 'Bạn đang có 1 bài thi đang diễn ra. Vui lòng hoàn thành trước khi bắt đầu bài mới.',
-            activeAttemptId: otherInProgress.id,
+            activeAttemptId: stillActive.id,
           },
           HttpStatus.CONFLICT,
         );

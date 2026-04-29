@@ -16,6 +16,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { apiFetch, getSessionUser } from '@/lib/api';
+import { isAttemptStillActive } from '@/lib/learn-exam';
 import {
   ErrorState,
   LoadingPlaceholder,
@@ -59,7 +60,7 @@ type AttemptItem = {
   examId: string;
   status: string;
   startTime: string;
-  exam: { id: string; title: string };
+  exam: { id: string; title: string; timeLimitMins?: number | null };
 };
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
@@ -149,7 +150,13 @@ function StartInner() {
 
         const inProgress = attempts.filter((a) => a.status === 'IN_PROGRESS');
         const same  = inProgress.find((a) => a.examId === examId);
-        const other = inProgress.find((a) => a.examId !== examId);
+        // Bài thi cũ chỉ block nếu nó còn thời gian. Nếu đã quá time-limit
+        // thì BE sẽ auto-submit khi user bấm Bắt đầu — không cần cảnh báo.
+        const other = inProgress.find(
+          (a) =>
+            a.examId !== examId &&
+            isAttemptStillActive({ startTime: a.startTime, timeLimitMins: a.exam?.timeLimitMins }),
+        );
 
         if (same)  setResumeId(same.id);
         if (other) setActiveOther(other);
@@ -232,7 +239,7 @@ function StartInner() {
   // ── error state ──
   if (pageState === 'error') {
     return (
-      <PageShell width="narrow">
+      <PageShell>
         <ErrorState
           title="Không tải được thông tin đề thi"
           description={loadError ?? undefined}
@@ -249,7 +256,7 @@ function StartInner() {
   // ── loading state ──
   if (pageState === 'loading' || !examInfo) {
     return (
-      <PageShell width="narrow">
+      <PageShell>
         <LoadingPlaceholder size="lg" message="Đang tải thông tin bài thi…" />
       </PageShell>
     );
@@ -272,7 +279,13 @@ function StartInner() {
 
       <div className="examWelcomeCard">
 
-        {/* ── header ── */}
+        {/* ── header ──
+            INTENTIONALLY NOT migrated to PageHero. This is a pre-flight
+            cockpit for an exam attempt — badges + title + instruction +
+            stats in one tight visual unit. The shared PageHero gives
+            (icon, eyebrow, title, subtitle, actions) which doesn't cover
+            "stats-row inside the hero". Keep the bespoke examWelcome*
+            classes scoped to this single page. */}
         <div className="examWelcomeHeader">
           <div className="examWelcomeBadges">
             <Tag color={examTypeColor(examInfo.type)} style={{ borderRadius: 6, fontWeight: 600 }}>
@@ -501,7 +514,7 @@ export default function StartAttemptPage() {
   return (
     <Suspense
       fallback={
-        <PageShell width="narrow">
+        <PageShell>
           <LoadingPlaceholder size="lg" message="Đang tải…" />
         </PageShell>
       }

@@ -113,17 +113,24 @@ enum ContestStatus {
   @@map("contest_status")
 }
 
-/** Phân loại phiên ôn luyện (khác đề thi). */
+/**
+ * Phân loại phiên ôn luyện (khác đề thi).
+ *
+ * Active values: TOPIC, WRONG_REVIEW, DAILY_QUEST.
+ * Reserved values (no active code path; kept for safety / legacy rows):
+ *   - DIFFICULTY_LADDER — proposed lộ trình dễ→trung bình→khó (Phase 1 design,
+ *                          never wired). Drop in a future migration after
+ *                          confirming no rows reference it.
+ *   - CUSTOM            — replaced by TOPIC (createCustomSession was removed
+ *                          in commit 3cb1416 — cleanup pass). Same drop note.
+ */
 enum PracticeMode {
-  /** Theo 1 hoặc nhiều chủ đề, học viên chọn cấu hình */
   TOPIC
-  /** Lộ trình dễ → trung bình → khó */
+  /** @deprecated never wired; reserve until a clean migration removes it */
   DIFFICULTY_LADDER
-  /** Ôn lại các câu đã làm sai */
   WRONG_REVIEW
-  /** Quick test hằng ngày */
   DAILY_QUEST
-  /** Tuỳ chọn — học viên tự cấu hình */
+  /** @deprecated replaced by TOPIC; service method removed */
   CUSTOM
 
   @@map("practice_mode")

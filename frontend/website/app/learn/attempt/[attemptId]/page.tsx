@@ -615,46 +615,62 @@ export default function AttemptPage() {
             const key = letters[i];
             const selected = cur === key;
             return (
-              <Col key={key} xs={24} sm={12} style={{ display: 'flex' }}>
-                <div
-                  role="button"
-                  tabIndex={0}
+              <Col key={key} xs={24} sm={12}>
+                <Button
+                  block
+                  size="large"
+                  type={selected ? 'primary' : 'default'}
                   onClick={() => onPickSingle(key)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onPickSingle(key);
-                    }
-                  }}
-                  className={`learnQuizOption learnQuizOptionSingle${selected ? ' learnQuizOptionSelected' : ''}`}
                   style={{
                     minHeight: 54,
-                    background: selected ? 'linear-gradient(135deg, #1d8fcf 0%, #2eabe2 100%)' : undefined,
+                    height: 'auto',
+                    borderRadius: 12,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-start',
+                    gap: 10,
+                    whiteSpace: 'normal',
+                    wordBreak: 'break-word',
+                    overflowWrap: 'anywhere',
+                    textAlign: 'left',
+                    padding: '12px 14px',
+                    lineHeight: 1.45,
+                    boxShadow: selected ? '0 10px 26px rgba(29,143,207,0.25)' : '0 6px 18px rgba(0,0,0,0.06)',
+                    borderColor: selected ? 'transparent' : 'rgba(0,0,0,0.10)',
+                    background: selected ? 'linear-gradient(135deg, #1d8fcf 0%, #2eabe2 100%)' : '#fff',
                   }}
                 >
                   <span
-                    className="learnQuizLetter"
                     style={{
-                      color: selected ? '#fff' : undefined,
-                      background: selected ? 'rgba(255,255,255,0.22)' : undefined,
-                      borderColor: selected ? 'rgba(255,255,255,0.32)' : undefined,
+                      width: 30,
+                      height: 30,
+                      borderRadius: 10,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontWeight: 800,
+                      background: selected ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.04)',
+                      color: selected ? '#fff' : 'rgba(0,0,0,0.82)',
+                      flex: '0 0 auto',
                     }}
                   >
                     {key}
                   </span>
                   <span
-                    className="learnQuizOptionText"
                     style={{
                       fontWeight: 600,
                       color: selected ? '#fff' : 'rgba(0,0,0,0.85)',
-                      overflowWrap: 'anywhere',
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'block',
+                      whiteSpace: 'normal',
                       wordBreak: 'break-word',
-                      lineHeight: 1.45,
+                      overflowWrap: 'anywhere',
                     }}
                   >
                     {opt}
                   </span>
-                </div>
+                </Button>
               </Col>
             );
           })}
@@ -670,46 +686,62 @@ export default function AttemptPage() {
             const key = letters[i];
             const selected = arr.includes(key);
             return (
-              <Col key={key} xs={24} sm={12} style={{ display: 'flex' }}>
-                <div
-                  role="button"
-                  tabIndex={0}
+              <Col key={key} xs={24} sm={12}>
+                <Button
+                  block
+                  size="large"
+                  type={selected ? 'primary' : 'default'}
                   onClick={() => onToggleMulti(key)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onToggleMulti(key);
-                    }
-                  }}
-                  className={`learnQuizOption learnQuizOptionMulti${selected ? ' learnQuizOptionSelected' : ''}`}
                   style={{
                     minHeight: 54,
-                    background: selected ? 'linear-gradient(135deg, #7c3aed 0%, #a78bfa 100%)' : undefined,
+                    height: 'auto',
+                    borderRadius: 12,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-start',
+                    gap: 10,
+                    whiteSpace: 'normal',
+                    wordBreak: 'break-word',
+                    overflowWrap: 'anywhere',
+                    textAlign: 'left',
+                    padding: '12px 14px',
+                    lineHeight: 1.45,
+                    boxShadow: selected ? '0 10px 26px rgba(124,58,237,0.22)' : '0 6px 18px rgba(0,0,0,0.06)',
+                    borderColor: selected ? 'transparent' : 'rgba(0,0,0,0.10)',
+                    background: selected ? 'linear-gradient(135deg, #7c3aed 0%, #a78bfa 100%)' : '#fff',
                   }}
                 >
                   <span
-                    className="learnQuizLetter"
                     style={{
-                      color: selected ? '#fff' : undefined,
-                      background: selected ? 'rgba(255,255,255,0.22)' : undefined,
-                      borderColor: selected ? 'rgba(255,255,255,0.32)' : undefined,
+                      width: 30,
+                      height: 30,
+                      borderRadius: 10,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontWeight: 800,
+                      background: selected ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.04)',
+                      color: selected ? '#fff' : 'rgba(0,0,0,0.82)',
+                      flex: '0 0 auto',
                     }}
                   >
                     {key}
                   </span>
                   <span
-                    className="learnQuizOptionText"
                     style={{
                       fontWeight: 600,
                       color: selected ? '#fff' : 'rgba(0,0,0,0.85)',
-                      overflowWrap: 'anywhere',
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'block',
+                      whiteSpace: 'normal',
                       wordBreak: 'break-word',
-                      lineHeight: 1.45,
+                      overflowWrap: 'anywhere',
                     }}
                   >
                     {opt}
                   </span>
-                </div>
+                </Button>
               </Col>
             );
           })}
@@ -997,108 +1029,183 @@ export default function AttemptPage() {
               : false;
 
             return (
-              <Row gutter={[12, 12]} style={{ height: 'calc(100vh - 160px)' }}>
-                <Col xs={24} md={9} style={{ height: '100%' }}>
+              /* Flex layout instead of Row/Col 9/15 (37.5/62.5).
+                 Left rail is a fixed 340px nav — no wasted space on wide
+                 screens — and the detail card flexes to fill the rest.
+                 At ≤md it stacks (column-reverse so detail comes first).  */
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 14,
+                  height: 'calc(100vh - 160px)',
+                  flexDirection: screens.md ? 'row' : 'column-reverse',
+                  width: '100%',
+                  /* Guard against horizontal overflow from a child overshooting
+                     its allocated width — prevents the page-wide scrollbar
+                     that appears at the bottom of the rail panel. */
+                  overflow: 'hidden',
+                  boxSizing: 'border-box',
+                }}
+              >
+                {/* ── LEFT RAIL: question list ── */}
+                <div
+                  style={{
+                    flex: screens.md ? '0 0 340px' : '1 1 auto',
+                    minWidth: 0,
+                    height: screens.md ? '100%' : 'auto',
+                  }}
+                >
                   <Card
                     size="small"
                     title="Danh sách câu hỏi"
                     style={{ height: '100%', borderRadius: 14 }}
-                    styles={{ body: { padding: 10, height: 'calc(100% - 46px)', overflow: 'auto' } }}
+                    styles={{ body: { padding: 8, height: 'calc(100% - 46px)', overflow: 'auto' } }}
                   >
-                    <Space direction="vertical" style={{ width: '100%' }} size={8}>
+                    <Space direction="vertical" style={{ width: '100%' }} size={6}>
                       {tocItems.map((it) => {
                         const selectedItem = it.key === tocSelectedId;
                         return (
-                          <Button
+                          <button
                             key={it.key}
-                            type={selectedItem ? 'primary' : it.answered ? 'default' : 'dashed'}
+                            type="button"
                             onClick={() => setTocSelectedId(it.key)}
                             style={{
-                              textAlign: 'left',
-                              height: 'auto',
+                              /* Explicit reset + border-box so width:100% + padding
+                                 don't overflow the rail (was causing a horizontal
+                                 scrollbar inside the list panel). */
+                              cursor: 'pointer',
+                              display: 'block',
+                              width: '100%',
+                              boxSizing: 'border-box',
+                              margin: 0,
                               padding: '10px 12px',
-                              whiteSpace: 'normal',
-                              borderRadius: 12,
-                              boxShadow: selectedItem ? '0 12px 34px rgba(29,143,207,0.20)' : undefined,
+                              textAlign: 'left',
+                              font: 'inherit',
+                              color: 'inherit',
+                              borderRadius: 10,
+                              border: `1px solid ${selectedItem ? '#1d8fcf' : 'rgba(15,23,42,0.08)'}`,
+                              background: selectedItem ? '#1d8fcf' : '#ffffff',
+                              boxShadow: selectedItem
+                                ? '0 8px 22px rgba(29,143,207,0.20)'
+                                : '0 1px 2px rgba(15,23,42,0.04)',
+                              transition: 'border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease',
+                            }}
+                            onMouseEnter={(e) => {
+                              if (!selectedItem) {
+                                e.currentTarget.style.borderColor = 'rgba(29,143,207,0.35)';
+                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(15,23,42,0.08)';
+                              }
+                            }}
+                            onMouseLeave={(e) => {
+                              if (!selectedItem) {
+                                e.currentTarget.style.borderColor = 'rgba(15,23,42,0.08)';
+                                e.currentTarget.style.boxShadow = '0 1px 2px rgba(15,23,42,0.04)';
+                              }
                             }}
                           >
-                            <Space direction="vertical" size={2} style={{ width: '100%' }}>
-                              <Typography.Text strong style={{ color: selectedItem ? '#fff' : undefined }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                              <span
+                                style={{
+                                  fontWeight: 600,
+                                  fontSize: 13,
+                                  color: selectedItem ? '#fff' : 'var(--ink-900)',
+                                  display: '-webkit-box',
+                                  WebkitLineClamp: 2,
+                                  WebkitBoxOrient: 'vertical',
+                                  overflow: 'hidden',
+                                  lineHeight: 1.35,
+                                }}
+                              >
                                 {it.secLabel}
-                              </Typography.Text>
-                              <Typography.Text
-                                type="secondary"
-                                style={{ fontSize: 12, color: selectedItem ? 'rgba(255,255,255,0.82)' : undefined }}
+                              </span>
+                              <span
+                                style={{
+                                  fontSize: 11,
+                                  color: selectedItem ? 'rgba(255,255,255,0.82)' : 'var(--ink-500)',
+                                  display: '-webkit-box',
+                                  WebkitLineClamp: 1,
+                                  WebkitBoxOrient: 'vertical',
+                                  overflow: 'hidden',
+                                }}
                               >
                                 {it.poolLabel}
-                              </Typography.Text>
-                              <Space wrap>
-                                <Tag color={it.answered ? 'green' : 'default'}>{it.answered ? 'Đã làm' : 'Chưa làm'}</Tag>
-                                <Tag>{`Câu ${it.idx}`}</Tag>
-                                <Tag>{it.points} điểm</Tag>
-                              </Space>
-                            </Space>
-                          </Button>
+                              </span>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                                <Tag
+                                  color={it.answered ? 'green' : 'default'}
+                                  style={{ margin: 0, fontSize: 11, padding: '0 6px' }}
+                                  bordered={false}
+                                >
+                                  {it.answered ? 'Đã làm' : 'Chưa làm'}
+                                </Tag>
+                                <Tag style={{ margin: 0, fontSize: 11, padding: '0 6px' }} bordered={false}>
+                                  {`Câu ${it.idx}`}
+                                </Tag>
+                                <Tag style={{ margin: 0, fontSize: 11, padding: '0 6px' }} bordered={false}>
+                                  {it.points} điểm
+                                </Tag>
+                              </div>
+                            </div>
+                          </button>
                         );
                       })}
                     </Space>
                   </Card>
-                </Col>
+                </div>
 
-                <Col xs={24} md={15} style={{ height: '100%' }}>
+                {/* ── RIGHT: question detail (flex-grow) ── */}
+                <div style={{ flex: '1 1 auto', minWidth: 0, height: screens.md ? '100%' : 'auto' }}>
                   <Card
                     size="small"
                     title="Chi tiết câu hỏi"
                     style={{ height: '100%', borderRadius: 14 }}
-                    styles={{ body: { padding: 12, height: 'calc(100% - 46px)', overflow: 'auto' } }}
+                    styles={{ body: { padding: 16, height: 'calc(100% - 46px)', overflow: 'auto' } }}
                     extra={
                       selEaq ? (
-                        <Space>
-                          <Button
-                            type="primary"
-                            onClick={() => {
-                              setTocOpen(false);
-                              setCurrentEaq(selEaq.id, 'jump');
-                            }}
-                            style={{ borderRadius: 12 }}
-                          >
-                            Đi tới câu này
-                          </Button>
-                        </Space>
+                        <Button
+                          type="primary"
+                          onClick={() => {
+                            setTocOpen(false);
+                            setCurrentEaq(selEaq.id, 'jump');
+                          }}
+                          style={{ borderRadius: 10 }}
+                        >
+                          Đi tới câu này
+                        </Button>
                       ) : null
                     }
                   >
                     {selEaq ? (
                       <Space direction="vertical" style={{ width: '100%' }} size="middle">
-                        <Space wrap style={{ justifyContent: 'space-between', width: '100%' }}>
-                          <Space wrap>
-                            <Tag>{`Câu ${selIdx}/${flat.length}`}</Tag>
-                            <Tag>{selEaq.points} điểm</Tag>
-                            <Tag color={selAnswered ? 'green' : 'default'}>{selAnswered ? 'Đã làm' : 'Chưa làm'}</Tag>
+                        {/* Header row: tags grouped left, section/pool meta on its
+                            own subline below — avoids the awkward push-to-edges
+                            that happened when the row used space-between. */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <Space wrap size={6}>
+                            <Tag color="blue" bordered={false}>{`Câu ${selIdx}/${flat.length}`}</Tag>
+                            <Tag bordered={false}>{selEaq.points} điểm</Tag>
+                            <Tag color={selAnswered ? 'green' : 'default'} bordered={false}>
+                              {selAnswered ? 'Đã làm' : 'Chưa làm'}
+                            </Tag>
                             {done &&
                               (() => {
                                 const d = detailsByEaqId.get(selEaq.id);
-                                if (!d) return <Tag>Chưa có kết quả</Tag>;
-                                if (d.isCorrect === true) return <Tag color="green">Đúng</Tag>;
-                                if (d.isCorrect === false) return <Tag color="red">Sai</Tag>;
-                                return <Tag color="gold">Chờ chấm</Tag>;
+                                if (!d) return <Tag bordered={false}>Chưa có kết quả</Tag>;
+                                if (d.isCorrect === true) return <Tag color="green" bordered={false}>Đúng</Tag>;
+                                if (d.isCorrect === false) return <Tag color="red" bordered={false}>Sai</Tag>;
+                                return <Tag color="gold" bordered={false}>Chờ chấm</Tag>;
                               })()}
                           </Space>
-                          <Space wrap>
-                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                              {selSecLabel} · {selPoolLabel}
-                            </Typography.Text>
-                          </Space>
-                        </Space>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            {selSecLabel} · {selPoolLabel}
+                          </Typography.Text>
+                        </div>
 
                         <div className="learnQuizQuestionBox">
                           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                             Câu hỏi
                           </Typography.Text>
-                          <Typography.Title
-                            level={5}
-                            style={{ margin: '6px 0 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word' }}
-                          >
+                          <Typography.Title level={5} style={{ margin: '6px 0 0 0', whiteSpace: 'pre-wrap' }}>
                             {selEaq.snapshot?.content || ''}
                           </Typography.Title>
                         </div>
@@ -1140,8 +1247,8 @@ export default function AttemptPage() {
                       <Typography.Text type="secondary">Chọn 1 câu ở danh sách bên trái.</Typography.Text>
                     )}
                   </Card>
-                </Col>
-              </Row>
+                </div>
+              </div>
             );
           })()
         )}
@@ -1259,22 +1366,9 @@ export default function AttemptPage() {
                       </Space>
                     </Space>
 
-                    <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 700 }}>
-                      Câu {activeIndex + 1}
+                    <Typography.Text style={{ fontSize: 16, fontWeight: 800 }}>
+                      Câu {activeIndex + 1}: {active.eaq.snapshot?.content || ''}
                     </Typography.Text>
-                    <Typography.Paragraph
-                      style={{
-                        margin: 0,
-                        fontSize: 16,
-                        fontWeight: 800,
-                        whiteSpace: 'pre-wrap',
-                        overflowWrap: 'anywhere',
-                        wordBreak: 'break-word',
-                        lineHeight: 1.35,
-                      }}
-                    >
-                      {active.eaq.snapshot?.content || ''}
-                    </Typography.Paragraph>
                   </Space>
 
                   {!done ? renderQOneByOne(active.eaq) : null}
@@ -1542,10 +1636,7 @@ export default function AttemptPage() {
                                         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                                           Câu hỏi
                                         </Typography.Text>
-                                        <Typography.Title
-                                          level={5}
-                                          style={{ margin: '6px 0 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word' }}
-                                        >
+                                        <Typography.Title level={5} style={{ margin: '6px 0 0 0', whiteSpace: 'pre-wrap' }}>
                                           {eaq.snapshot?.content || ''}
                                         </Typography.Title>
                                       </div>
