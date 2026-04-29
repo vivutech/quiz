@@ -5008,35 +5008,80 @@ body {
   transition: width 0.3s ease;
 }
 
-/* cta */
+/* cta — compact + right-aligned outline (match practice ExamCard pattern) */
 .mxCardCta {
-  display: block;
+  display: flex;
+  justify-content: flex-end;
   margin-top: auto;
   text-decoration: none;
 }
 .mxCardBtn {
-  width: 100%;
-  padding: 9px 0;
-  border-radius: 10px;
-  background: var(--brand-primary, #1d8fcf);
-  color: #fff;
+  padding: 7px 14px;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--brand-primary, #1d8fcf);
   font-size: 13.5px;
   font-weight: 600;
-  border: none;
+  border: 1px solid var(--brand-primary, #1d8fcf);
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
-  transition: background 0.15s ease, opacity 0.15s ease;
+  transition:
+    transform 180ms ease,
+    box-shadow 180ms ease,
+    background 160ms ease,
+    color 160ms ease;
 }
 .mxCardBtn:hover:not(:disabled) {
-  background: #1678b3;
+  background: var(--brand-primary, #1d8fcf);
+  color: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(29, 143, 207, 0.22);
 }
 .mxCardBtnDisabled {
-  background: rgba(15, 23, 42, 0.06) !important;
+  background: rgba(15, 23, 42, 0.04) !important;
   color: rgba(15, 23, 42, 0.35) !important;
+  border-color: rgba(15, 23, 42, 0.10) !important;
   cursor: not-allowed;
+}
+
+/* ──────────────────────────────────────────────────────────────────────
+   GLOBAL BUTTON HOVER — applies to every AntD <Button> across the app.
+   AntD's default hover is too subtle (only color shift); add a soft
+   1px lift + tinted shadow so all buttons have a tactile, consistent
+   "press affordance". Disabled / loading states are explicitly excluded.
+   ────────────────────────────────────────────────────────────────────── */
+.ant-btn {
+  transition:
+    transform 180ms ease,
+    box-shadow 180ms ease,
+    background 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease !important;
+}
+.ant-btn:not(:disabled):not(.ant-btn-disabled):not(.ant-btn-loading):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.10);
+}
+/* Stronger brand-tinted lift for primary CTAs */
+.ant-btn-primary:not(:disabled):not(.ant-btn-disabled):not(.ant-btn-loading):hover {
+  box-shadow: 0 8px 22px rgba(29, 143, 207, 0.28);
+}
+/* Subtler lift for text/link buttons (no background to reflect light) */
+.ant-btn-text:not(:disabled):not(.ant-btn-disabled):hover,
+.ant-btn-link:not(:disabled):not(.ant-btn-disabled):hover {
+  transform: none;
+  box-shadow: none;
+}
+/* Reset on active/press — quick sink to give pressed feedback */
+.ant-btn:not(:disabled):not(.ant-btn-disabled):active {
+  transform: translateY(0);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.10);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ant-btn { transition: background 160ms ease, color 160ms ease !important; }
+  .ant-btn:not(:disabled):hover { transform: none !important; }
 }
 
 /* ── empty / loading ── */

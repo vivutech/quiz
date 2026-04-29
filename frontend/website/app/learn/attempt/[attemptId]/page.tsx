@@ -1039,6 +1039,12 @@ export default function AttemptPage() {
                   gap: 14,
                   height: 'calc(100vh - 160px)',
                   flexDirection: screens.md ? 'row' : 'column-reverse',
+                  width: '100%',
+                  /* Guard against horizontal overflow from a child overshooting
+                     its allocated width — prevents the page-wide scrollbar
+                     that appears at the bottom of the rail panel. */
+                  overflow: 'hidden',
+                  boxSizing: 'border-box',
                 }}
               >
                 {/* ── LEFT RAIL: question list ── */}
@@ -1064,18 +1070,37 @@ export default function AttemptPage() {
                             type="button"
                             onClick={() => setTocSelectedId(it.key)}
                             style={{
-                              all: 'unset',
+                              /* Explicit reset + border-box so width:100% + padding
+                                 don't overflow the rail (was causing a horizontal
+                                 scrollbar inside the list panel). */
                               cursor: 'pointer',
                               display: 'block',
                               width: '100%',
+                              boxSizing: 'border-box',
+                              margin: 0,
                               padding: '10px 12px',
+                              textAlign: 'left',
+                              font: 'inherit',
+                              color: 'inherit',
                               borderRadius: 10,
                               border: `1px solid ${selectedItem ? '#1d8fcf' : 'rgba(15,23,42,0.08)'}`,
                               background: selectedItem ? '#1d8fcf' : '#ffffff',
                               boxShadow: selectedItem
                                 ? '0 8px 22px rgba(29,143,207,0.20)'
                                 : '0 1px 2px rgba(15,23,42,0.04)',
-                              transition: 'border-color 140ms ease, box-shadow 140ms ease',
+                              transition: 'border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease',
+                            }}
+                            onMouseEnter={(e) => {
+                              if (!selectedItem) {
+                                e.currentTarget.style.borderColor = 'rgba(29,143,207,0.35)';
+                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(15,23,42,0.08)';
+                              }
+                            }}
+                            onMouseLeave={(e) => {
+                              if (!selectedItem) {
+                                e.currentTarget.style.borderColor = 'rgba(15,23,42,0.08)';
+                                e.currentTarget.style.boxShadow = '0 1px 2px rgba(15,23,42,0.04)';
+                              }
                             }}
                           >
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
