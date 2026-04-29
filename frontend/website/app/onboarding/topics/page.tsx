@@ -1,18 +1,13 @@
 'use client';
 
 /**
- * Onboarding — pick ≥3 topics so the system can personalize content.
+ * Onboarding — pick ≥3 topics so the system can personalise content.
  *
  * Flow:
  *   1. GET /topics/feed?pageSize=200&sort=popular  → load all ACTIVE topics.
  *   2. User toggles selections in TopicGridPicker (≥3 enables CTA).
  *   3. POST /topics/feed/me/onboarding { topicIds } in one transaction.
  *   4. Redirect to /learn on success.
- *
- * Why pageSize=200: onboarding is a one-shot flow where we show everything;
- * pagination would just add UX friction (user wants to see all 50–100 topics
- * to find the right 3). 200 is a soft cap; if the catalog grows beyond, we'll
- * paginate or virtualize.
  */
 
 import { App, Button, Typography } from 'antd';
@@ -28,9 +23,6 @@ import {
   type TopicForPicker,
 } from '@/components/topics/TopicGridPicker';
 
-const MIN_SELECT = MIN_TOPICS_TO_ONBOARD;
-const SOFT_MAX_WARN = SOFT_MAX_TOPICS_WARN;
-
 const { Title, Paragraph, Text } = Typography;
 
 type ListResponse = {
@@ -41,6 +33,77 @@ type ListResponse = {
   totalPages: number;
 };
 
+const MIN_SELECT = MIN_TOPICS_TO_ONBOARD;
+const SOFT_MAX_WARN = SOFT_MAX_TOPICS_WARN;
+
+// Progress bar: fills as the user selects more topics (caps at MIN_SELECT for
+// the "unlock" fill; beyond that the bar stays full and turns green).
+function SelectionProgress({
+  selected,
+  min,
+}: {
+  selected: number;
+  min: number;
+}) {
+  const pct = Math.min(100, (selected / min) * 100);
+  const done = selected >= min;
+
+  return (
+    <div style={{ marginBottom: 24 }}>
+      {/* Label row */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginBottom: 8,
+        }}
+      >
+        <Text
+          aria-live="polite"
+          style={{
+            fontSize: 13,
+            fontWeight: 600,
+            color: done ? '#15803d' : 'var(--brand-primary)',
+            transition: 'color 250ms ease',
+          }}
+        >
+          {selected === 0
+            ? `Hãy chọn ít nhất ${min} chủ đề để tiếp tục`
+            : selected < min
+              ? `Đã chọn ${selected} / ${min} — còn ${min - selected} nữa`
+              : `✓ Đã chọn ${selected} chủ đề — bạn có thể tiếp tục!`}
+        </Text>
+        <Text style={{ fontSize: 12, color: 'var(--ink-400)' }}>
+          {selected}/{min}
+        </Text>
+      </div>
+
+      {/* Track */}
+      <div
+        style={{
+          height: 6,
+          background: 'rgba(15,23,42,0.08)',
+          borderRadius: 999,
+          overflow: 'hidden',
+        }}
+      >
+        <div
+          style={{
+            height: '100%',
+            width: `${pct}%`,
+            background: done
+              ? 'linear-gradient(90deg,#16a34a,#22c55e)'
+              : 'var(--brand-gradient)',
+            borderRadius: 999,
+            transition: 'width 200ms ease-out, background 300ms ease',
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export default function OnboardingTopicsPage() {
   const router = useRouter();
   const { message } = App.useApp();
@@ -50,7 +113,6 @@ export default function OnboardingTopicsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  // Load topics
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -70,9 +132,7 @@ export default function OnboardingTopicsPage() {
         if (!cancelled) setLoading(false);
       }
     })();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [message]);
 
   const onToggle = useCallback((id: string) => {
@@ -84,10 +144,7 @@ export default function OnboardingTopicsPage() {
     });
   }, []);
 
-  const remaining = useMemo(() => {
-    return Math.max(0, MIN_SELECT - selected.size);
-  }, [selected.size]);
-
+  const remaining = useMemo(() => Math.max(0, MIN_SELECT - selected.size), [selected.size]);
   const overSoftCap = selected.size > SOFT_MAX_WARN;
 
   const onSubmit = useCallback(async () => {
@@ -113,109 +170,167 @@ export default function OnboardingTopicsPage() {
   }, [selected, overSoftCap, message, router]);
 
   const ctaDisabled = selected.size < MIN_SELECT || submitting;
-  const ctaLabel =
-    submitting
-      ? 'Đang lưu…'
-      : selected.size < MIN_SELECT
-        ? `Chọn thêm ${remaining} chủ đề`
-        : `Tiếp tục (${selected.size} chủ đề)`;
+  const ctaLabel = submitting
+    ? 'Đang lưu…'
+    : selected.size < MIN_SELECT
+      ? `Chọn thêm ${remaining} chủ đề nữa`
+      : `Bắt đầu học  →`;
 
   return (
-    <div
-      style={{
-        maxWidth: 1180,
-        margin: '0 auto',
-        padding: '32px 24px 140px',
-      }}
-    >
-      {/* Hero copy — friendly framing so existing users don't feel forced */}
-      <div style={{ marginBottom: 28 }}>
-        <Text
-          style={{
-            color: '#1d8fcf',
-            fontSize: 12,
-            fontWeight: 700,
-            letterSpacing: 1.2,
-            textTransform: 'uppercase',
-          }}
-        >
-          Chào mừng bạn
-        </Text>
-        <Title level={2} style={{ margin: '6px 0 8px' }}>
-          Bạn quan tâm chủ đề nào?
-        </Title>
-        <Paragraph type="secondary" style={{ fontSize: 15, maxWidth: 720, margin: 0 }}>
-          Chọn ít nhất <strong>{MIN_SELECT}</strong> chủ đề để hệ thống ưu tiên đề thi,
-          câu hỏi và gợi ý ôn luyện phù hợp với bạn. Bạn có thể đổi bất cứ lúc nào sau
-          này ở trang hồ sơ.
-        </Paragraph>
-      </div>
+    <>
+      <style>{`
+        @keyframes fadeUp {
+          from { opacity: 0; transform: translateY(12px); }
+          to   { opacity: 1; transform: translateY(0); }
+        }
+        .ob-page { animation: fadeUp 280ms ease-out both; }
+        @media (max-width: 640px) {
+          .ob-hero-title { font-size: 22px !important; }
+        }
+      `}</style>
 
-      {/* Live counter (a11y: aria-live for screen readers per skill C4) */}
       <div
-        aria-live="polite"
+        className="ob-page"
         style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 8,
-          background:
-            selected.size >= MIN_SELECT
-              ? 'rgba(34,197,94,0.10)'
-              : 'rgba(29,143,207,0.10)',
-          color: selected.size >= MIN_SELECT ? '#15803d' : '#1d8fcf',
-          padding: '8px 14px',
-          borderRadius: 999,
-          fontSize: 13,
-          fontWeight: 600,
-          marginBottom: 18,
-          transition: 'background 200ms ease, color 200ms ease',
+          maxWidth: 1160,
+          margin: '0 auto',
+          padding: '36px 20px 160px',
         }}
       >
-        {selected.size === 0
-          ? `Hãy chọn ít nhất ${MIN_SELECT} chủ đề`
-          : selected.size < MIN_SELECT
-            ? `Đã chọn ${selected.size}/${MIN_SELECT} — chọn thêm ${remaining}`
-            : `Đã chọn ${selected.size} chủ đề ✓`}
+        {/* ── Hero copy ───────────────────────────────────────────────── */}
+        <div style={{ marginBottom: 32 }}>
+          {/* Step badge */}
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              background: 'rgba(29,143,207,0.10)',
+              color: 'var(--brand-primary)',
+              borderRadius: 999,
+              padding: '4px 12px',
+              fontSize: 12,
+              fontWeight: 700,
+              letterSpacing: 0.6,
+              marginBottom: 14,
+            }}
+          >
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: 18,
+                height: 18,
+                background: 'var(--brand-primary)',
+                color: '#fff',
+                borderRadius: '50%',
+                fontSize: 10,
+                fontWeight: 800,
+              }}
+            >
+              1
+            </span>
+            THIẾT LẬP HỒ SƠ HỌC TẬP
+          </div>
+
+          <Title
+            level={2}
+            className="ob-hero-title"
+            style={{ margin: '0 0 10px', fontWeight: 700, color: 'var(--ink-900)' }}
+          >
+            Bạn quan tâm chủ đề nào?
+          </Title>
+          <Paragraph
+            type="secondary"
+            style={{ fontSize: 15, maxWidth: 660, margin: 0, lineHeight: 1.6 }}
+          >
+            Chọn ít nhất{' '}
+            <strong style={{ color: 'var(--ink-800)' }}>{MIN_SELECT} chủ đề</strong> để
+            hệ thống ưu tiên đề thi, câu hỏi và gợi ý ôn luyện phù hợp với bạn.
+            Bạn có thể đổi bất cứ lúc nào ở trang hồ sơ.
+          </Paragraph>
+        </div>
+
+        {/* ── Progress bar ────────────────────────────────────────────── */}
+        <SelectionProgress selected={selected.size} min={MIN_SELECT} />
+
+        {/* ── Topic grid ──────────────────────────────────────────────── */}
+        <TopicGridPicker
+          topics={topics}
+          selectedIds={selected}
+          onToggle={onToggle}
+          loading={loading}
+          mode="onboarding"
+        />
       </div>
 
-      <TopicGridPicker
-        topics={topics}
-        selectedIds={selected}
-        onToggle={onToggle}
-        loading={loading}
-        mode="onboarding"
-      />
-
-      {/* Sticky bottom bar with primary CTA */}
+      {/* ── Sticky CTA bar ──────────────────────────────────────────────── */}
       <div
         style={{
           position: 'fixed',
           left: 0,
           right: 0,
           bottom: 0,
-          background: 'rgba(255,255,255,0.96)',
-          backdropFilter: 'blur(12px)',
-          borderTop: '1px solid var(--learn-border, rgba(15,23,42,0.08))',
-          padding: '14px 24px',
+          background: 'rgba(255,255,255,0.97)',
+          backdropFilter: 'blur(16px)',
+          WebkitBackdropFilter: 'blur(16px)',
+          borderTop: '1px solid rgba(15,23,42,0.08)',
+          padding: '12px 20px',
           zIndex: 20,
         }}
       >
         <div
           style={{
-            maxWidth: 1180,
+            maxWidth: 1160,
             margin: '0 auto',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 12,
-            flexWrap: 'wrap',
+            gap: 16,
           }}
         >
-          <Text style={{ fontSize: 13, color: 'var(--ink-500)' }}>
-            {selected.size === 0
-              ? 'Bạn chưa chọn chủ đề nào'
-              : `Đã chọn ${selected.size} chủ đề`}
-          </Text>
+          {/* Left side — selection summary */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            {selected.size === 0 ? (
+              <Text style={{ fontSize: 13, color: 'var(--ink-400)' }}>
+                Chưa chọn chủ đề nào
+              </Text>
+            ) : (
+              <>
+                {/* mini counter pill */}
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    background: selected.size >= MIN_SELECT
+                      ? 'rgba(21,128,61,0.10)'
+                      : 'rgba(29,143,207,0.10)',
+                    color: selected.size >= MIN_SELECT ? '#15803d' : 'var(--brand-primary)',
+                    borderRadius: 999,
+                    padding: '5px 12px',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    transition: 'background 250ms ease, color 250ms ease',
+                    flexShrink: 0,
+                  }}
+                >
+                  <span>{selected.size >= MIN_SELECT ? '✓' : '○'}</span>
+                  <span>
+                    {selected.size} chủ đề đã chọn
+                  </span>
+                </div>
+                {selected.size < MIN_SELECT && (
+                  <Text style={{ fontSize: 12, color: 'var(--ink-400)' }}>
+                    cần thêm {remaining}
+                  </Text>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Right side — CTA button */}
           <Button
             type="primary"
             size="large"
@@ -223,16 +338,26 @@ export default function OnboardingTopicsPage() {
             loading={submitting}
             onClick={onSubmit}
             style={{
-              minWidth: 220,
-              borderRadius: 10,
-              background: ctaDisabled ? undefined : '#1d8fcf',
-              borderColor: ctaDisabled ? undefined : '#1d8fcf',
+              minWidth: 200,
+              borderRadius: 12,
+              height: 44,
+              fontSize: 15,
+              fontWeight: 600,
+              background: ctaDisabled
+                ? undefined
+                : 'linear-gradient(90deg, var(--brand-primary) 0%, var(--brand-primary-light) 100%)',
+              borderColor: ctaDisabled ? undefined : 'transparent',
+              boxShadow: ctaDisabled
+                ? 'none'
+                : '0 4px 14px rgba(29,143,207,0.35)',
+              transition: 'all 200ms ease',
+              flexShrink: 0,
             }}
           >
             {ctaLabel}
           </Button>
         </div>
       </div>
-    </div>
+    </>
   );
 }

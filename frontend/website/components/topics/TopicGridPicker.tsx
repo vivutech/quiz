@@ -9,21 +9,15 @@
  *                       inline. Allow 0..N. No counter / no min-select.
  *
  * The component itself is purely presentational: it doesn't call follow/
- * unfollow APIs — the parent owns selection state + side effects. That lets
- * onboarding batch the ids into one POST while manage mode can fire
- * follow/unfollow per click.
- *
- * Loading: shows a 6-card skeleton (per requirements §10 polish + UI/UX skill
- * `progressive-loading` rule).
+ * unfollow APIs — the parent owns selection state + side effects.
  */
 
-import { CheckOutlined } from '@ant-design/icons';
-import { Empty, Input, Skeleton, Tag, Typography } from 'antd';
+import { CheckOutlined, SearchOutlined } from '@ant-design/icons';
+import { Empty, Input } from 'antd';
 import Image from 'next/image';
 import { useMemo, useState } from 'react';
-import { emojiForTopic } from '@/lib/topic-placeholder';
 
-const { Text } = Typography;
+// ── Types ─────────────────────────────────────────────────────────────────
 
 export type TopicForPicker = {
   id: string;
@@ -41,11 +35,76 @@ interface Props {
   onToggle: (id: string) => void;
   loading?: boolean;
   mode?: 'onboarding' | 'manage';
-  /** Show category-filter chips above the grid. Default: true. */
   showCategoryFilter?: boolean;
-  /** Show search box above the grid. Default: true. */
   showSearch?: boolean;
 }
+
+// ── Color avatars — deterministic from topic id ────────────────────────────
+
+const AVATAR_PALETTES = [
+  { bg: '#dbeafe', color: '#1d4ed8' }, // blue
+  { bg: '#ede9fe', color: '#6d28d9' }, // violet
+  { bg: '#dcfce7', color: '#15803d' }, // green
+  { bg: '#fef3c7', color: '#b45309' }, // amber
+  { bg: '#fce7f3', color: '#be185d' }, // pink
+  { bg: '#e0f2fe', color: '#0369a1' }, // sky
+  { bg: '#f3e8ff', color: '#7e22ce' }, // purple
+  { bg: '#d1fae5', color: '#065f46' }, // emerald
+];
+
+function avatarPalette(id: string) {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash * 31 + id.charCodeAt(i)) & 0xffffffff;
+  }
+  return AVATAR_PALETTES[Math.abs(hash) % AVATAR_PALETTES.length];
+}
+
+function topicInitials(name: string): string {
+  const words = name
+    .replace(/^SEED:\s*/i, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return '?';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+
+// ── Skeleton ───────────────────────────────────────────────────────────────
+
+function SkeletonCard() {
+  return (
+    <div
+      style={{
+        background: '#fff',
+        borderRadius: 16,
+        padding: '14px 16px',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 14,
+        border: '1.5px solid rgba(15,23,42,0.07)',
+        animation: 'pulse 1.8s ease-in-out infinite',
+      }}
+    >
+      <div
+        style={{
+          width: 48,
+          height: 48,
+          borderRadius: 12,
+          background: '#f1f5f9',
+          flexShrink: 0,
+        }}
+      />
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ height: 15, background: '#f1f5f9', borderRadius: 6, width: '70%' }} />
+        <div style={{ height: 12, background: '#f8fafc', borderRadius: 6, width: '45%' }} />
+      </div>
+    </div>
+  );
+}
+
+// ── Main component ─────────────────────────────────────────────────────────
 
 export function TopicGridPicker({
   topics,
@@ -81,47 +140,51 @@ export function TopicGridPicker({
 
   if (loading) {
     return (
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-          gap: 12,
-        }}
-      >
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div
-            key={i}
-            style={{
-              border: '1px solid var(--learn-border, rgba(15,23,42,0.08))',
-              borderRadius: 14,
-              padding: 16,
-              background: '#fff',
-            }}
-          >
-            <Skeleton.Avatar active size={48} shape="square" style={{ borderRadius: 10 }} />
-            <Skeleton active paragraph={{ rows: 2 }} title={{ width: '60%' }} style={{ marginTop: 12 }} />
-          </div>
-        ))}
-      </div>
+      <>
+        <style>{`@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.55} }`}</style>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+            gap: 10,
+          }}
+        >
+          {Array.from({ length: 9 }).map((_, i) => (
+            <SkeletonCard key={i} />
+          ))}
+        </div>
+      </>
     );
   }
 
   return (
     <div>
-      {/* Filter row — search + category chips */}
+      {/* Filter row */}
       {(showSearch || showCategoryFilter) && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 16 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 18 }}>
           {showSearch && (
-            <Input.Search
+            <Input
               allowClear
-              placeholder="Tìm chủ đề theo tên..."
+              prefix={<SearchOutlined style={{ color: 'var(--ink-400)' }} />}
+              placeholder="Tìm chủ đề..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              style={{ maxWidth: 420 }}
+              style={{
+                maxWidth: 380,
+                borderRadius: 10,
+                height: 40,
+                fontSize: 14,
+              }}
             />
           )}
           {showCategoryFilter && categories.length > 1 && (
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <div
+              style={{
+                display: 'flex',
+                gap: 6,
+                flexWrap: 'wrap',
+              }}
+            >
               <CategoryChip
                 active={activeCat === 'all'}
                 onClick={() => setActiveCat('all')}
@@ -146,19 +209,20 @@ export function TopicGridPicker({
         <div
           style={{
             background: '#fff',
-            borderRadius: 14,
-            padding: '40px 16px',
-            border: '1px dashed var(--learn-border, rgba(15,23,42,0.12))',
+            borderRadius: 16,
+            padding: '48px 16px',
+            border: '1.5px dashed rgba(15,23,42,0.10)',
+            textAlign: 'center',
           }}
         >
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={
-              <Text type="secondary">
+              <span style={{ color: 'var(--ink-500)', fontSize: 14 }}>
                 {search.trim()
                   ? `Không tìm thấy chủ đề khớp với "${search}"`
                   : 'Chưa có chủ đề trong nhóm này'}
-              </Text>
+              </span>
             }
           />
         </div>
@@ -168,8 +232,8 @@ export function TopicGridPicker({
           aria-label={mode === 'onboarding' ? 'Chọn chủ đề quan tâm' : 'Quản lý chủ đề'}
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-            gap: 12,
+            gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+            gap: 10,
           }}
         >
           {visibleTopics.map((t) => (
@@ -186,7 +250,7 @@ export function TopicGridPicker({
   );
 }
 
-// ── Sub-components ────────────────────────────────────────────────────────
+// ── Sub-components ─────────────────────────────────────────────────────────
 
 function CategoryChip({
   active,
@@ -205,18 +269,36 @@ function CategoryChip({
       onClick={onClick}
       style={{
         cursor: 'pointer',
-        border: `1px solid ${active ? '#1d8fcf' : 'rgba(15,23,42,0.10)'}`,
-        background: active ? 'rgba(29,143,207,0.10)' : '#fff',
-        color: active ? '#1d8fcf' : 'var(--ink-700)',
+        border: `1.5px solid ${active ? 'var(--brand-primary)' : 'rgba(15,23,42,0.10)'}`,
+        background: active ? 'var(--brand-primary)' : '#fff',
+        color: active ? '#fff' : 'var(--ink-600, #4b5563)',
         borderRadius: 999,
-        padding: '6px 14px',
+        height: 34,
+        padding: '0 14px',
         fontSize: 13,
         fontWeight: active ? 600 : 500,
-        transition: 'all 160ms ease',
+        lineHeight: '32px',
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        transition: 'all 180ms ease',
+        outline: 'none',
+        whiteSpace: 'nowrap',
       }}
     >
-      {label}
-      <span style={{ marginLeft: 6, fontSize: 11, opacity: 0.7 }}>{count}</span>
+      <span>{label}</span>
+      <span
+        style={{
+          fontSize: 11,
+          fontWeight: 500,
+          background: active ? 'rgba(255,255,255,0.25)' : 'rgba(15,23,42,0.07)',
+          padding: '1px 7px',
+          borderRadius: 999,
+          lineHeight: 1.6,
+        }}
+      >
+        {count}
+      </span>
     </button>
   );
 }
@@ -230,6 +312,12 @@ function TopicCard({
   selected: boolean;
   onToggle: () => void;
 }) {
+  const palette = avatarPalette(topic.id);
+  const initials = topicInitials(topic.name);
+  const followers = topic.followerCount > 0
+    ? `${topic.followerCount.toLocaleString('vi-VN')} quan tâm`
+    : 'Mới';
+
   return (
     <button
       type="button"
@@ -247,75 +335,57 @@ function TopicCard({
         cursor: 'pointer',
         textAlign: 'left',
         boxSizing: 'border-box',
+        width: '100%',
         display: 'flex',
-        flexDirection: 'column',
-        gap: 8,
-        padding: 14,
-        borderRadius: 14,
-        background: '#fff',
-        border: `2px solid ${selected ? '#1d8fcf' : 'rgba(15,23,42,0.08)'}`,
+        alignItems: 'center',
+        gap: 14,
+        padding: '14px 16px',
+        borderRadius: 16,
+        background: selected ? '#ebf5ff' : '#fff',
+        border: `1.5px solid ${selected ? 'var(--brand-primary)' : 'rgba(15,23,42,0.08)'}`,
         boxShadow: selected
-          ? '0 12px 28px rgba(29,143,207,0.18)'
-          : '0 1px 2px rgba(15,23,42,0.04)',
-        transition: 'border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease',
+          ? '0 0 0 3px rgba(29,143,207,0.14), 0 2px 8px rgba(29,143,207,0.12)'
+          : '0 1px 3px rgba(15,23,42,0.06)',
+        transition: 'border-color 160ms ease, box-shadow 160ms ease, background 160ms ease, transform 150ms ease',
         position: 'relative',
         font: 'inherit',
         color: 'inherit',
+        WebkitTapHighlightColor: 'transparent',
+        touchAction: 'manipulation',
       }}
       onMouseEnter={(e) => {
         if (!selected) {
-          e.currentTarget.style.borderColor = 'rgba(29,143,207,0.30)';
-          e.currentTarget.style.boxShadow = '0 6px 18px rgba(15,23,42,0.08)';
+          e.currentTarget.style.borderColor = 'rgba(29,143,207,0.35)';
+          e.currentTarget.style.boxShadow = '0 4px 14px rgba(15,23,42,0.10)';
+          e.currentTarget.style.transform = 'translateY(-1px)';
         }
       }}
       onMouseLeave={(e) => {
         if (!selected) {
           e.currentTarget.style.borderColor = 'rgba(15,23,42,0.08)';
-          e.currentTarget.style.boxShadow = '0 1px 2px rgba(15,23,42,0.04)';
+          e.currentTarget.style.boxShadow = '0 1px 3px rgba(15,23,42,0.06)';
+          e.currentTarget.style.transform = 'translateY(0)';
         }
       }}
     >
-      {/* Selected badge */}
-      {selected && (
-        <div
-          aria-hidden
-          style={{
-            position: 'absolute',
-            top: 10,
-            right: 10,
-            width: 24,
-            height: 24,
-            borderRadius: '50%',
-            background: '#1d8fcf',
-            color: '#fff',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 12,
-            boxShadow: '0 4px 12px rgba(29,143,207,0.35)',
-          }}
-        >
-          <CheckOutlined />
-        </div>
-      )}
-
-      {/* Cover / placeholder */}
+      {/* Icon / Cover */}
       <div
         style={{
-          width: 56,
-          height: 56,
+          width: 48,
+          height: 48,
           borderRadius: 12,
-          background: topic.imageUrl
-            ? '#f8fafc'
-            : 'linear-gradient(135deg, rgba(29,143,207,0.12) 0%, rgba(29,143,207,0.04) 100%)',
-          color: '#1d8fcf',
-          fontSize: 28,
+          background: topic.imageUrl ? '#f8fafc' : palette.bg,
+          color: palette.color,
+          fontSize: 15,
+          fontWeight: 700,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           flexShrink: 0,
           overflow: 'hidden',
           position: 'relative',
+          letterSpacing: '-0.5px',
+          border: topic.imageUrl ? 'none' : `1px solid ${palette.color}22`,
         }}
       >
         {topic.imageUrl ? (
@@ -323,61 +393,96 @@ function TopicCard({
             src={topic.imageUrl}
             alt=""
             fill
-            sizes="56px"
+            sizes="48px"
             style={{ objectFit: 'cover' }}
           />
         ) : (
-          <span aria-hidden>{emojiForTopic(topic.id)}</span>
+          <span aria-hidden style={{ userSelect: 'none' }}>{initials}</span>
         )}
       </div>
 
-      {/* Title + description */}
-      <div style={{ minHeight: 60 }}>
+      {/* Content — minWidth:0 is CRITICAL to prevent flex overflow */}
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+        {/* Topic name */}
         <div
           style={{
-            fontSize: 15,
+            fontSize: 14,
             fontWeight: 600,
-            color: 'var(--ink-900)',
-            lineHeight: 1.3,
+            color: selected ? 'var(--brand-primary)' : 'var(--ink-900)',
+            lineHeight: 1.35,
+            overflow: 'hidden',
             display: '-webkit-box',
             WebkitLineClamp: 2,
             WebkitBoxOrient: 'vertical',
-            overflow: 'hidden',
-            paddingRight: selected ? 32 : 0,
+            paddingRight: selected ? 24 : 0,
+            transition: 'color 160ms ease',
           }}
         >
           {topic.name}
         </div>
-        {topic.description && (
-          <div
+
+        {/* Category + follower row — must not overflow */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            overflow: 'hidden',
+          }}
+        >
+          <span
             style={{
-              fontSize: 12,
+              fontSize: 11,
               color: 'var(--ink-500)',
-              lineHeight: 1.4,
-              marginTop: 4,
-              display: '-webkit-box',
-              WebkitLineClamp: 2,
-              WebkitBoxOrient: 'vertical',
+              background: 'rgba(15,23,42,0.05)',
+              padding: '1px 8px',
+              borderRadius: 999,
+              whiteSpace: 'nowrap',
               overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              maxWidth: '55%',
+              flexShrink: 1,
             }}
           >
-            {topic.description}
-          </div>
-        )}
+            {topic.category.name}
+          </span>
+          <span
+            style={{
+              fontSize: 11,
+              color: 'var(--ink-400)',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            · {followers}
+          </span>
+        </div>
       </div>
 
-      {/* Meta */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 'auto' }}>
-        <Tag
-          bordered={false}
-          style={{ margin: 0, fontSize: 11, padding: '0 8px', background: 'rgba(15,23,42,0.04)' }}
+      {/* Selected checkmark badge */}
+      {selected && (
+        <div
+          aria-hidden
+          style={{
+            position: 'absolute',
+            top: 10,
+            right: 10,
+            width: 22,
+            height: 22,
+            borderRadius: '50%',
+            background: 'var(--brand-primary)',
+            color: '#fff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 11,
+            boxShadow: '0 2px 8px rgba(29,143,207,0.4)',
+            flexShrink: 0,
+          }}
         >
-          {topic.category.name}
-        </Tag>
-        <Text type="secondary" style={{ fontSize: 11 }}>
-          {topic.followerCount.toLocaleString('vi-VN')} người quan tâm
-        </Text>
-      </div>
+          <CheckOutlined />
+        </div>
+      )}
     </button>
   );
 }
