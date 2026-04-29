@@ -1,7 +1,9 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, TopicStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { CompleteOnboardingDto } from './dto/complete-onboarding.dto';
 import { CreateTopicDto } from './dto/create-topic.dto';
+import { ListTopicsQuery, TopicSortKey } from './dto/list-topics.query';
 import { UpdateTopicDto } from './dto/update-topic.dto';
 
 @Injectable()
@@ -81,5 +83,244 @@ export class TopicsService {
   async remove(id: string) {
     await this.findOne(id);
     return this.prisma.topic.delete({ where: { id } });
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // Topic Follow System — Phase 1 (student-facing)
+  //
+  // See: tasks/2026-04-29-topic-follow-system/requirements.md
+  // followerCount is a CACHED column kept in sync via atomic increment/
+  // decrement inside $transaction blocks. Drift is monitored by a weekly
+  // re-sync job (TBD).
+  // ═══════════════════════════════════════════════════════════════════════
+
+  /** Public list (filter + sort + paginate). Hides HIDDEN/ARCHIVED topics. */
+  async listForLearners(userId: string | null, query: ListTopicsQuery) {
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 50;
+    const sort = query.sort ?? TopicSortKey.POPULAR;
+
+    const where: Prisma.TopicWhereInput = { status: TopicStatus.ACTIVE };
+    if (query.categoryId) where.categoryId = query.categoryId;
+    if (query.q && query.q.trim() !== '') {
+      where.name = { contains: query.q.trim(), mode: 'insensitive' };
+    }
+    if (query.followedByMe && userId) {
+      where.followers = { some: { userId } };
+    }
+
+    const orderBy: Prisma.TopicOrderByWithRelationInput =
+      sort === TopicSortKey.NAME
+        ? { name: 'asc' }
+        : sort === TopicSortKey.NEWEST
+          ? { createdAt: 'desc' }
+          : { followerCount: 'desc' };
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.topic.findMany({
+        where,
+        orderBy,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: this.publicSelect(userId),
+      }),
+      this.prisma.topic.count({ where }),
+    ]);
+
+    return {
+      items: items.map((t) => this.shape(t, userId)),
+      page,
+      pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    };
+  }
+
+  /**
+   * Lookup by slug. ACTIVE + HIDDEN are resolvable (HIDDEN supports deep links
+   * even though it's hidden from public lists); ARCHIVED → 404.
+   */
+  async getBySlugForLearners(slug: string, userId: string | null) {
+    const t = await this.prisma.topic.findUnique({
+      where: { slug },
+      select: this.publicSelect(userId),
+    });
+    if (!t) throw new NotFoundException('Không tìm thấy chủ đề');
+    if (t.status === TopicStatus.ARCHIVED) {
+      throw new NotFoundException('Không tìm thấy chủ đề');
+    }
+    return this.shape(t, userId);
+  }
+
+  async listMyFollowed(userId: string) {
+    const rows = await this.prisma.userTopicFollow.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        createdAt: true,
+        topic: { select: this.publicSelect(userId) },
+      },
+    });
+    return rows.map((r) => ({
+      ...this.shape(r.topic, userId),
+      followedAt: r.createdAt,
+    }));
+  }
+
+  /** Idempotent follow. Re-follow is a no-op (no double-counting). */
+  async follow(userId: string, topicId: string) {
+    const t = await this.prisma.topic.findUnique({
+      where: { id: topicId },
+      select: { id: true, status: true },
+    });
+    if (!t) throw new NotFoundException('Không tìm thấy chủ đề');
+    if (t.status === TopicStatus.ARCHIVED) {
+      throw new BadRequestException('Chủ đề đã ngừng hoạt động');
+    }
+
+    const existing = await this.prisma.userTopicFollow.findUnique({
+      where: { userId_topicId: { userId, topicId } },
+      select: { userId: true },
+    });
+    if (existing) return { followed: true, alreadyFollowing: true };
+
+    await this.prisma.$transaction([
+      this.prisma.userTopicFollow.create({ data: { userId, topicId } }),
+      this.prisma.topic.update({
+        where: { id: topicId },
+        data: { followerCount: { increment: 1 } },
+      }),
+    ]);
+    return { followed: true, alreadyFollowing: false };
+  }
+
+  /** Idempotent unfollow. Already-unfollowed is a no-op (no negative count). */
+  async unfollow(userId: string, topicId: string) {
+    const existing = await this.prisma.userTopicFollow.findUnique({
+      where: { userId_topicId: { userId, topicId } },
+      select: { userId: true },
+    });
+    if (!existing) return { followed: false, alreadyUnfollowed: true };
+
+    await this.prisma.$transaction([
+      this.prisma.userTopicFollow.delete({
+        where: { userId_topicId: { userId, topicId } },
+      }),
+      this.prisma.topic.update({
+        where: { id: topicId },
+        data: { followerCount: { decrement: 1 } },
+      }),
+    ]);
+    return { followed: false, alreadyUnfollowed: false };
+  }
+
+  async getOnboardingStatus(userId: string) {
+    const u = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { hasCompletedTopicOnboarding: true, role: true },
+    });
+    if (!u) throw new NotFoundException('Không tìm thấy user');
+    return {
+      completed: u.hasCompletedTopicOnboarding,
+      // Correction A2: TEACHER/ADMIN never required to onboard.
+      mustOnboard: u.role === 'STUDENT' && !u.hasCompletedTopicOnboarding,
+    };
+  }
+
+  /**
+   * 1-time onboarding: validate ≥3 ACTIVE topic ids → create follows + bump
+   * counters + set user flag, all in one transaction so partial failure
+   * leaves no inconsistent state.
+   */
+  async completeOnboarding(userId: string, dto: CompleteOnboardingDto) {
+    const ids = Array.from(new Set(dto.topicIds));
+    if (ids.length < 3) {
+      throw new BadRequestException('Phải chọn tối thiểu 3 chủ đề');
+    }
+
+    const topics = await this.prisma.topic.findMany({
+      where: { id: { in: ids }, status: TopicStatus.ACTIVE },
+      select: { id: true },
+    });
+    if (topics.length !== ids.length) {
+      throw new BadRequestException('Một hoặc nhiều chủ đề không hợp lệ');
+    }
+
+    const existing = await this.prisma.userTopicFollow.findMany({
+      where: { userId, topicId: { in: ids } },
+      select: { topicId: true },
+    });
+    const existingSet = new Set(existing.map((e) => e.topicId));
+    const newIds = ids.filter((id) => !existingSet.has(id));
+
+    await this.prisma.$transaction([
+      this.prisma.userTopicFollow.createMany({
+        data: newIds.map((topicId) => ({ userId, topicId })),
+        skipDuplicates: true,
+      }),
+      ...newIds.map((topicId) =>
+        this.prisma.topic.update({
+          where: { id: topicId },
+          data: { followerCount: { increment: 1 } },
+        }),
+      ),
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { hasCompletedTopicOnboarding: true },
+      }),
+    ]);
+
+    return {
+      completed: true,
+      followedCount: ids.length,
+      newlyFollowed: newIds.length,
+    };
+  }
+
+  // ── Helpers ──────────────────────────────────────────────────────────────
+
+  /**
+   * Common public select shape. Adds a `followers: { where userId, take 1 }`
+   * sub-select when authed so we can derive `isFollowedByMe` per-row without
+   * an extra round-trip.
+   */
+  private publicSelect(userId: string | null) {
+    const base = {
+      id: true,
+      slug: true,
+      name: true,
+      description: true,
+      imageUrl: true,
+      followerCount: true,
+      status: true,
+      categoryId: true,
+      category: { select: { id: true, name: true } },
+      createdAt: true,
+    } satisfies Prisma.TopicSelect;
+    if (!userId) return base;
+    return {
+      ...base,
+      followers: {
+        where: { userId },
+        take: 1,
+        select: { userId: true },
+      },
+    } satisfies Prisma.TopicSelect;
+  }
+
+  /**
+   * Collapse the optional per-user `followers` sub-select into a clean
+   * `isFollowedByMe` boolean. Untyped on purpose — the row's exact shape
+   * depends on whether `publicSelect(userId)` was called with a userId or
+   * not, and a single generic constraint can't express both cleanly.
+   */
+  private shape(row: Record<string, unknown>, userId: string | null) {
+    const followers = row.followers;
+    const isFollowedByMe = userId
+      ? Array.isArray(followers) && followers.length > 0
+      : false;
+    const { followers: _drop, ...rest } = row;
+    void _drop;
+    return { ...rest, isFollowedByMe };
   }
 }

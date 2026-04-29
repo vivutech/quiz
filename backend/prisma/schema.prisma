@@ -79,27 +79,45 @@ enum ExamAttemptStatus {
   @@map("exam_attempt_status")
 }
 
-/** Phân loại đề thi theo mục đích sử dụng. */
+/**
+ * Phân loại đề thi theo mục đích sử dụng.
+ */
 enum ExamType {
-  /** Ôn luyện — học tập tự do, có thể làm nhiều lần. */
+  /**
+   * Ôn luyện — học tập tự do, có thể làm nhiều lần.
+   */
   PRACTICE
-  /** Thi thử — mô phỏng kỳ thi thật, có thời gian nghiêm túc hơn. */
+  /**
+   * Thi thử — mô phỏng kỳ thi thật, có thời gian nghiêm túc hơn.
+   */
   MOCK
-  /** Cuộc thi — tham gia theo đợt tổ chức, có điều kiện & thời gian riêng. */
+  /**
+   * Cuộc thi — tham gia theo đợt tổ chức, có điều kiện & thời gian riêng.
+   */
   CONTEST
-  /** Đề do học viên tự tạo — không lên BXH chính, không hiển thị ở danh sách công khai. */
+  /**
+   * Đề do học viên tự tạo — không lên BXH chính, không hiển thị ở danh sách công khai.
+   */
   USER_CUSTOM
 
   @@map("exam_type")
 }
 
-/** Phạm vi hiển thị của đề thi. */
+/**
+ * Phạm vi hiển thị của đề thi.
+ */
 enum ExamVisibility {
-  /** Chỉ creator thấy (mặc định cho USER_CUSTOM). */
+  /**
+   * Chỉ creator thấy (mặc định cho USER_CUSTOM).
+   */
   PRIVATE
-  /** Cùng phòng ban thấy. */
+  /**
+   * Cùng phòng ban thấy.
+   */
   DEPARTMENT
-  /** Mọi học viên thấy (admin/teacher set khi muốn share). */
+  /**
+   * Mọi học viên thấy (admin/teacher set khi muốn share).
+   */
   PUBLIC
 
   @@map("exam_visibility")
@@ -115,22 +133,25 @@ enum ContestStatus {
 
 /**
  * Phân loại phiên ôn luyện (khác đề thi).
- *
  * Active values: TOPIC, WRONG_REVIEW, DAILY_QUEST.
  * Reserved values (no active code path; kept for safety / legacy rows):
- *   - DIFFICULTY_LADDER — proposed lộ trình dễ→trung bình→khó (Phase 1 design,
- *                          never wired). Drop in a future migration after
- *                          confirming no rows reference it.
- *   - CUSTOM            — replaced by TOPIC (createCustomSession was removed
- *                          in commit 3cb1416 — cleanup pass). Same drop note.
+ * - DIFFICULTY_LADDER — proposed lộ trình dễ→trung bình→khó (Phase 1 design,
+ * never wired). Drop in a future migration after
+ * confirming no rows reference it.
+ * - CUSTOM            — replaced by TOPIC (createCustomSession was removed
+ * in commit 3cb1416 — cleanup pass). Same drop note.
  */
 enum PracticeMode {
   TOPIC
-  /** @deprecated never wired; reserve until a clean migration removes it */
+  /**
+   * @deprecated never wired; reserve until a clean migration removes it
+   */
   DIFFICULTY_LADDER
   WRONG_REVIEW
   DAILY_QUEST
-  /** @deprecated replaced by TOPIC; service method removed */
+  /**
+   * @deprecated replaced by TOPIC; service method removed
+   */
   CUSTOM
 
   @@map("practice_mode")
@@ -145,13 +166,21 @@ enum PracticeSessionStatus {
 }
 
 enum DailyQuestType {
-  /** Quick test 5 câu / 90s — quest "công thủ cấp tốc" */
+  /**
+   * Quick test 5 câu / 90s — quest "công thủ cấp tốc"
+   */
   QUICK_TEST
-  /** Hoàn thành ít nhất N câu trong ngày qua ôn luyện */
+  /**
+   * Hoàn thành ít nhất N câu trong ngày qua ôn luyện
+   */
   PRACTICE_N
-  /** Khám phá ít nhất 1 chủ đề chưa từng làm */
+  /**
+   * Khám phá ít nhất 1 chủ đề chưa từng làm
+   */
   NEW_TOPIC
-  /** Giữ chuỗi (chỉ cần làm bất kỳ phiên nào trong ngày) */
+  /**
+   * Giữ chuỗi (chỉ cần làm bất kỳ phiên nào trong ngày)
+   */
   STREAK_KEEP
 
   @@map("daily_quest_type")
@@ -174,9 +203,13 @@ enum UserGender {
 }
 
 enum ContestPickMode {
-  /** 1 đề cố định duy nhất. */
+  /**
+   * 1 đề cố định duy nhất.
+   */
   FIXED
-  /** Random 1 đề trong danh sách đính kèm. */
+  /**
+   * Random 1 đề trong danh sách đính kèm.
+   */
   RANDOM
 
   @@map("contest_pick_mode")
@@ -208,65 +241,87 @@ model Department {
   name  String @db.VarChar(255)
   users User[]
 
-  examDepartments       ExamDepartment[]
-  examAttemptsSnapshot  ExamAttempt[] @relation("ExamAttemptDepartmentSnapshot")
+  examDepartments      ExamDepartment[]
+  examAttemptsSnapshot ExamAttempt[]    @relation("ExamAttemptDepartmentSnapshot")
 
   @@map("departments")
 }
 
 model User {
-  id             String       @id @default(uuid()) @db.Uuid
-  email          String       @unique @db.VarChar(255)
-  passwordHash   String       @map("password_hash") @db.VarChar(255)
-  fullName       String       @map("full_name") @db.VarChar(255)
-  phone          String?      @db.VarChar(50)
-  /** Legacy role enum (giữ để tương thích). RBAC mới dùng `userRoles`. */
-  role           UserRole
-  departmentId   String?      @map("department_id") @db.Uuid
-  status         UserStatus   @default(ACTIVE)
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String     @unique @db.VarChar(255)
+  passwordHash String     @map("password_hash") @db.VarChar(255)
+  fullName     String     @map("full_name") @db.VarChar(255)
+  phone        String?    @db.VarChar(50)
+  /**
+   * Legacy role enum (giữ để tương thích). RBAC mới dùng `userRoles`.
+   */
+  role         UserRole
+  departmentId String?    @map("department_id") @db.Uuid
+  status       UserStatus @default(ACTIVE)
 
   // ── Hồ sơ cá nhân mở rộng ──────────────────────────────────────────────
-  avatarUrl      String?      @map("avatar_url")    @db.VarChar(1000)
-  coverUrl       String?      @map("cover_url")     @db.VarChar(1000)
-  bio            String?      @db.VarChar(500)
-  location       String?      @db.VarChar(100)
-  dateOfBirth    DateTime?    @map("date_of_birth") @db.Date
-  gender         UserGender?
-  website        String?      @db.VarChar(500)
-  /** JSON: { facebook, linkedin, zalo, github } */
-  socialLinks    Json?        @map("social_links")  @db.JsonB
+  avatarUrl   String?     @map("avatar_url") @db.VarChar(1000)
+  coverUrl    String?     @map("cover_url") @db.VarChar(1000)
+  bio         String?     @db.VarChar(500)
+  location    String?     @db.VarChar(100)
+  dateOfBirth DateTime?   @map("date_of_birth") @db.Date
+  gender      UserGender?
+  website     String?     @db.VarChar(500)
+  /**
+   * JSON: { facebook, linkedin, zalo, github }
+   */
+  socialLinks Json?       @map("social_links") @db.JsonB
 
   // ── Gamification (Phase 2) ─────────────────────────────────────────────
-  /** Tổng điểm kinh nghiệm tích luỹ (cộng dồn từ daily quest, ôn tập, etc). */
-  totalXp        Int          @default(0) @map("total_xp")
-  /** Cấp độ hiện tại (1-based). Tính từ `totalXp` theo bảng level — cache để query nhanh. */
-  currentLevel   Int          @default(1) @map("current_level")
-  /** Chuỗi ngày hoạt động liên tiếp (tăng khi user hoàn thành ít nhất 1 phiên trong ngày). */
-  streakDays     Int          @default(0) @map("streak_days")
-  /** Ngày hoạt động cuối — dùng tính streak. */
-  lastActiveDate DateTime?    @map("last_active_date") @db.Date
+  /**
+   * Tổng điểm kinh nghiệm tích luỹ (cộng dồn từ daily quest, ôn tập, etc).
+   */
+  totalXp        Int       @default(0) @map("total_xp")
+  /**
+   * Cấp độ hiện tại (1-based). Tính từ `totalXp` theo bảng level — cache để query nhanh.
+   */
+  currentLevel   Int       @default(1) @map("current_level")
+  /**
+   * Chuỗi ngày hoạt động liên tiếp (tăng khi user hoàn thành ít nhất 1 phiên trong ngày).
+   */
+  streakDays     Int       @default(0) @map("streak_days")
+  /**
+   * Ngày hoạt động cuối — dùng tính streak.
+   */
+  lastActiveDate DateTime? @map("last_active_date") @db.Date
 
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  // ── Topic onboarding (Phase 3 — topic follow system) ──────────────────
+  /**
+   * True khi user đã hoàn tất bước chọn ≥3 chủ đề lần đầu. False = lần đăng
+   * nhập kế tiếp sẽ bị redirect tới /onboarding/topics. Dùng flag riêng
+   * thay vì derive `COUNT(UserTopicFollow) >= 3` để cho phép user về sau
+   * unfollow xuống dưới 3 mà không bị bắt onboarding lại.
+   */
+  hasCompletedTopicOnboarding Boolean @default(false) @map("has_completed_topic_onboarding")
 
-  department     Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  userRoles      UserRoleLink[]
-  systemLogs     SystemLog[]
-  feedbacks        Feedback[]  @relation("FeedbackOwner")
-  feedbacksReplied Feedback[]  @relation("FeedbackRepliedBy")
-  examsCreated   Exam[]       @relation("ExamCreatedBy")
-  contestsCreated Contest[]   @relation("ContestCreatedBy")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  department           Department?           @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  userRoles            UserRoleLink[]
+  systemLogs           SystemLog[]
+  feedbacks            Feedback[]            @relation("FeedbackOwner")
+  feedbacksReplied     Feedback[]            @relation("FeedbackRepliedBy")
+  examsCreated         Exam[]                @relation("ExamCreatedBy")
+  contestsCreated      Contest[]             @relation("ContestCreatedBy")
   contestRegistrations ContestRegistration[]
-  examAttempts   ExamAttempt[]
-  submissionFiles SubmissionFile[]
-  media          Media[]
-  mediaFolders   MediaFolder[]
-  notifications  Notification[]
-  examBookmarks  ExamBookmark[]
-  practiceSessions PracticeSession[]
-  questionMastery  UserQuestionMastery[]
-  tagMastery       UserTagMastery[]
-  dailyQuests      DailyQuest[]
+  examAttempts         ExamAttempt[]
+  submissionFiles      SubmissionFile[]
+  media                Media[]
+  mediaFolders         MediaFolder[]
+  notifications        Notification[]
+  examBookmarks        ExamBookmark[]
+  practiceSessions     PracticeSession[]
+  questionMastery      UserQuestionMastery[]
+  tagMastery           UserTagMastery[]
+  dailyQuests          DailyQuest[]
+  topicFollows         UserTopicFollow[]
 
   @@index([departmentId])
   @@index([role])
@@ -274,12 +329,12 @@ model User {
 }
 
 model Role {
-  id          String           @id @default(uuid()) @db.Uuid
-  code        String           @unique @db.VarChar(80)
-  name        String           @db.VarChar(255)
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique @db.VarChar(80)
+  name        String   @db.VarChar(255)
   description String?
-  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   rolePermissions RolePermission[]
   userRoles       UserRoleLink[]
@@ -327,7 +382,9 @@ model UserRoleLink {
 }
 
 model AppSetting {
-  /** Key duy nhất cho từng cấu hình (VD: cms_role_permissions) */
+  /**
+   * Key duy nhất cho từng cấu hình (VD: cms_role_permissions)
+   */
   key       String   @id @db.VarChar(120)
   value     Json
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -350,22 +407,28 @@ model SystemLog {
 }
 
 model Feedback {
-  id           String         @id @default(uuid()) @db.Uuid
-  userId       String         @map("user_id") @db.Uuid
-  /** Loại phản hồi (vd: general, bug, feature, content). Mặc định 'general'. */
-  type         String         @default("general") @db.VarChar(40)
-  /** Chủ đề ngắn do người dùng nhập (tùy chọn). */
-  subject      String?        @db.VarChar(255)
-  content      String
-  status       FeedbackStatus @default(PENDING)
-  /** Nội dung phản hồi của quản trị. */
-  reply        String?
-  repliedAt    DateTime?      @map("replied_at") @db.Timestamptz(6)
-  repliedById  String?        @map("replied_by_id") @db.Uuid
-  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  resolvedAt   DateTime?      @map("resolved_at") @db.Timestamptz(6)
+  id          String         @id @default(uuid()) @db.Uuid
+  userId      String         @map("user_id") @db.Uuid
+  /**
+   * Loại phản hồi (vd: general, bug, feature, content). Mặc định 'general'.
+   */
+  type        String         @default("general") @db.VarChar(40)
+  /**
+   * Chủ đề ngắn do người dùng nhập (tùy chọn).
+   */
+  subject     String?        @db.VarChar(255)
+  content     String
+  status      FeedbackStatus @default(PENDING)
+  /**
+   * Nội dung phản hồi của quản trị.
+   */
+  reply       String?
+  repliedAt   DateTime?      @map("replied_at") @db.Timestamptz(6)
+  repliedById String?        @map("replied_by_id") @db.Uuid
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  resolvedAt  DateTime?      @map("resolved_at") @db.Timestamptz(6)
 
-  user      User  @relation("FeedbackOwner",     fields: [userId],      references: [id], onDelete: Cascade)
+  user      User  @relation("FeedbackOwner", fields: [userId], references: [id], onDelete: Cascade)
   repliedBy User? @relation("FeedbackRepliedBy", fields: [repliedById], references: [id], onDelete: SetNull)
 
   @@index([userId])
@@ -375,29 +438,96 @@ model Feedback {
 }
 
 model Category {
-  id    String @id @default(uuid()) @db.Uuid
-  name  String @db.VarChar(255)
+  id     String  @id @default(uuid()) @db.Uuid
+  name   String  @db.VarChar(255)
   topics Topic[]
 
   @@map("categories")
 }
 
+/**
+ * Trạng thái topic trong UI:
+ * - ACTIVE   : hiển thị mọi nơi, follow được (default)
+ * - HIDDEN   : ẩn khỏi explore/onboarding picker, NHƯNG user đã follow trước
+ * vẫn giữ. Dùng khi admin tạo dần / tạm ẩn để soạn nội dung.
+ * - ARCHIVED : ẩn hoàn toàn + force-unfollow tất cả followers. Dùng cho topic
+ * obsolete (vd "Excel 2003"). Không xoá data lịch sử.
+ */
+enum TopicStatus {
+  ACTIVE
+  HIDDEN
+  ARCHIVED
+
+  @@map("topic_status")
+}
+
 model Topic {
-  id         String   @id @default(uuid()) @db.Uuid
-  categoryId String   @map("category_id") @db.Uuid
-  /** Ma chu de (TOPIC_CODE): dung sinh sourceQuestionId dang TOPIC_CODE-TYPE_CODE-00001. Unique neu co gia tri. */
-  code       String?  @unique @map("code") @db.VarChar(32)
-  name       String   @db.VarChar(255)
-  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  questions  Question[]
+  id         String  @id @default(uuid()) @db.Uuid
+  categoryId String  @map("category_id") @db.Uuid
+  /**
+   * Ma chu de (TOPIC_CODE): dung sinh sourceQuestionId dang TOPIC_CODE-TYPE_CODE-00001. Unique neu co gia tri.
+   */
+  code       String? @unique @map("code") @db.VarChar(32)
+  name       String  @db.VarChar(255)
+
+  // ── Topic Follow System (Phase 1) ────────────────────────────────────
+  /**
+   * /** Slug cho URL `/learn/topics/[slug]`. Global unique, auto-suffix khi conflict.
+   */
+  slug          String?     @unique @db.VarChar(255)
+  /**
+   * Mô tả ngắn (admin nhập trong CMS). Hiển thị ở topic detail + onboarding picker.
+   */
+  description   String?     @db.Text
+  /**
+   * URL ảnh cover (S3/CDN). Admin upload qua presigned URL ở CMS.
+   */
+  imageUrl      String?     @map("image_url") @db.VarChar(500)
+  /**
+   * Cached counter để tránh COUNT() runtime mỗi request. Update qua atomic
+   * increment/decrement trong cùng transaction follow/unfollow. Cron tuần
+   * re-sync để tránh drift.
+   */
+  followerCount Int         @default(0) @map("follower_count")
+  status        TopicStatus @default(ACTIVE)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  category  Category          @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  questions Question[]
+  followers UserTopicFollow[]
 
   @@index([categoryId])
+  @@index([status]) // public list filter status=ACTIVE
+  @@index([followerCount]) // sort explore page by popular
   @@map("topics")
 }
 
+/**
+ * Quan hệ M-N giữa User và Topic. Mỗi (userId, topicId) là 1 hàng.
+ * Composite PK đảm bảo không duplicate follow.
+ * Cả 2 chiều cascade delete:
+ * - User xoá → tất cả follow bị xoá (User onDelete: Cascade ở đây)
+ * - Topic xoá → tất cả follow bị xoá (Topic onDelete: Cascade)
+ * (Topic.questions vẫn Restrict — không cho xoá nếu còn câu hỏi)
+ */
+model UserTopicFollow {
+  userId    String   @map("user_id") @db.Uuid
+  topicId   String   @map("topic_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic Topic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@id([userId, topicId])
+  @@index([userId]) // "topics I follow"
+  @@index([topicId]) // "users following this topic"
+  @@map("user_topic_follows")
+}
+
 model Tag {
-  id           String         @id @default(uuid()) @db.Uuid
-  name         String         @unique @db.VarChar(100)
+  id           String        @id @default(uuid()) @db.Uuid
+  name         String        @unique @db.VarChar(100)
   questionTags QuestionTag[]
   userMastery  UserTagMastery[]
 
@@ -427,26 +557,30 @@ model UserTagMastery {
 }
 
 model Question {
-  id             String              @id @default(uuid()) @db.Uuid
-  type           QuestionType
-  topicId        String              @map("topic_id") @db.Uuid
-  content        String
-  /** Mã câu theo nguồn import (ví dụ PAR001). Optional nhưng nếu có thì phải duy nhất trong hệ thống. */
-  sourceQuestionId String?           @unique @map("source_question_id") @db.VarChar(120)
-  /** Chuỗi phân cấp từ các cột Question Pool Level 1..N (ví dụ: L1 / L2 / ...). */
-  poolPath       String?             @map("pool_path") @db.VarChar(500)
-  mediaUrls      Json                @default("[]") @map("media_urls") @db.JsonB
-  difficulty     QuestionDifficulty
-  options        Json?               @db.JsonB
-  correctAnswer  Json?               @map("correct_answer") @db.JsonB
-  sampleAnswer   String?             @map("sample_answer")
-  explanation    String?
-  usageCount     Int                 @default(0) @map("usage_count")
-  correctRate    Decimal?            @map("correct_rate") @db.Decimal(5, 4)
-  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id               String             @id @default(uuid()) @db.Uuid
+  type             QuestionType
+  topicId          String             @map("topic_id") @db.Uuid
+  content          String
+  /**
+   * Mã câu theo nguồn import (ví dụ PAR001). Optional nhưng nếu có thì phải duy nhất trong hệ thống.
+   */
+  sourceQuestionId String?            @unique @map("source_question_id") @db.VarChar(120)
+  /**
+   * Chuỗi phân cấp từ các cột Question Pool Level 1..N (ví dụ: L1 / L2 / ...).
+   */
+  poolPath         String?            @map("pool_path") @db.VarChar(500)
+  mediaUrls        Json               @default("[]") @map("media_urls") @db.JsonB
+  difficulty       QuestionDifficulty
+  options          Json?              @db.JsonB
+  correctAnswer    Json?              @map("correct_answer") @db.JsonB
+  sampleAnswer     String?            @map("sample_answer")
+  explanation      String?
+  usageCount       Int                @default(0) @map("usage_count")
+  correctRate      Decimal?           @map("correct_rate") @db.Decimal(5, 4)
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  topic                    Topic                       @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  topic                    Topic                     @relation(fields: [topicId], references: [id], onDelete: Restrict)
   questionTags             QuestionTag[]
   examQuestions            ExamQuestion[]
   examQuestionGroupMembers ExamQuestionGroupMember[]
@@ -474,29 +608,37 @@ model QuestionTag {
 }
 
 model Exam {
-  id              String            @id @default(uuid()) @db.Uuid
-  title           String            @db.VarChar(500)
-  instruction     String?
-  /** Phân loại đề theo mục đích (ôn luyện / thi thử / cuộc thi). */
-  type            ExamType          @default(PRACTICE)
-  timeLimitMins   Int?              @map("time_limit_mins")
-  /** null = không giới hạn số lượt / user */
-  maxAttemptsPerUser Int?           @map("max_attempts_per_user")
-  /** Cửa sổ cho phép bắt đầu lượt mới (null = không giới hạn) */
-  availableFrom   DateTime?         @map("available_from") @db.Timestamptz(6)
-  availableUntil  DateTime?         @map("available_until") @db.Timestamptz(6)
-  isDynamic       Boolean           @default(false) @map("is_dynamic")
-  matrixConfig    Json?             @map("matrix_config") @db.JsonB
-  displayMode     ExamDisplayMode   @default(ONE_BY_ONE) @map("display_mode")
-  status          ExamStatus        @default(DRAFT)
+  id                       String          @id @default(uuid()) @db.Uuid
+  title                    String          @db.VarChar(500)
+  instruction              String?
+  /**
+   * Phân loại đề theo mục đích (ôn luyện / thi thử / cuộc thi).
+   */
+  type                     ExamType        @default(PRACTICE)
+  timeLimitMins            Int?            @map("time_limit_mins")
+  /**
+   * null = không giới hạn số lượt / user
+   */
+  maxAttemptsPerUser       Int?            @map("max_attempts_per_user")
+  /**
+   * Cửa sổ cho phép bắt đầu lượt mới (null = không giới hạn)
+   */
+  availableFrom            DateTime?       @map("available_from") @db.Timestamptz(6)
+  availableUntil           DateTime?       @map("available_until") @db.Timestamptz(6)
+  isDynamic                Boolean         @default(false) @map("is_dynamic")
+  matrixConfig             Json?           @map("matrix_config") @db.JsonB
+  displayMode              ExamDisplayMode @default(ONE_BY_ONE) @map("display_mode")
+  status                   ExamStatus      @default(DRAFT)
   /**
    * Cho phép hiện đáp án đúng + giải thích sau khi học viên nộp bài.
    * `true` (mặc định): hiện ngay sau nộp.
    * `false`: ẩn hoàn toàn (trừ khi `revealAnswersAt` đã qua).
    */
-  revealAnswersAfterSubmit Boolean @default(true) @map("reveal_answers_after_submit")
-  /** Thời điểm bắt đầu cho phép xem đáp án (null = không bao giờ nếu reveal=false). */
-  revealAnswersAt          DateTime? @map("reveal_answers_at") @db.Timestamptz(6)
+  revealAnswersAfterSubmit Boolean         @default(true) @map("reveal_answers_after_submit")
+  /**
+   * Thời điểm bắt đầu cho phép xem đáp án (null = không bao giờ nếu reveal=false).
+   */
+  revealAnswersAt          DateTime?       @map("reveal_answers_at") @db.Timestamptz(6)
   /**
    * Phạm vi hiển thị (Phase 3 — chủ yếu cho USER_CUSTOM).
    * - PRIVATE: chỉ creator thấy ở `/learn/my-exams`
@@ -504,25 +646,25 @@ model Exam {
    * - PUBLIC: mọi học viên thấy
    * Mặc định: PUBLIC (giữ tương thích với đề admin/teacher cũ).
    */
-  visibility               ExamVisibility @default(PUBLIC)
-  createdById     String            @map("created_by") @db.Uuid
-  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  visibility               ExamVisibility  @default(PUBLIC)
+  createdById              String          @map("created_by") @db.Uuid
+  createdAt                DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   /**
    * ID Cuộc thi sở hữu đề này (internal). Khi set, đề này là *kho câu hỏi*
    * thuộc cuộc thi — KHÔNG hiển thị trong danh sách "Đề thi" và chỉ được
    * quản lý thông qua module Cuộc thi. 1-1 với Contest.
    */
-  contestId    String?        @unique @map("contest_id") @db.Uuid
+  contestId String? @unique @map("contest_id") @db.Uuid
 
-  createdBy    User           @relation("ExamCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  contest      Contest?       @relation("ContestInternalExam", fields: [contestId], references: [id], onDelete: Cascade)
-  sections     ExamSection[]
-  examQuestions ExamQuestion[]
-  attempts     ExamAttempt[]
+  createdBy       User             @relation("ExamCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  contest         Contest?         @relation("ContestInternalExam", fields: [contestId], references: [id], onDelete: Cascade)
+  sections        ExamSection[]
+  examQuestions   ExamQuestion[]
+  attempts        ExamAttempt[]
   examDepartments ExamDepartment[]
-  bookmarks    ExamBookmark[]
+  bookmarks       ExamBookmark[]
 
   @@index([createdById])
   @@index([status])
@@ -551,7 +693,9 @@ model ExamBookmark {
   @@map("exam_bookmarks")
 }
 
-/** Đề thi áp dụng cho nhiều đơn vị. Rỗng = mọi đơn vị (và user chưa gán đơn vị vẫn thấy đề “mở”). */
+/**
+ * Đề thi áp dụng cho nhiều đơn vị. Rỗng = mọi đơn vị (và user chưa gán đơn vị vẫn thấy đề “mở”).
+ */
 model ExamDepartment {
   examId       String @map("exam_id") @db.Uuid
   departmentId String @map("department_id") @db.Uuid
@@ -565,18 +709,18 @@ model ExamDepartment {
 }
 
 model ExamSection {
-  id             String    @id @default(uuid()) @db.Uuid
-  examId         String    @map("exam_id") @db.Uuid
-  orderIndex     Int       @map("order_index")
-  code           String    @db.VarChar(50)
-  title          String    @db.VarChar(500)
-  instruction    String?
-  timeLimitMins  Int?      @map("time_limit_mins")
-  maxScore       Decimal?  @map("max_score") @db.Decimal(10, 2)
+  id            String   @id @default(uuid()) @db.Uuid
+  examId        String   @map("exam_id") @db.Uuid
+  orderIndex    Int      @map("order_index")
+  code          String   @db.VarChar(50)
+  title         String   @db.VarChar(500)
+  instruction   String?
+  timeLimitMins Int?     @map("time_limit_mins")
+  maxScore      Decimal? @map("max_score") @db.Decimal(10, 2)
 
-  exam                Exam                 @relation(fields: [examId], references: [id], onDelete: Cascade)
-  examQuestions       ExamQuestion[]
-  examQuestionGroups  ExamQuestionGroup[]
+  exam               Exam                @relation(fields: [examId], references: [id], onDelete: Cascade)
+  examQuestions      ExamQuestion[]
+  examQuestionGroups ExamQuestionGroup[]
 
   @@unique([examId, orderIndex])
   @@index([examId])
@@ -584,12 +728,12 @@ model ExamSection {
 }
 
 model ExamQuestionGroup {
-  id         String @id @default(uuid()) @db.Uuid
-  sectionId  String @map("section_id") @db.Uuid
-  code       String @db.VarChar(50)
-  pickCount  Int    @default(1) @map("pick_count")
+  id        String @id @default(uuid()) @db.Uuid
+  sectionId String @map("section_id") @db.Uuid
+  code      String @db.VarChar(50)
+  pickCount Int    @default(1) @map("pick_count")
 
-  section   ExamSection                 @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  section   ExamSection               @relation(fields: [sectionId], references: [id], onDelete: Cascade)
   members   ExamQuestionGroupMember[]
   examSlots ExamQuestion[]
 
@@ -610,14 +754,14 @@ model ExamQuestionGroupMember {
 }
 
 model ExamQuestion {
-  id          String   @id @default(uuid()) @db.Uuid
-  examId      String   @map("exam_id") @db.Uuid
-  sectionId   String   @map("section_id") @db.Uuid
-  questionId  String?  @map("question_id") @db.Uuid
-  orderIndex  Int      @map("order_index")
-  points      Decimal  @db.Decimal(10, 4)
-  snapshot    Json?    @db.JsonB
-  groupId     String?  @map("group_id") @db.Uuid
+  id         String  @id @default(uuid()) @db.Uuid
+  examId     String  @map("exam_id") @db.Uuid
+  sectionId  String  @map("section_id") @db.Uuid
+  questionId String? @map("question_id") @db.Uuid
+  orderIndex Int     @map("order_index")
+  points     Decimal @db.Decimal(10, 4)
+  snapshot   Json?   @db.JsonB
+  groupId    String? @map("group_id") @db.Uuid
 
   exam     Exam               @relation(fields: [examId], references: [id], onDelete: Cascade)
   section  ExamSection        @relation(fields: [sectionId], references: [id], onDelete: Cascade)
@@ -634,26 +778,28 @@ model ExamQuestion {
 }
 
 model ExamAttempt {
-  id            String             @id @default(uuid()) @db.Uuid
-  userId        String             @map("user_id") @db.Uuid
-  examId        String             @map("exam_id") @db.Uuid
-  status        ExamAttemptStatus  @default(IN_PROGRESS)
-  answersState  Json               @default("{}") @map("answers_state") @db.JsonB
-  totalScore    Decimal?           @map("total_score") @db.Decimal(10, 4)
-  startTime     DateTime           @default(now()) @map("start_time") @db.Timestamptz(6)
-  endTime       DateTime?          @map("end_time") @db.Timestamptz(6)
-  /** Snapshot đơn vị của user tại thời điểm bắt đầu lượt (thống kê theo phòng ban ổn định). */
-  departmentIdAtAttempt String?   @map("department_id_at_attempt") @db.Uuid
+  id                    String            @id @default(uuid()) @db.Uuid
+  userId                String            @map("user_id") @db.Uuid
+  examId                String            @map("exam_id") @db.Uuid
+  status                ExamAttemptStatus @default(IN_PROGRESS)
+  answersState          Json              @default("{}") @map("answers_state") @db.JsonB
+  totalScore            Decimal?          @map("total_score") @db.Decimal(10, 4)
+  startTime             DateTime          @default(now()) @map("start_time") @db.Timestamptz(6)
+  endTime               DateTime?         @map("end_time") @db.Timestamptz(6)
+  /**
+   * Snapshot đơn vị của user tại thời điểm bắt đầu lượt (thống kê theo phòng ban ổn định).
+   */
+  departmentIdAtAttempt String?           @map("department_id_at_attempt") @db.Uuid
   /**
    * Lượt thi "thử nghiệm" do giáo viên/admin chạy để kiểm tra đề. Loại
    * khỏi thống kê (BXH, completedAttempts, results-summary). STUDENT
    * không bao giờ có attempt với cờ này.
    */
-  isPreview     Boolean            @default(false) @map("is_preview")
+  isPreview             Boolean           @default(false) @map("is_preview")
 
-  user                 User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  exam                 Exam                   @relation(fields: [examId], references: [id], onDelete: Restrict)
-  departmentAtAttempt  Department?            @relation("ExamAttemptDepartmentSnapshot", fields: [departmentIdAtAttempt], references: [id], onDelete: SetNull)
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exam                 Exam                  @relation(fields: [examId], references: [id], onDelete: Restrict)
+  departmentAtAttempt  Department?           @relation("ExamAttemptDepartmentSnapshot", fields: [departmentIdAtAttempt], references: [id], onDelete: SetNull)
   examAttemptQuestions ExamAttemptQuestion[]
   attemptDetails       AttemptDetail[]
   submissionFiles      SubmissionFile[]
@@ -667,17 +813,17 @@ model ExamAttempt {
 }
 
 model ExamAttemptQuestion {
-  id               String   @id @default(uuid()) @db.Uuid
-  attemptId        String   @map("attempt_id") @db.Uuid
-  examQuestionId   String?  @map("exam_question_id") @db.Uuid
-  questionId       String   @map("question_id") @db.Uuid
-  orderIndex       Int      @map("order_index")
-  snapshot         Json?    @db.JsonB
-  points           Decimal  @db.Decimal(10, 4)
+  id             String  @id @default(uuid()) @db.Uuid
+  attemptId      String  @map("attempt_id") @db.Uuid
+  examQuestionId String? @map("exam_question_id") @db.Uuid
+  questionId     String  @map("question_id") @db.Uuid
+  orderIndex     Int     @map("order_index")
+  snapshot       Json?   @db.JsonB
+  points         Decimal @db.Decimal(10, 4)
 
-  attempt        ExamAttempt   @relation(fields: [attemptId], references: [id], onDelete: Cascade)
-  examQuestion   ExamQuestion? @relation(fields: [examQuestionId], references: [id], onDelete: SetNull)
-  question       Question      @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  attempt        ExamAttempt     @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  examQuestion   ExamQuestion?   @relation(fields: [examQuestionId], references: [id], onDelete: SetNull)
+  question       Question        @relation(fields: [questionId], references: [id], onDelete: Restrict)
   attemptDetails AttemptDetail[]
 
   @@index([attemptId])
@@ -689,39 +835,50 @@ model ExamAttemptQuestion {
 /**
  * Phiên ôn luyện — tách biệt với ExamAttempt.
  * Dùng cho:
- *  - Ôn theo chủ đề (mode=TOPIC) — có ngay feedback từng câu
- *  - Lộ trình dễ → khó (DIFFICULTY_LADDER)
- *  - Ôn câu sai (WRONG_REVIEW) — sẽ dùng UserQuestionMastery ở Phase 2
- *  - Quick test hằng ngày (DAILY_QUEST)
- *  - Tự cấu hình (CUSTOM)
- *
+ * - Ôn theo chủ đề (mode=TOPIC) — có ngay feedback từng câu
+ * - Lộ trình dễ → khó (DIFFICULTY_LADDER)
+ * - Ôn câu sai (WRONG_REVIEW) — sẽ dùng UserQuestionMastery ở Phase 2
+ * - Quick test hằng ngày (DAILY_QUEST)
+ * - Tự cấu hình (CUSTOM)
  * Phiên ôn luyện KHÔNG tính vào BXH/thống kê thi.
  */
 model PracticeSession {
-  id              String                 @id @default(uuid()) @db.Uuid
-  userId          String                 @map("user_id") @db.Uuid
-  mode            PracticeMode
-  /** Mảng UUID chủ đề được chọn (Topic.id). Có thể rỗng nếu mode=DAILY_QUEST. */
-  topicIds        String[]               @map("topic_ids") @db.Uuid
-  /** Phân bổ % độ khó: { EASY: 30, MEDIUM: 50, HARD: 20 }. Tổng phải = 100. */
-  difficultyMix   Json                   @map("difficulty_mix") @db.JsonB
-  timeLimitMins   Int?                   @map("time_limit_mins")
-  /** Cho phép xem đáp án + giải thích sau mỗi câu (mặc định: true cho ôn luyện). */
-  revealAnswers   Boolean                @default(true) @map("reveal_answers")
-  totalQuestions  Int                    @map("total_questions")
-  status          PracticeSessionStatus  @default(IN_PROGRESS)
-  /** Số câu đúng (cập nhật realtime sau mỗi câu). */
-  correctCount    Int                    @default(0) @map("correct_count")
-  /** Số câu đã trả lời (cập nhật realtime). */
-  answeredCount   Int                    @default(0) @map("answered_count")
-  /** Điểm phần trăm cuối phiên (0..100). */
-  scorePercent    Decimal?               @map("score_percent") @db.Decimal(5, 2)
-  startedAt       DateTime               @default(now()) @map("started_at") @db.Timestamptz(6)
-  finishedAt      DateTime?              @map("finished_at") @db.Timestamptz(6)
-  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id             String                @id @default(uuid()) @db.Uuid
+  userId         String                @map("user_id") @db.Uuid
+  mode           PracticeMode
+  /**
+   * Mảng UUID chủ đề được chọn (Topic.id). Có thể rỗng nếu mode=DAILY_QUEST.
+   */
+  topicIds       String[]              @map("topic_ids") @db.Uuid
+  /**
+   * Phân bổ % độ khó: { EASY: 30, MEDIUM: 50, HARD: 20 }. Tổng phải = 100.
+   */
+  difficultyMix  Json                  @map("difficulty_mix") @db.JsonB
+  timeLimitMins  Int?                  @map("time_limit_mins")
+  /**
+   * Cho phép xem đáp án + giải thích sau mỗi câu (mặc định: true cho ôn luyện).
+   */
+  revealAnswers  Boolean               @default(true) @map("reveal_answers")
+  totalQuestions Int                   @map("total_questions")
+  status         PracticeSessionStatus @default(IN_PROGRESS)
+  /**
+   * Số câu đúng (cập nhật realtime sau mỗi câu).
+   */
+  correctCount   Int                   @default(0) @map("correct_count")
+  /**
+   * Số câu đã trả lời (cập nhật realtime).
+   */
+  answeredCount  Int                   @default(0) @map("answered_count")
+  /**
+   * Điểm phần trăm cuối phiên (0..100).
+   */
+  scorePercent   Decimal?              @map("score_percent") @db.Decimal(5, 2)
+  startedAt      DateTime              @default(now()) @map("started_at") @db.Timestamptz(6)
+  finishedAt     DateTime?             @map("finished_at") @db.Timestamptz(6)
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user      User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
   questions PracticeSessionQuestion[]
 
   @@index([userId, status])
@@ -731,19 +888,21 @@ model PracticeSession {
 }
 
 model PracticeSessionQuestion {
-  id            String           @id @default(uuid()) @db.Uuid
-  sessionId     String           @map("session_id") @db.Uuid
-  questionId    String           @map("question_id") @db.Uuid
-  position      Int
-  /** Snapshot câu hỏi tại thời điểm tạo phiên (giữ nguyên dù câu gốc bị sửa). */
-  questionSnapshot Json          @map("question_snapshot") @db.JsonB
-  userAnswer    Json?            @map("user_answer") @db.JsonB
-  isCorrect     Boolean?         @map("is_correct")
-  answeredAt    DateTime?        @map("answered_at") @db.Timestamptz(6)
-  timeSpentSec  Int?             @map("time_spent_sec")
+  id               String    @id @default(uuid()) @db.Uuid
+  sessionId        String    @map("session_id") @db.Uuid
+  questionId       String    @map("question_id") @db.Uuid
+  position         Int
+  /**
+   * Snapshot câu hỏi tại thời điểm tạo phiên (giữ nguyên dù câu gốc bị sửa).
+   */
+  questionSnapshot Json      @map("question_snapshot") @db.JsonB
+  userAnswer       Json?     @map("user_answer") @db.JsonB
+  isCorrect        Boolean?  @map("is_correct")
+  answeredAt       DateTime? @map("answered_at") @db.Timestamptz(6)
+  timeSpentSec     Int?      @map("time_spent_sec")
 
-  session       PracticeSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  question      Question         @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  session  PracticeSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  question Question        @relation(fields: [questionId], references: [id], onDelete: Restrict)
 
   @@unique([sessionId, position])
   @@unique([sessionId, questionId])
@@ -753,37 +912,47 @@ model PracticeSessionQuestion {
 
 /**
  * Trạng thái thuộc bài của user theo từng câu hỏi (Spaced Repetition — SM-2 simplified).
- *
  * Sau mỗi lần user trả lời 1 câu trong PracticeSession (hoặc ExamAttempt), record
  * này được upsert: tăng/giảm `ease`, set `nextReviewAt` để hệ thống biết khi nào
  * cần đưa câu này quay lại trong "Ôn câu sai".
- *
  * Thuật toán đơn giản hoá:
- *   - Đúng 3 lần liên tiếp → mastery=3 (thuộc bài, ngưng đưa lại)
- *   - Sai → reset consecutive=0, interval=1, ease giảm 0.2
- *   - Đúng → interval *= ease, ease tăng 0.1 (max 2.7)
+ * - Đúng 3 lần liên tiếp → mastery=3 (thuộc bài, ngưng đưa lại)
+ * - Sai → reset consecutive=0, interval=1, ease giảm 0.2
+ * - Đúng → interval *= ease, ease tăng 0.1 (max 2.7)
  */
 model UserQuestionMastery {
-  id                 String   @id @default(uuid()) @db.Uuid
-  userId             String   @map("user_id") @db.Uuid
-  questionId         String   @map("question_id") @db.Uuid
-  /** SM-2 ease factor — bắt đầu 2.5, dao động 1.3..2.7 */
-  ease               Decimal  @default(2.5) @db.Decimal(3, 2)
-  /** Số ngày tới lần ôn tiếp theo (1, 3, 7, ...) */
-  interval           Int      @default(1)
-  /** Số lần đã ôn câu này (đúng + sai) */
-  reps               Int      @default(0)
-  /** Số lần đúng liên tiếp (reset về 0 khi sai) */
-  consecutiveCorrect Int      @default(0) @map("consecutive_correct")
-  totalAttempts      Int      @default(0) @map("total_attempts")
-  totalCorrect       Int      @default(0) @map("total_correct")
-  /** 0=mới gặp, 1=đang học, 2=ổn rồi, 3=thuộc (ngưng đưa vào wrong-review) */
-  masteryLevel       Int      @default(0) @map("mastery_level")
+  id                 String    @id @default(uuid()) @db.Uuid
+  userId             String    @map("user_id") @db.Uuid
+  questionId         String    @map("question_id") @db.Uuid
+  /**
+   * SM-2 ease factor — bắt đầu 2.5, dao động 1.3..2.7
+   */
+  ease               Decimal   @default(2.5) @db.Decimal(3, 2)
+  /**
+   * Số ngày tới lần ôn tiếp theo (1, 3, 7, ...)
+   */
+  interval           Int       @default(1)
+  /**
+   * Số lần đã ôn câu này (đúng + sai)
+   */
+  reps               Int       @default(0)
+  /**
+   * Số lần đúng liên tiếp (reset về 0 khi sai)
+   */
+  consecutiveCorrect Int       @default(0) @map("consecutive_correct")
+  totalAttempts      Int       @default(0) @map("total_attempts")
+  totalCorrect       Int       @default(0) @map("total_correct")
+  /**
+   * 0=mới gặp, 1=đang học, 2=ổn rồi, 3=thuộc (ngưng đưa vào wrong-review)
+   */
+  masteryLevel       Int       @default(0) @map("mastery_level")
   lastReviewedAt     DateTime? @map("last_reviewed_at") @db.Timestamptz(6)
-  /** Khi nào hệ thống sẽ đưa câu này lại — null nếu masteryLevel >= 3 */
+  /**
+   * Khi nào hệ thống sẽ đưa câu này lại — null nếu masteryLevel >= 3
+   */
   nextReviewAt       DateTime? @map("next_review_at") @db.Timestamptz(6)
-  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   question Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
@@ -797,23 +966,30 @@ model UserQuestionMastery {
 /**
  * Nhiệm vụ hằng ngày của user — generate lazy khi user gọi GET /daily-quests/today
  * lần đầu trong ngày. Ngày reset = 0h theo timezone server (Asia/Ho_Chi_Minh).
- *
  * Mỗi user mỗi ngày có 4 quest (1 mỗi loại trong DailyQuestType).
  */
 model DailyQuest {
   id           String           @id @default(uuid()) @db.Uuid
   userId       String           @map("user_id") @db.Uuid
-  /** Ngày của quest (DATE, không có giờ) — dùng cho unique constraint. */
+  /**
+   * Ngày của quest (DATE, không có giờ) — dùng cho unique constraint.
+   */
   questDate    DateTime         @map("quest_date") @db.Date
   questType    DailyQuestType   @map("quest_type")
-  /** Số lượng cần đạt (vd: 5 câu, 10 câu, 1 chủ đề) */
+  /**
+   * Số lượng cần đạt (vd: 5 câu, 10 câu, 1 chủ đề)
+   */
   targetValue  Int              @map("target_value")
-  /** Tiến độ hiện tại — cập nhật khi có sự kiện liên quan */
+  /**
+   * Tiến độ hiện tại — cập nhật khi có sự kiện liên quan
+   */
   currentValue Int              @default(0) @map("current_value")
   status       DailyQuestStatus @default(ACTIVE)
   rewardXp     Int              @map("reward_xp")
   completedAt  DateTime?        @map("completed_at") @db.Timestamptz(6)
-  /** Tham chiếu phiên ôn luyện (nếu quest gắn với phiên cụ thể, vd QUICK_TEST) */
+  /**
+   * Tham chiếu phiên ôn luyện (nếu quest gắn với phiên cụ thể, vd QUICK_TEST)
+   */
   sessionId    String?          @map("session_id") @db.Uuid
   createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -827,18 +1003,18 @@ model DailyQuest {
 }
 
 model AttemptDetail {
-  id                     String   @id @default(uuid()) @db.Uuid
-  attemptId              String   @map("attempt_id") @db.Uuid
-  questionId             String   @map("question_id") @db.Uuid
-  examAttemptQuestionId  String?  @map("exam_attempt_question_id") @db.Uuid
-  studentAnswer          Json?    @map("student_answer") @db.JsonB
-  isCorrect              Boolean? @map("is_correct")
-  scoreEarned            Decimal? @map("score_earned") @db.Decimal(10, 4)
-  teacherComment         String?  @map("teacher_comment")
+  id                    String   @id @default(uuid()) @db.Uuid
+  attemptId             String   @map("attempt_id") @db.Uuid
+  questionId            String   @map("question_id") @db.Uuid
+  examAttemptQuestionId String?  @map("exam_attempt_question_id") @db.Uuid
+  studentAnswer         Json?    @map("student_answer") @db.JsonB
+  isCorrect             Boolean? @map("is_correct")
+  scoreEarned           Decimal? @map("score_earned") @db.Decimal(10, 4)
+  teacherComment        String?  @map("teacher_comment")
 
-  attempt             ExamAttempt            @relation(fields: [attemptId], references: [id], onDelete: Cascade)
-  question            Question               @relation(fields: [questionId], references: [id], onDelete: Restrict)
-  examAttemptQuestion ExamAttemptQuestion?   @relation(fields: [examAttemptQuestionId], references: [id], onDelete: SetNull)
+  attempt             ExamAttempt          @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question            Question             @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  examAttemptQuestion ExamAttemptQuestion? @relation(fields: [examAttemptQuestionId], references: [id], onDelete: SetNull)
 
   @@index([attemptId])
   @@index([questionId])
@@ -847,15 +1023,15 @@ model AttemptDetail {
 }
 
 model SubmissionFile {
-  id          String   @id @default(uuid()) @db.Uuid
-  attemptId   String   @map("attempt_id") @db.Uuid
-  questionId  String   @map("question_id") @db.Uuid
-  storageUrl  String   @map("storage_url")
-  fileName    String   @map("file_name") @db.VarChar(500)
-  mimeType    String?  @map("mime_type") @db.VarChar(255)
-  sizeBytes   BigInt?  @map("size_bytes")
-  uploadedById String  @map("uploaded_by") @db.Uuid
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id           String   @id @default(uuid()) @db.Uuid
+  attemptId    String   @map("attempt_id") @db.Uuid
+  questionId   String   @map("question_id") @db.Uuid
+  storageUrl   String   @map("storage_url")
+  fileName     String   @map("file_name") @db.VarChar(500)
+  mimeType     String?  @map("mime_type") @db.VarChar(255)
+  sizeBytes    BigInt?  @map("size_bytes")
+  uploadedById String   @map("uploaded_by") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   attempt    ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
   question   Question    @relation(fields: [questionId], references: [id], onDelete: Restrict)
@@ -886,11 +1062,11 @@ model Media {
 }
 
 model MediaFolder {
-  id          String         @id @default(uuid()) @db.Uuid
-  parentId    String?        @map("parent_id") @db.Uuid
-  name        String         @db.VarChar(255)
-  createdById String         @map("created_by") @db.Uuid
-  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  id          String   @id @default(uuid()) @db.Uuid
+  parentId    String?  @map("parent_id") @db.Uuid
+  name        String   @db.VarChar(255)
+  createdById String   @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   parent   MediaFolder?  @relation("FolderToChild", fields: [parentId], references: [id], onDelete: SetNull)
   children MediaFolder[] @relation("FolderToChild")
@@ -903,75 +1079,105 @@ model MediaFolder {
   @@map("media_folders")
 }
 
-/* =============================================================
-   Phân hệ Cuộc thi (Contest)
-   Tổ chức một đợt thi có điều kiện tham gia, thời gian diễn ra,
-   danh sách đề được sử dụng và bảng xếp hạng riêng.
-   ============================================================= */
+/**
+ * =============================================================
+ * Phân hệ Cuộc thi (Contest)
+ * Tổ chức một đợt thi có điều kiện tham gia, thời gian diễn ra,
+ * danh sách đề được sử dụng và bảng xếp hạng riêng.
+ * =============================================================
+ */
 
 model Contest {
-  id                 String                @id @default(uuid()) @db.Uuid
-  /** Mã cuộc thi (tuỳ chọn, duy nhất nếu có). */
-  code               String?               @unique @db.VarChar(64)
-  title              String                @db.VarChar(500)
-  /** Mô tả ngắn hiển thị ngoài banner. */
-  shortDesc          String?               @map("short_desc") @db.VarChar(500)
-  /** Thể lệ / mô tả chi tiết. */
-  description        String?
-  bannerUrl          String?               @map("banner_url") @db.VarChar(1000)
+  id          String  @id @default(uuid()) @db.Uuid
+  /**
+   * Mã cuộc thi (tuỳ chọn, duy nhất nếu có).
+   */
+  code        String? @unique @db.VarChar(64)
+  title       String  @db.VarChar(500)
+  /**
+   * Mô tả ngắn hiển thị ngoài banner.
+   */
+  shortDesc   String? @map("short_desc") @db.VarChar(500)
+  /**
+   * Thể lệ / mô tả chi tiết.
+   */
+  description String?
+  bannerUrl   String? @map("banner_url") @db.VarChar(1000)
 
   // --- Thời gian diễn ra ---
-  startAt            DateTime              @map("start_at") @db.Timestamptz(6)
-  endAt              DateTime              @map("end_at") @db.Timestamptz(6)
+  startAt DateTime @map("start_at") @db.Timestamptz(6)
+  endAt   DateTime @map("end_at") @db.Timestamptz(6)
 
   // --- Điều kiện tham gia ---
-  /** Level tối thiểu (null = không giới hạn). */
-  minLevel           Int?                  @map("min_level")
-  /** Level tối đa (null = không giới hạn). */
-  maxLevel           Int?                  @map("max_level")
-  /** Danh sách id đơn vị được phép tham gia (rỗng = tất cả đơn vị). */
-  departmentIds      String[]              @default([]) @map("department_ids") @db.Uuid
-  /** Số lượt tham gia tối đa / user (null = không giới hạn). */
-  maxAttemptsPerUser Int?                  @map("max_attempts_per_user")
+  /**
+   * /** Level tối thiểu (null = không giới hạn).
+   */
+  minLevel           Int?     @map("min_level")
+  /**
+   * Level tối đa (null = không giới hạn).
+   */
+  maxLevel           Int?     @map("max_level")
+  /**
+   * Danh sách id đơn vị được phép tham gia (rỗng = tất cả đơn vị).
+   */
+  departmentIds      String[] @default([]) @map("department_ids") @db.Uuid
+  /**
+   * Số lượt tham gia tối đa / user (null = không giới hạn).
+   */
+  maxAttemptsPerUser Int?     @map("max_attempts_per_user")
 
   // --- Cấu hình chọn đề ---
-  pickMode           ContestPickMode       @default(FIXED) @map("pick_mode")
+  pickMode ContestPickMode @default(FIXED) @map("pick_mode")
 
   // --- Xếp hạng / công bố kết quả ---
-  leaderboardEnabled Boolean               @default(true)  @map("leaderboard_enabled")
-  rankCriteria       ContestRankCriteria   @default(SCORE) @map("rank_criteria")
-  topN               Int                   @default(10)    @map("top_n")
-  /** true = chỉ công bố sau khi cuộc thi kết thúc. */
-  announceAfterEnd   Boolean               @default(false) @map("announce_after_end")
+  leaderboardEnabled Boolean             @default(true) @map("leaderboard_enabled")
+  rankCriteria       ContestRankCriteria @default(SCORE) @map("rank_criteria")
+  topN               Int                 @default(10) @map("top_n")
+  /**
+   * true = chỉ công bố sau khi cuộc thi kết thúc.
+   */
+  announceAfterEnd   Boolean             @default(false) @map("announce_after_end")
 
   // --- Cấu hình làm bài (đồng bộ xuống internal exam) ---
-  /** Thời gian làm bài (phút). null = không giới hạn. */
-  timeLimitMins      Int?                  @map("time_limit_mins")
-  /** Hiển thị từng câu (ONE_BY_ONE) hay tất cả trong 1 trang (ALL_IN_ONE). */
-  displayMode        ExamDisplayMode       @default(ONE_BY_ONE) @map("display_mode")
+  /**
+   * /** Thời gian làm bài (phút). null = không giới hạn.
+   */
+  timeLimitMins Int?            @map("time_limit_mins")
+  /**
+   * Hiển thị từng câu (ONE_BY_ONE) hay tất cả trong 1 trang (ALL_IN_ONE).
+   */
+  displayMode   ExamDisplayMode @default(ONE_BY_ONE) @map("display_mode")
 
   // --- Hiển thị ---
-  showOnHome         Boolean               @default(true)  @map("show_on_home")
-  showCountdown      Boolean               @default(true)  @map("show_countdown")
-  featured           Boolean               @default(false)
+  showOnHome    Boolean @default(true) @map("show_on_home")
+  showCountdown Boolean @default(true) @map("show_countdown")
+  featured      Boolean @default(false)
 
   // --- Ghi danh trước (pre-registration) ---
-  /** Cho phép học viên ghi danh trước khi cuộc thi bắt đầu. */
-  allowPreRegister   Boolean               @default(false) @map("allow_pre_register")
-  /** Hiển thị danh sách người ghi danh cho học viên khác xem. */
-  showRegistrants    Boolean               @default(false) @map("show_registrants")
-  /** Hạn chót ghi danh (null = cho đến thời điểm bắt đầu). */
-  registerDeadline   DateTime?             @map("register_deadline") @db.Timestamptz(6)
+  /**
+   * /** Cho phép học viên ghi danh trước khi cuộc thi bắt đầu.
+   */
+  allowPreRegister Boolean   @default(false) @map("allow_pre_register")
+  /**
+   * Hiển thị danh sách người ghi danh cho học viên khác xem.
+   */
+  showRegistrants  Boolean   @default(false) @map("show_registrants")
+  /**
+   * Hạn chót ghi danh (null = cho đến thời điểm bắt đầu).
+   */
+  registerDeadline DateTime? @map("register_deadline") @db.Timestamptz(6)
 
-  status             ContestStatus         @default(DRAFT)
-  createdById        String                @map("created_by") @db.Uuid
-  createdAt          DateTime              @default(now())   @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  status      ContestStatus @default(DRAFT)
+  createdById String        @map("created_by") @db.Uuid
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  createdBy          User                  @relation("ContestCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  /** Internal exam chứa câu hỏi của cuộc thi — ẩn khỏi UI Đề thi. */
-  internalExam       Exam?                 @relation("ContestInternalExam")
-  registrations      ContestRegistration[]
+  createdBy     User                  @relation("ContestCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  /**
+   * Internal exam chứa câu hỏi của cuộc thi — ẩn khỏi UI Đề thi.
+   */
+  internalExam  Exam?                 @relation("ContestInternalExam")
+  registrations ContestRegistration[]
 
   @@index([status])
   @@index([startAt])
@@ -983,13 +1189,17 @@ model Contest {
 /// Ghi danh trước cuộc thi. Khi allowPreRegister=true, học viên có thể
 /// đăng ký trước startAt và sẽ nhận thông báo khi sắp diễn ra.
 model ContestRegistration {
-  id             String    @id @default(uuid()) @db.Uuid
-  contestId      String    @map("contest_id") @db.Uuid
-  userId         String    @map("user_id") @db.Uuid
-  registeredAt   DateTime  @default(now()) @map("registered_at") @db.Timestamptz(6)
-  /** Thời điểm huỷ ghi danh. null = đang ghi danh. */
-  cancelledAt    DateTime? @map("cancelled_at") @db.Timestamptz(6)
-  /** Đã gửi thông báo "sắp diễn ra" chưa — tránh gửi trùng. */
+  id              String    @id @default(uuid()) @db.Uuid
+  contestId       String    @map("contest_id") @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  registeredAt    DateTime  @default(now()) @map("registered_at") @db.Timestamptz(6)
+  /**
+   * Thời điểm huỷ ghi danh. null = đang ghi danh.
+   */
+  cancelledAt     DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  /**
+   * Đã gửi thông báo "sắp diễn ra" chưa — tránh gửi trùng.
+   */
   notifiedStartAt DateTime? @map("notified_start_at") @db.Timestamptz(6)
 
   contest Contest @relation(fields: [contestId], references: [id], onDelete: Cascade)
@@ -1001,24 +1211,29 @@ model ContestRegistration {
   @@map("contest_registrations")
 }
 
-
 /// Thông báo in-app cho học viên. Được tạo bởi các module khác (exam publish,
 /// attempt graded, announcement, v.v.) và đọc qua chuông header + trang
 /// /learn/notifications. Không có batching/gom nhóm — mỗi sự kiện = 1 bản ghi.
 model Notification {
-  id         String           @id @default(uuid()) @db.Uuid
-  userId     String           @map("user_id") @db.Uuid
-  type       NotificationType
-  title      String           @db.VarChar(255)
-  /** Nội dung mô tả (tùy chọn). FE tự format theo type + payload nếu cần. */
-  body       String?
-  /** Đường dẫn nội bộ để click-through (vd: /learn/history/<attemptId>). */
-  link       String?          @db.VarChar(500)
-  /** Payload tùy biến (examId, attemptId, score, …). FE đọc để render tag. */
-  data       Json?
-  isRead     Boolean          @default(false) @map("is_read")
-  readAt     DateTime?        @map("read_at") @db.Timestamptz(6)
-  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  type      NotificationType
+  title     String           @db.VarChar(255)
+  /**
+   * Nội dung mô tả (tùy chọn). FE tự format theo type + payload nếu cần.
+   */
+  body      String?
+  /**
+   * Đường dẫn nội bộ để click-through (vd: /learn/history/<attemptId>).
+   */
+  link      String?          @db.VarChar(500)
+  /**
+   * Payload tùy biến (examId, attemptId, score, …). FE đọc để render tag.
+   */
+  data      Json?
+  isRead    Boolean          @default(false) @map("is_read")
+  readAt    DateTime?        @map("read_at") @db.Timestamptz(6)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
