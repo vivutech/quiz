@@ -11,7 +11,6 @@ import {
   PlusOutlined,
   ReadOutlined,
   RedoOutlined,
-  RightOutlined,
   SearchOutlined,
   TeamOutlined,
   ThunderboltOutlined,
@@ -259,21 +258,32 @@ function ExamCard({
         ) : null}
       </Space>
 
-      <div style={{ marginTop: 'auto', paddingTop: 4 }}>
-        <Link href={actionHref} style={{ display: 'block' }}>
+      {/* Action — right-aligned compact button (media-card pattern).
+          Card title/tags/score already convey context; the CTA only needs
+          to be the recognizable "go" affordance, not a full-width emphasis.
+          Default AntD size (~32px height) + horizontal padding keeps the
+          tap target ≥44pt comfortably. */}
+      <div
+        style={{
+          marginTop: 'auto',
+          paddingTop: 4,
+          display: 'flex',
+          justifyContent: 'flex-end',
+        }}
+      >
+        <Link href={actionHref}>
           <Button
             type="primary"
-            block
             disabled={!canStart && !stats.inProgressAttemptId}
             icon={actionIcon}
             style={{
-              borderRadius: 10,
+              borderRadius: 8,
               background: canStart || stats.inProgressAttemptId ? ACCENT : undefined,
               borderColor: canStart || stats.inProgressAttemptId ? ACCENT : undefined,
               fontWeight: 600,
             }}
           >
-            {actionLabel} <RightOutlined />
+            {actionLabel}
           </Button>
         </Link>
       </div>
