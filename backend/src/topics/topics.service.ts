@@ -14,14 +14,20 @@ export class TopicsService {
     return this.prisma.topic.findMany({
       where: categoryId ? { categoryId } : undefined,
       orderBy: { name: 'asc' },
-      include: { category: { select: { id: true, name: true } } },
+      include: {
+        category: { select: { id: true, name: true } },
+        _count: { select: { followers: true } },
+      },
     });
   }
 
   async findOne(id: string) {
     const row = await this.prisma.topic.findUnique({
       where: { id },
-      include: { category: { select: { id: true, name: true } } },
+      include: {
+        category: { select: { id: true, name: true } },
+        _count: { select: { followers: true } },
+      },
     });
     if (!row) throw new NotFoundException('Kh\u00f4ng t\u00ecm th\u1ea5y ch\u1ee7 \u0111\u1ec1');
     return row;
@@ -52,7 +58,7 @@ export class TopicsService {
   }
 
   async update(id: string, dto: UpdateTopicDto) {
-    await this.findOne(id);
+    const before = await this.findOne(id);
     const data: Prisma.TopicUpdateInput = {};
     if (dto.name !== undefined) data.name = dto.name.trim();
     if (dto.categoryId !== undefined) data.category = { connect: { id: dto.categoryId } };
@@ -61,20 +67,62 @@ export class TopicsService {
         ? dto.code.trim().toUpperCase().replace(/\s+/g, '')
         : null;
     }
+    // \u2500\u2500 Phase 5 \u2014 extended fields from the topic-follow system \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+    if (dto.description !== undefined) {
+      data.description = dto.description.trim() || null;
+    }
+    if (dto.slug !== undefined) {
+      data.slug = dto.slug.trim().toLowerCase() || null;
+    }
+    if (dto.imageUrl !== undefined) {
+      data.imageUrl = dto.imageUrl.trim() || null;
+    }
+    if (dto.status !== undefined) {
+      data.status = dto.status;
+    }
+
+    // Detect ARCHIVED transition \u2014 when admin archives a topic we MUST
+    // force-unfollow every existing follower (per plan \u00a7A.5 / Q4) so the
+    // topic disappears from their feeds and quick-test pools. Run inside
+    // a single transaction with the update so partial failure is impossible.
+    const goingArchived =
+      dto.status === 'ARCHIVED' && before.status !== 'ARCHIVED';
+
     try {
+      if (goingArchived) {
+        const [, updated] = await this.prisma.$transaction([
+          this.prisma.userTopicFollow.deleteMany({ where: { topicId: id } }),
+          this.prisma.topic.update({
+            where: { id },
+            data: { ...data, followerCount: 0 },
+            include: {
+              category: { select: { id: true, name: true } },
+              _count: { select: { followers: true } },
+            },
+          }),
+        ]);
+        return updated;
+      }
       return await this.prisma.topic.update({
         where: { id },
         data,
-        include: { category: { select: { id: true, name: true } } },
+        include: {
+          category: { select: { id: true, name: true } },
+          _count: { select: { followers: true } },
+        },
       });
     } catch (e) {
       if (
         e instanceof Prisma.PrismaClientKnownRequestError &&
-        e.code === 'P2002' &&
-        Array.isArray((e.meta as any)?.target) &&
-        ((e.meta as any).target as string[]).includes('code')
+        e.code === 'P2002'
       ) {
-        throw new BadRequestException('M\u00e3 ch\u1ee7 \u0111\u1ec1 (code) \u0111\u00e3 t\u1ed3n t\u1ea1i');
+        const target = ((e.meta as { target?: string[] })?.target ?? []) as string[];
+        if (target.includes('code')) {
+          throw new BadRequestException('M\u00e3 ch\u1ee7 \u0111\u1ec1 (code) \u0111\u00e3 t\u1ed3n t\u1ea1i');
+        }
+        if (target.includes('slug')) {
+          throw new BadRequestException('Slug \u0111\u00e3 t\u1ed3n t\u1ea1i \u2014 ch\u1ecdn slug kh\u00e1c');
+        }
       }
       throw e;
     }

@@ -1,4 +1,64 @@
-import { PartialType } from '@nestjs/swagger';
+import { ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { TopicStatus } from '@prisma/client';
+import {
+  IsEnum,
+  IsOptional,
+  IsString,
+  IsUrl,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 import { CreateTopicDto } from './create-topic.dto';
 
-export class UpdateTopicDto extends PartialType(CreateTopicDto) {}
+/**
+ * Admin update DTO. Extends Create with optional fields landed in Phase 1
+ * of the topic-follow system: description, slug (unique), imageUrl (S3
+ * URL), and lifecycle status (ACTIVE / HIDDEN / ARCHIVED).
+ *
+ * Why imageUrl is a string-URL instead of a multipart upload: clients
+ * (CMS) PUT the file directly to S3/MinIO via /storage/presign, then
+ * PATCH the topic with the resulting public URL. Keeps upload off the
+ * Nest process. AC-014 mime validation is enforced at the FE Upload
+ * component (`accept="image/*"` + beforeUpload check); BE here only
+ * validates URL shape and length.
+ */
+export class UpdateTopicDto extends PartialType(CreateTopicDto) {
+  @ApiPropertyOptional({
+    description: 'Mô tả ngắn cho chủ đề (hiển thị ở picker và topic detail)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  description?: string;
+
+  @ApiPropertyOptional({
+    description: 'URL slug cho /learn/topics/[slug]. Lowercase, dash-separated.',
+    example: 'bao-hiem-nhan-tho',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, {
+    message: 'slug chỉ được chứa lowercase a-z, 0-9, dấu gạch giữa các cụm',
+  })
+  slug?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'URL ảnh cover (đã upload lên S3/MinIO của hệ thống). FE chặn mime sai ở Upload component.',
+  })
+  @IsOptional()
+  @IsString()
+  @IsUrl({ require_tld: false }, { message: 'imageUrl phải là URL hợp lệ' })
+  @MaxLength(500)
+  imageUrl?: string;
+
+  @ApiPropertyOptional({
+    enum: ['ACTIVE', 'HIDDEN', 'ARCHIVED'],
+    description:
+      'ACTIVE: visible everywhere; HIDDEN: ẩn khỏi picker nhưng deep-link vẫn hoạt động; ARCHIVED: ẩn hoàn toàn + force-unfollow.',
+  })
+  @IsOptional()
+  @IsEnum(['ACTIVE', 'HIDDEN', 'ARCHIVED'] as const)
+  status?: TopicStatus;
+}
