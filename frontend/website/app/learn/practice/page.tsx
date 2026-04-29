@@ -549,6 +549,87 @@ export default function PracticeHubPage() {
         }
       />
 
+      {/* ── KPI strip — số liệu tổng quan ở trên đầu, không có heading riêng.
+            Render ngay cả khi loading với placeholder "—" để tránh layout shift. */}
+      <Row
+        gutter={[12, 12]}
+        style={{ marginBottom: 20 }}
+        aria-label="Số liệu tổng quan"
+      >
+        <Col xs={12} md={6}>
+          <StatCard
+            icon={<ReadOutlined />}
+            label="Đề khả dụng"
+            value={loading ? '—' : kpi.totalExams}
+            tone="brand"
+          />
+        </Col>
+        <Col xs={12} md={6}>
+          <StatCard
+            icon={<CheckCircleOutlined />}
+            label="Lượt hoàn thành"
+            value={loading ? '—' : kpi.completed}
+            tone="success"
+          />
+        </Col>
+        <Col xs={12} md={6}>
+          <StatCard
+            icon={<FieldTimeOutlined />}
+            label="Đang làm dở"
+            value={loading ? '—' : kpi.inProgress}
+            tone="warm"
+          />
+        </Col>
+        <Col xs={12} md={6}>
+          <StatCard
+            icon={<TrophyOutlined />}
+            label="Điểm trung bình"
+            value={
+              loading
+                ? '—'
+                : kpi.avgPercent != null
+                ? `${kpi.avgPercent}%`
+                : '—'
+            }
+            tone="neutral"
+          />
+        </Col>
+      </Row>
+
+      {/* ── Tiếp tục học — gắn ngay dưới KPI: status → actionable next step.
+            Chỉ render khi đã load xong và có bài đang dở. */}
+      {!loading && inProgressList.length > 0 && (
+        <Card
+          size="small"
+          styles={{ body: { padding: 14 } }}
+          style={{
+            marginBottom: 20,
+            borderRadius: 12,
+            border: '1px solid #fde68a',
+            background: 'linear-gradient(135deg, #fffbeb 0%, #ffffff 75%)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              marginBottom: 10,
+            }}
+          >
+            <FieldTimeOutlined style={{ color: '#d97706', fontSize: 16 }} />
+            <Typography.Text strong style={{ fontSize: 14, color: '#78350f' }}>
+              Tiếp tục học ({inProgressList.length})
+            </Typography.Text>
+          </div>
+          <Space direction="vertical" size={8} style={{ width: '100%' }}>
+            {inProgressList.map(({ attempt, exam }) => (
+              <ResumeInlineRow key={attempt.id} attempt={attempt} exam={exam} />
+            ))}
+          </Space>
+        </Card>
+      )}
+
       {/* CTA grid: Phiên mới + Ôn câu sai (Đề của tôi đã chuyển lên PageHero actions)
           marginBottom: 20 để khớp khoảng cách với Space size={20} ở khối dưới — tránh đè lên KPI row */}
       <Row gutter={[12, 12]} style={{ marginBottom: 20 }}>
@@ -653,84 +734,6 @@ export default function PracticeHubPage() {
         </div>
       ) : (
         <Space direction="vertical" size={20} style={{ width: '100%' }}>
-          {/* ── Tổng quan: KPI stats + Tiếp tục học (gộp 1 khối cho gọn) ── */}
-          <section aria-labelledby="practice-overview-heading">
-            <Typography.Title
-              id="practice-overview-heading"
-              level={5}
-              style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 600 }}
-            >
-              Tổng quan
-            </Typography.Title>
-
-            <Row gutter={[12, 12]}>
-              <Col xs={12} md={6}>
-                <StatCard
-                  icon={<ReadOutlined />}
-                  label="Đề khả dụng"
-                  value={kpi.totalExams}
-                  tone="brand"
-                />
-              </Col>
-              <Col xs={12} md={6}>
-                <StatCard
-                  icon={<CheckCircleOutlined />}
-                  label="Lượt hoàn thành"
-                  value={kpi.completed}
-                  tone="success"
-                />
-              </Col>
-              <Col xs={12} md={6}>
-                <StatCard
-                  icon={<FieldTimeOutlined />}
-                  label="Đang làm dở"
-                  value={kpi.inProgress}
-                  tone="warm"
-                />
-              </Col>
-              <Col xs={12} md={6}>
-                <StatCard
-                  icon={<TrophyOutlined />}
-                  label="Điểm trung bình"
-                  value={kpi.avgPercent != null ? `${kpi.avgPercent}%` : '—'}
-                  tone="neutral"
-                />
-              </Col>
-            </Row>
-
-            {inProgressList.length > 0 && (
-              <Card
-                size="small"
-                styles={{ body: { padding: 14 } }}
-                style={{
-                  marginTop: 12,
-                  borderRadius: 12,
-                  border: '1px solid #fde68a',
-                  background: 'linear-gradient(135deg, #fffbeb 0%, #ffffff 75%)',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    marginBottom: 10,
-                  }}
-                >
-                  <FieldTimeOutlined style={{ color: '#d97706', fontSize: 16 }} />
-                  <Typography.Text strong style={{ fontSize: 14, color: '#78350f' }}>
-                    Tiếp tục học ({inProgressList.length})
-                  </Typography.Text>
-                </div>
-                <Space direction="vertical" size={8} style={{ width: '100%' }}>
-                  {inProgressList.map(({ attempt, exam }) => (
-                    <ResumeInlineRow key={attempt.id} attempt={attempt} exam={exam} />
-                  ))}
-                </Space>
-              </Card>
-            )}
-          </section>
-
           {/* Recommended picks */}
           {recommended.length > 0 ? (
             <section>
