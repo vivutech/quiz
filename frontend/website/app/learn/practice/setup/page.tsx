@@ -32,11 +32,12 @@ import {
   Spin,
   Switch,
   Tag,
+  Tooltip,
   Typography,
 } from 'antd';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import {
   LoadingPlaceholder,
@@ -74,10 +75,12 @@ export default function PracticeSetupPage() {
   })();
 
   const [categories, setCategories] = useState<Category[]>([]);
+  const [followedTopicIds, setFollowedTopicIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
   const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
+  const [showAllTopics, setShowAllTopics] = useState(false);
   const [totalQuestions, setTotalQuestions] = useState(presetTotal ?? 10);
   const [difficultyMix, setDifficultyMix] = useState({ EASY: 30, MEDIUM: 50, HARD: 20 });
   const [hasTimer, setHasTimer] = useState(false);
@@ -85,13 +88,17 @@ export default function PracticeSetupPage() {
   const [revealAnswers, setRevealAnswers] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  // Load categories + topics
+  // Load categories + followed topics in parallel
   useEffect(() => {
     (async () => {
       try {
         setLoading(true);
-        const cats = await apiFetch<Category[]>('/practice/sessions/topics');
+        const [cats, followed] = await Promise.all([
+          apiFetch<Category[]>('/practice/sessions/topics'),
+          apiFetch<{ id: string }[]>('/topics/feed/me/followed').catch(() => []),
+        ]);
         setCategories(cats);
+        setFollowedTopicIds(new Set(followed.map((t) => t.id)));
       } catch (e) {
         setErr(e instanceof Error ? e.message : 'Không tải được danh mục');
       } finally {
@@ -100,10 +107,20 @@ export default function PracticeSetupPage() {
     })();
   }, []);
 
+  // Toggle "Chọn tất cả chủ đề" — when turning OFF, drop selections not in followed list
+  const handleToggleAllTopics = useCallback((checked: boolean) => {
+    setShowAllTopics(checked);
+    if (!checked) {
+      setSelectedTopics((prev) => prev.filter((id) => followedTopicIds.has(id)));
+    }
+  }, [followedTopicIds]);
+
   const topicOptions = useMemo(() => {
     const opts: { label: string; value: string }[] = [];
     for (const cat of categories) {
       for (const topic of cat.topics ?? []) {
+        // When "show all" is OFF → only show topics the user follows
+        if (!showAllTopics && !followedTopicIds.has(topic.id)) continue;
         const cnt = topic.questionCount ?? 0;
         opts.push({
           label: `${cat.name} — ${topic.name}${cnt ? ` (${cnt} câu)` : ''}`,
@@ -112,7 +129,7 @@ export default function PracticeSetupPage() {
       }
     }
     return opts;
-  }, [categories]);
+  }, [categories, showAllTopics, followedTopicIds]);
 
   const sumPct = difficultyMix.EASY + difficultyMix.MEDIUM + difficultyMix.HARD;
   const valid = selectedTopics.length >= 1 && sumPct === 100 && totalQuestions >= 5;
@@ -179,23 +196,89 @@ export default function PracticeSetupPage() {
       {err && <Alert type="error" showIcon message={err} closable onClose={() => setErr(null)} style={{ marginBottom: 16 }} />}
 
       {/* Step 1: Chủ đề */}
-      <Card title="1. Chọn chủ đề (1–5)" style={{ borderRadius: 16, marginBottom: 16 }}>
-        <Select
-          mode="multiple"
-          placeholder="Tìm và chọn chủ đề..."
-          value={selectedTopics}
-          onChange={(v) => setSelectedTopics(v.slice(0, 5))}
-          options={topicOptions}
-          style={{ width: '100%' }}
-          maxTagCount="responsive"
-          showSearch
-          filterOption={(input, option) =>
-            (option?.label ?? '').toString().toLowerCase().includes(input.toLowerCase())
-          }
-        />
-        <Text type="secondary" style={{ fontSize: 13, marginTop: 8, display: 'block' }}>
-          Đã chọn: {selectedTopics.length} / 5
-        </Text>
+      <Card
+        title="1. Chọn chủ đề (1–5)"
+        extra={
+          <Tooltip
+            title={
+              showAllTopics
+                ? 'Đang hiển thị tất cả chủ đề — tắt để chỉ thấy chủ đề bạn đang theo dõi'
+                : 'Bật để chọn từ toàn bộ chủ đề trong hệ thống'
+            }
+          >
+            <Space size={8}>
+              <Text style={{ fontSize: 13, color: 'var(--ink-500)' }}>
+                Chọn tất cả chủ đề
+              </Text>
+              <Switch
+                size="small"
+                checked={showAllTopics}
+                onChange={handleToggleAllTopics}
+              />
+            </Space>
+          </Tooltip>
+        }
+        style={{ borderRadius: 16, marginBottom: 16 }}
+      >
+        {/* Empty state when user has no followed topics and switch is OFF */}
+        {!showAllTopics && followedTopicIds.size === 0 ? (
+          <Alert
+            type="info"
+            showIcon
+            message="Bạn chưa theo dõi chủ đề nào"
+            description={
+              <span>
+                Bật{' '}
+                <Text strong style={{ color: ACCENT }}>Chọn tất cả chủ đề</Text>{' '}
+                ở trên, hoặc{' '}
+                <Link href="/learn/topics" style={{ color: ACCENT }}>
+                  khám phá và theo dõi chủ đề
+                </Link>{' '}
+                trước để hệ thống gợi ý tốt hơn.
+              </span>
+            }
+            style={{ borderRadius: 10, marginBottom: 0 }}
+          />
+        ) : (
+          <>
+            <Select
+              mode="multiple"
+              placeholder={
+                showAllTopics
+                  ? 'Tìm và chọn chủ đề (tất cả)...'
+                  : 'Tìm trong chủ đề bạn theo dõi...'
+              }
+              value={selectedTopics}
+              onChange={(v) => setSelectedTopics(v.slice(0, 5))}
+              options={topicOptions}
+              style={{ width: '100%' }}
+              maxTagCount="responsive"
+              showSearch
+              filterOption={(input, option) =>
+                (option?.label ?? '').toString().toLowerCase().includes(input.toLowerCase())
+              }
+            />
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginTop: 8,
+                flexWrap: 'wrap',
+                gap: 4,
+              }}
+            >
+              <Text type="secondary" style={{ fontSize: 13 }}>
+                Đã chọn: {selectedTopics.length} / 5
+              </Text>
+              {!showAllTopics && (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  Hiển thị {topicOptions.length} chủ đề đang theo dõi
+                </Text>
+              )}
+            </div>
+          </>
+        )}
       </Card>
 
       {/* Step 2: Số câu */}
