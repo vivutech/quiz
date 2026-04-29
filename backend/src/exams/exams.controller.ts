@@ -37,14 +37,18 @@ export class ExamsController {
 
   @Get()
   @ApiOperation({
-    summary: 'Danh sách đề (STUDENT: PUBLISHED + theo đơn vị; để trống đơn vị trên đề = mọi đơn vị)',
+    summary:
+      'Danh sách đề (STUDENT: PUBLISHED + theo đơn vị; để trống đơn vị trên đề = mọi đơn vị). ' +
+      '?followedOnly=true → chỉ trả đề có ít nhất 1 câu thuộc topic user đang follow.',
   })
   findAll(
     @CurrentUser() user: AuthUser,
     @Query('status') status?: ExamStatus,
     @Query('type') type?: ExamType,
+    @Query('followedOnly') followedOnly?: string,
   ) {
-    return this.exams.findAllForUser(user, status, type);
+    const followedOnlyBool = followedOnly === 'true' || followedOnly === '1';
+    return this.exams.findAllForUser(user, status, type, { followedOnly: followedOnlyBool });
   }
 
   @Get('bookmarks/me')

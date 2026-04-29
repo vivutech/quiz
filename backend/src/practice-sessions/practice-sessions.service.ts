@@ -132,19 +132,50 @@ export class PracticeSessionsService {
    * Sort: ưu tiên topic có nhiều câu sai (accuracy thấp) + đã làm ≥ 5 câu;
    * fallback sang topic làm nhiều nhất nếu user chưa có data đủ chín.
    */
+  /**
+   * Recommended topics for the home widget — 2-stage candidate selection
+   * with a follow-aware tie-break (per Q6 in
+   * tasks/2026-04-29-topic-follow-system/plan-review-and-decisions.md).
+   *
+   * Stage 1 — candidate set:
+   *   - Aggregate practiceSessionQuestion 30d → per-topic {total, correct}.
+   *   - IF user follows ≥1 topic:
+   *       candidates = topicsDoneIn30d ∩ topicsFollowed
+   *       IF |candidates| < limit/2:
+   *         candidates ∪= followed-but-not-done (encourage exploration)
+   *   - ELSE backward-compat: candidates = topicsDoneIn30d
+   *
+   * Stage 2 — rank within candidates:
+   *   weak (accuracy<70% && total≥5) first, then total desc.
+   *
+   * Tie-break: topic followed > not followed.
+   *
+   * Returned shape extends the previous response with `isFollowedByMe` so
+   * the FE can render a "Đang theo dõi" badge on each card.
+   */
   async listRecommendedTopics(userId: string, limit = 4) {
     const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
-    const psqs = await this.prisma.practiceSessionQuestion.findMany({
-      where: {
-        session: { userId, startedAt: { gte: since } },
-        answeredAt: { not: null },
-      },
-      select: { questionSnapshot: true, isCorrect: true },
-    });
+    // ── Load followed topic IDs in parallel with the 30d activity scan ─
+    const [psqs, followedRows] = await Promise.all([
+      this.prisma.practiceSessionQuestion.findMany({
+        where: {
+          session: { userId, startedAt: { gte: since } },
+          answeredAt: { not: null },
+        },
+        select: { questionSnapshot: true, isCorrect: true },
+      }),
+      this.prisma.userTopicFollow.findMany({
+        where: { userId },
+        select: { topicId: true },
+      }),
+    ]);
+
+    const followedSet = new Set(followedRows.map((r) => r.topicId));
 
     // Aggregate by topicId
-    const stats = new Map<string, { total: number; correct: number }>();
+    type Stat = { total: number; correct: number };
+    const stats = new Map<string, Stat>();
     for (const psq of psqs) {
       const snap = psq.questionSnapshot as Record<string, unknown> | null;
       const tid = snap?.topicId as string | undefined;
@@ -155,47 +186,111 @@ export class PracticeSessionsService {
       stats.set(tid, e);
     }
 
-    if (stats.size === 0) return [];
+    // ── Stage 1: candidate set ──────────────────────────────────────────
+    type Candidate = {
+      topicId: string;
+      total: number;
+      correct: number;
+      accuracy: number;
+      weak: boolean;
+      isFollowedByMe: boolean;
+      hasActivity: boolean; // true if user has answered ≥1 in 30d
+    };
 
-    // Sort: weak topics (accuracy thấp & total ≥ 5) lên đầu, sau đó theo total desc
-    const ranked = Array.from(stats.entries())
-      .map(([id, s]) => ({
-        topicId: id,
-        total: s.total,
-        correct: s.correct,
-        accuracy: s.total > 0 ? Math.round((s.correct / s.total) * 100) : 0,
-        weak: s.total >= 5 && s.correct / s.total < 0.7,
-      }))
-      .sort((a, b) => {
-        if (a.weak !== b.weak) return a.weak ? -1 : 1; // weak first
-        return b.total - a.total; // then by activity
-      })
-      .slice(0, limit);
+    let candidates: Candidate[] = [];
 
-    // Resolve topic + category names
-    const topicIds = ranked.map((r) => r.topicId);
+    if (followedSet.size > 0) {
+      // candidates = done ∩ followed
+      for (const [tid, s] of stats) {
+        if (!followedSet.has(tid)) continue;
+        candidates.push({
+          topicId: tid,
+          total: s.total,
+          correct: s.correct,
+          accuracy: s.total > 0 ? Math.round((s.correct / s.total) * 100) : 0,
+          weak: s.total >= 5 && s.correct / s.total < 0.7,
+          isFollowedByMe: true,
+          hasActivity: true,
+        });
+      }
+      // Top up with followed-not-done if too sparse
+      if (candidates.length < Math.ceil(limit / 2)) {
+        const have = new Set(candidates.map((c) => c.topicId));
+        for (const tid of followedSet) {
+          if (have.has(tid)) continue;
+          candidates.push({
+            topicId: tid,
+            total: 0,
+            correct: 0,
+            accuracy: 0,
+            weak: false,
+            isFollowedByMe: true,
+            hasActivity: false,
+          });
+        }
+      }
+    } else {
+      // No follows — backward-compat: rank purely by activity
+      for (const [tid, s] of stats) {
+        candidates.push({
+          topicId: tid,
+          total: s.total,
+          correct: s.correct,
+          accuracy: s.total > 0 ? Math.round((s.correct / s.total) * 100) : 0,
+          weak: s.total >= 5 && s.correct / s.total < 0.7,
+          isFollowedByMe: false,
+          hasActivity: true,
+        });
+      }
+    }
+
+    if (candidates.length === 0) return [];
+
+    // ── Stage 2: rank ───────────────────────────────────────────────────
+    candidates.sort((a, b) => {
+      // weak first
+      if (a.weak !== b.weak) return a.weak ? -1 : 1;
+      // tie-break: followed first (only meaningful in mixed candidate sets,
+      // but kept as a safety since the topup step already filtered down to
+      // followed-only when followedSet > 0).
+      if (a.isFollowedByMe !== b.isFollowedByMe) return a.isFollowedByMe ? -1 : 1;
+      // followed-not-yet-done sinks below followed-done so users see
+      // "ôn lại" topics first, then "explore" suggestions.
+      if (a.hasActivity !== b.hasActivity) return a.hasActivity ? -1 : 1;
+      return b.total - a.total;
+    });
+    candidates = candidates.slice(0, limit);
+
+    // ── Resolve display fields, filtering ARCHIVED ──────────────────────
+    const topicIds = candidates.map((r) => r.topicId);
     const topics = await this.prisma.topic.findMany({
-      where: { id: { in: topicIds } },
+      where: { id: { in: topicIds }, status: { not: 'ARCHIVED' } },
       select: {
         id: true,
+        slug: true,
         name: true,
+        imageUrl: true,
         category: { select: { id: true, name: true } },
       },
     });
     const tmap = new Map(topics.map((t) => [t.id, t]));
 
-    return ranked
+    return candidates
       .map((r) => {
         const t = tmap.get(r.topicId);
         if (!t) return null;
         return {
           topicId: r.topicId,
+          topicSlug: t.slug,
           topicName: t.name,
+          imageUrl: t.imageUrl,
           categoryId: t.category.id,
           categoryName: t.category.name,
           accuracy: r.accuracy,
           doneCount: r.total,
           weak: r.weak,
+          isFollowedByMe: r.isFollowedByMe,
+          hasActivity: r.hasActivity,
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);

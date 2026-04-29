@@ -27,7 +27,12 @@ export class ExamsService {
     if (n !== uniq.length) throw new BadRequestException('Một hoặc nhiều đơn vị không tồn tại');
   }
 
-  async findAllForUser(user: AuthUser, status?: ExamStatus, type?: ExamType) {
+  async findAllForUser(
+    user: AuthUser,
+    status?: ExamStatus,
+    type?: ExamType,
+    opts?: { followedOnly?: boolean },
+  ) {
     const where: Prisma.ExamWhereInput = {};
     // Exam nào sở hữu bởi Contest là *internal exam* — chỉ truy cập qua
     // module Cuộc thi, KHÔNG bao giờ xuất hiện ở danh sách "Đề thi".
@@ -61,6 +66,40 @@ export class ExamsService {
     if (type) {
       where.type = type;
     }
+
+    // Phase 4 — Topic Follow personalization. When `followedOnly=true`, keep
+    // only exams where AT LEAST ONE direct ExamQuestion's question.topicId
+    // belongs to a topic the user follows. Group-question subtree is a TODO
+    // (rare in practice; group exams typically share topic with their parent
+    // ExamQuestion). Falls back gracefully: if user follows 0 topics, return
+    // empty rather than the full catalog — the FE toggles back to "Tất cả"
+    // on its own when this returns 0 rows.
+    if (opts?.followedOnly) {
+      const followedTopicIds = await this.prisma.userTopicFollow.findMany({
+        where: { userId: user.id },
+        select: { topicId: true },
+      });
+      const ids = followedTopicIds.map((r) => r.topicId);
+      if (ids.length === 0) {
+        // No follows → return empty deterministically.
+        return [];
+      }
+      where.examQuestions = {
+        some: {
+          OR: [
+            { question: { topicId: { in: ids } } },
+            {
+              group: {
+                members: {
+                  some: { question: { topicId: { in: ids } } },
+                },
+              },
+            },
+          ],
+        },
+      };
+    }
+
     const exams = await this.prisma.exam.findMany({
       where,
       orderBy: { updatedAt: 'desc' },
