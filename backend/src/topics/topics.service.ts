@@ -99,7 +99,8 @@ export class TopicsService {
       }
     }
     if (dto.imageUrl !== undefined) {
-      const trimmed = dto.imageUrl.trim();
+      // null or empty string both mean "clear the cover image"
+      const trimmed = dto.imageUrl != null ? dto.imageUrl.trim() : '';
       if (trimmed === '') {
         data.imageUrl = null;
       } else {

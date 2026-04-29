@@ -7,6 +7,7 @@ import {
   IsUrl,
   Matches,
   MaxLength,
+  ValidateIf,
 } from 'class-validator';
 import { CreateTopicDto } from './create-topic.dto';
 
@@ -45,9 +46,12 @@ export class UpdateTopicDto extends PartialType(CreateTopicDto) {
 
   @ApiPropertyOptional({
     description:
-      'URL ảnh cover (đã upload lên S3/MinIO của hệ thống). FE chặn mime sai ở Upload component.',
+      'URL ảnh cover (đã upload lên S3/MinIO của hệ thống). FE chặn mime sai ở Upload component. Gửi chuỗi rỗng "" để xoá ảnh.',
   })
   @IsOptional()
+  // @IsUrl only runs when the value is non-empty — empty string means "clear the
+  // cover image" (service sets imageUrl=null). @IsOptional handles null/undefined.
+  @ValidateIf((o: UpdateTopicDto) => typeof o.imageUrl === 'string' && o.imageUrl.trim() !== '')
   @IsString()
   @IsUrl({ require_tld: false }, { message: 'imageUrl phải là URL hợp lệ' })
   @MaxLength(500)
