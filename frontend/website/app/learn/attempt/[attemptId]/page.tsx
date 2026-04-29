@@ -1029,99 +1029,152 @@ export default function AttemptPage() {
               : false;
 
             return (
-              <Row gutter={[12, 12]} style={{ height: 'calc(100vh - 160px)' }}>
-                <Col xs={24} md={9} style={{ height: '100%' }}>
+              /* Flex layout instead of Row/Col 9/15 (37.5/62.5).
+                 Left rail is a fixed 340px nav — no wasted space on wide
+                 screens — and the detail card flexes to fill the rest.
+                 At ≤md it stacks (column-reverse so detail comes first).  */
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 14,
+                  height: 'calc(100vh - 160px)',
+                  flexDirection: screens.md ? 'row' : 'column-reverse',
+                }}
+              >
+                {/* ── LEFT RAIL: question list ── */}
+                <div
+                  style={{
+                    flex: screens.md ? '0 0 340px' : '1 1 auto',
+                    minWidth: 0,
+                    height: screens.md ? '100%' : 'auto',
+                  }}
+                >
                   <Card
                     size="small"
                     title="Danh sách câu hỏi"
                     style={{ height: '100%', borderRadius: 14 }}
-                    styles={{ body: { padding: 10, height: 'calc(100% - 46px)', overflow: 'auto' } }}
+                    styles={{ body: { padding: 8, height: 'calc(100% - 46px)', overflow: 'auto' } }}
                   >
-                    <Space direction="vertical" style={{ width: '100%' }} size={8}>
+                    <Space direction="vertical" style={{ width: '100%' }} size={6}>
                       {tocItems.map((it) => {
                         const selectedItem = it.key === tocSelectedId;
                         return (
-                          <Button
+                          <button
                             key={it.key}
-                            type={selectedItem ? 'primary' : it.answered ? 'default' : 'dashed'}
+                            type="button"
                             onClick={() => setTocSelectedId(it.key)}
                             style={{
-                              textAlign: 'left',
-                              height: 'auto',
+                              all: 'unset',
+                              cursor: 'pointer',
+                              display: 'block',
+                              width: '100%',
                               padding: '10px 12px',
-                              whiteSpace: 'normal',
-                              borderRadius: 12,
-                              boxShadow: selectedItem ? '0 12px 34px rgba(29,143,207,0.20)' : undefined,
+                              borderRadius: 10,
+                              border: `1px solid ${selectedItem ? '#1d8fcf' : 'rgba(15,23,42,0.08)'}`,
+                              background: selectedItem ? '#1d8fcf' : '#ffffff',
+                              boxShadow: selectedItem
+                                ? '0 8px 22px rgba(29,143,207,0.20)'
+                                : '0 1px 2px rgba(15,23,42,0.04)',
+                              transition: 'border-color 140ms ease, box-shadow 140ms ease',
                             }}
                           >
-                            <Space direction="vertical" size={2} style={{ width: '100%' }}>
-                              <Typography.Text strong style={{ color: selectedItem ? '#fff' : undefined }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                              <span
+                                style={{
+                                  fontWeight: 600,
+                                  fontSize: 13,
+                                  color: selectedItem ? '#fff' : 'var(--ink-900)',
+                                  display: '-webkit-box',
+                                  WebkitLineClamp: 2,
+                                  WebkitBoxOrient: 'vertical',
+                                  overflow: 'hidden',
+                                  lineHeight: 1.35,
+                                }}
+                              >
                                 {it.secLabel}
-                              </Typography.Text>
-                              <Typography.Text
-                                type="secondary"
-                                style={{ fontSize: 12, color: selectedItem ? 'rgba(255,255,255,0.82)' : undefined }}
+                              </span>
+                              <span
+                                style={{
+                                  fontSize: 11,
+                                  color: selectedItem ? 'rgba(255,255,255,0.82)' : 'var(--ink-500)',
+                                  display: '-webkit-box',
+                                  WebkitLineClamp: 1,
+                                  WebkitBoxOrient: 'vertical',
+                                  overflow: 'hidden',
+                                }}
                               >
                                 {it.poolLabel}
-                              </Typography.Text>
-                              <Space wrap>
-                                <Tag color={it.answered ? 'green' : 'default'}>{it.answered ? 'Đã làm' : 'Chưa làm'}</Tag>
-                                <Tag>{`Câu ${it.idx}`}</Tag>
-                                <Tag>{it.points} điểm</Tag>
-                              </Space>
-                            </Space>
-                          </Button>
+                              </span>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                                <Tag
+                                  color={it.answered ? 'green' : 'default'}
+                                  style={{ margin: 0, fontSize: 11, padding: '0 6px' }}
+                                  bordered={false}
+                                >
+                                  {it.answered ? 'Đã làm' : 'Chưa làm'}
+                                </Tag>
+                                <Tag style={{ margin: 0, fontSize: 11, padding: '0 6px' }} bordered={false}>
+                                  {`Câu ${it.idx}`}
+                                </Tag>
+                                <Tag style={{ margin: 0, fontSize: 11, padding: '0 6px' }} bordered={false}>
+                                  {it.points} điểm
+                                </Tag>
+                              </div>
+                            </div>
+                          </button>
                         );
                       })}
                     </Space>
                   </Card>
-                </Col>
+                </div>
 
-                <Col xs={24} md={15} style={{ height: '100%' }}>
+                {/* ── RIGHT: question detail (flex-grow) ── */}
+                <div style={{ flex: '1 1 auto', minWidth: 0, height: screens.md ? '100%' : 'auto' }}>
                   <Card
                     size="small"
                     title="Chi tiết câu hỏi"
                     style={{ height: '100%', borderRadius: 14 }}
-                    styles={{ body: { padding: 12, height: 'calc(100% - 46px)', overflow: 'auto' } }}
+                    styles={{ body: { padding: 16, height: 'calc(100% - 46px)', overflow: 'auto' } }}
                     extra={
                       selEaq ? (
-                        <Space>
-                          <Button
-                            type="primary"
-                            onClick={() => {
-                              setTocOpen(false);
-                              setCurrentEaq(selEaq.id, 'jump');
-                            }}
-                            style={{ borderRadius: 12 }}
-                          >
-                            Đi tới câu này
-                          </Button>
-                        </Space>
+                        <Button
+                          type="primary"
+                          onClick={() => {
+                            setTocOpen(false);
+                            setCurrentEaq(selEaq.id, 'jump');
+                          }}
+                          style={{ borderRadius: 10 }}
+                        >
+                          Đi tới câu này
+                        </Button>
                       ) : null
                     }
                   >
                     {selEaq ? (
                       <Space direction="vertical" style={{ width: '100%' }} size="middle">
-                        <Space wrap style={{ justifyContent: 'space-between', width: '100%' }}>
-                          <Space wrap>
-                            <Tag>{`Câu ${selIdx}/${flat.length}`}</Tag>
-                            <Tag>{selEaq.points} điểm</Tag>
-                            <Tag color={selAnswered ? 'green' : 'default'}>{selAnswered ? 'Đã làm' : 'Chưa làm'}</Tag>
+                        {/* Header row: tags grouped left, section/pool meta on its
+                            own subline below — avoids the awkward push-to-edges
+                            that happened when the row used space-between. */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <Space wrap size={6}>
+                            <Tag color="blue" bordered={false}>{`Câu ${selIdx}/${flat.length}`}</Tag>
+                            <Tag bordered={false}>{selEaq.points} điểm</Tag>
+                            <Tag color={selAnswered ? 'green' : 'default'} bordered={false}>
+                              {selAnswered ? 'Đã làm' : 'Chưa làm'}
+                            </Tag>
                             {done &&
                               (() => {
                                 const d = detailsByEaqId.get(selEaq.id);
-                                if (!d) return <Tag>Chưa có kết quả</Tag>;
-                                if (d.isCorrect === true) return <Tag color="green">Đúng</Tag>;
-                                if (d.isCorrect === false) return <Tag color="red">Sai</Tag>;
-                                return <Tag color="gold">Chờ chấm</Tag>;
+                                if (!d) return <Tag bordered={false}>Chưa có kết quả</Tag>;
+                                if (d.isCorrect === true) return <Tag color="green" bordered={false}>Đúng</Tag>;
+                                if (d.isCorrect === false) return <Tag color="red" bordered={false}>Sai</Tag>;
+                                return <Tag color="gold" bordered={false}>Chờ chấm</Tag>;
                               })()}
                           </Space>
-                          <Space wrap>
-                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                              {selSecLabel} · {selPoolLabel}
-                            </Typography.Text>
-                          </Space>
-                        </Space>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            {selSecLabel} · {selPoolLabel}
+                          </Typography.Text>
+                        </div>
 
                         <div className="learnQuizQuestionBox">
                           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -1169,8 +1222,8 @@ export default function AttemptPage() {
                       <Typography.Text type="secondary">Chọn 1 câu ở danh sách bên trái.</Typography.Text>
                     )}
                   </Card>
-                </Col>
-              </Row>
+                </div>
+              </div>
             );
           })()
         )}
