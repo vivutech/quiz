@@ -21,13 +21,41 @@ export function LearnShell({ children }: { children: React.ReactNode }) {
       router.replace('/login');
       return;
     }
-    setReady(true);
     setSessionUser(getSessionUser());
+
+    // ── Topic-onboarding gate ─────────────────────────────────────────────
+    // STUDENT users with hasCompletedTopicOnboarding=false must pick ≥3
+    // topics before they can use the rest of the app (see plan §7.3 + §11
+    // AC-001/002). Run BEFORE setReady so the user never sees a flash of
+    // /learn content before the redirect. Best-effort: if the endpoint is
+    // missing (older backend) or fails, we let the user through rather
+    // than soft-locking them out.
+    let cancelled = false;
+    (async () => {
+      try {
+        const status = await apiFetch<{ completed: boolean; mustOnboard: boolean }>(
+          '/topics/feed/me/onboarding-status',
+        );
+        if (cancelled) return;
+        if (status.mustOnboard) {
+          router.replace('/onboarding/topics');
+          return;
+        }
+      } catch {
+        // Network/404/older BE — don't trap user. Render normally.
+      }
+      if (cancelled) return;
+      setReady(true);
+    })();
 
     // Fetch completed attempts count for Lv. badge (fire-and-forget)
     apiFetch<{ id: string; status: string }[]>('/attempts/me')
       .then(data => setCompletedCount(data.filter(a => a.status === 'COMPLETED').length))
       .catch(() => { /* silently ignore */ });
+
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
 
   if (!ready) {
