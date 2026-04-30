@@ -1,9 +1,13 @@
 import { Module } from '@nestjs/common';
+import { ExamsModule } from '../exams/exams.module';
 import { TopicsFeedController } from './topics-feed.controller';
 import { TopicsController } from './topics.controller';
 import { TopicsService } from './topics.service';
 
 @Module({
+  // ExamsModule export `ExamsService` — Phase C cần inject vào
+  // TopicsFeedController để trả "đề chính/đề liên quan" cho trang topic detail.
+  imports: [ExamsModule],
   controllers: [
     // Two controllers split by audience: TopicsFeedController serves
     // student-facing endpoints under `/topics/feed/*`; TopicsController

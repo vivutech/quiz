@@ -98,4 +98,20 @@ export class UpdateExamDto {
   @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsDateString()
   revealAnswersAt?: string | null;
+
+  /**
+   * Phase B — Đề thi ↔ Chủ đề.
+   * `null`     → để hệ thống tự chọn (auto-pick top topic ≥ 40% khi recompute,
+   *             hoặc giữ NULL → đề tổng hợp).
+   * `<topicId>` → admin override; recompute sẽ tôn trọng giá trị này, chỉ
+   *               reset về NULL nếu topic chỉ định không còn câu hỏi nào trong đề.
+   */
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'ID topic làm "nhà chính" của đề. null = để hệ thống tự chọn.',
+  })
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsUUID('4')
+  primaryTopicId?: string | null;
 }

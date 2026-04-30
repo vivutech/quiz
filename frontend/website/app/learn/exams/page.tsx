@@ -4,109 +4,44 @@ import {
   AppstoreOutlined,
   ClockCircleOutlined,
   FileTextOutlined,
-  FireOutlined,
-  LockOutlined,
-  RightOutlined,
+  HeartFilled,
   SearchOutlined,
   SortAscendingOutlined,
-  TeamOutlined,
-  TrophyOutlined,
+  StarFilled,
+  UnlockOutlined,
 } from '@ant-design/icons';
-import { Button, Col, Empty, Input, Row, Select, Spin, Tag } from 'antd';
-import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { Empty, Input, Select, Spin } from 'antd';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
-import { formatExamAvailability } from '@/lib/learn-exam';
-import { BookmarkButton } from '@/components/learn/BookmarkButton';
+import { NEW_EXAM_WINDOW_DAYS, formatExamAvailability } from '@/lib/learn-exam';
+import {
+  EXAM_CATEGORIES,
+  detectExamCategoryKey,
+  getExamCategory,
+} from '@/lib/exam-category';
+import { ExamCard, type ExamCardData, type UserAttemptInfo } from '@/components/learn/ExamCard';
 import {
   PageHero,
   PageShell,
-  StatCard,
 } from '@/components/learn/shell';
 
 // ─── types ────────────────────────────────────────────────────────────────────
 
-type ExamBrief = {
+/**
+ * `ExamBrief` cho danh sách Thi Thử = `ExamCardData` (shared) — giữ alias để
+ * minh hoạ thuộc về layer "page", và không phá hợp đồng cũ với phần code
+ * dưới (phòng khi tương lai có field thêm chỉ dùng ở page này).
+ */
+type ExamBrief = ExamCardData;
+
+type AttemptBrief = {
   id: string;
-  title: string;
-  type: string;
   status: string;
-  timeLimitMins: number | null;
-  displayMode: string;
-  maxAttemptsPerUser?: number | null;
-  availableFrom?: string | null;
-  availableUntil?: string | null;
-  examDepartments?: { department: { id: string; name: string } }[];
-  _count?: { attempts?: number };
-  createdAt?: string;
-  isBookmarked?: boolean;
+  exam: { id: string; title: string };
 };
 
-// ─── category config ──────────────────────────────────────────────────────────
-
-type Category = {
-  key: string;
-  label: string;
-  color: string;
-  bg: string;
-  border: string;
-  keywords: string[];
-};
-
-const CATS: Category[] = [
-  {
-    key: 'all',
-    label: 'Tất cả',
-    color: '#334155',
-    bg: '#f1f5f9',
-    border: '#cbd5e1',
-    keywords: [],
-  },
-  {
-    key: 'en',
-    label: 'Tiếng Anh',
-    color: '#059669',
-    bg: '#ecfdf5',
-    border: '#6ee7b7',
-    keywords: ['tiếng anh', 'english', ' en —', 'anh —'],
-  },
-  {
-    key: 'cntt',
-    label: 'CNTT',
-    color: '#2563eb',
-    bg: '#eff6ff',
-    border: '#93c5fd',
-    keywords: ['cntt', 'tin học', 'công nghệ', 'it —', 'mạng', 'cơ sở dữ liệu', 'an toàn thông tin'],
-  },
-  {
-    key: 'bh',
-    label: 'Bảo hiểm',
-    color: '#d97706',
-    bg: '#fffbeb',
-    border: '#fcd34d',
-    keywords: [' bh —', 'bảo hiểm'],
-  },
-  {
-    key: 'other',
-    label: 'Khác',
-    color: '#7c3aed',
-    bg: '#f5f3ff',
-    border: '#c4b5fd',
-    keywords: [],
-  },
-];
-
-function detectCat(title: string): string {
-  const t = title.toLowerCase();
-  for (const c of CATS.slice(1, -1)) {
-    if (c.keywords.some((k) => t.includes(k))) return c.key;
-  }
-  return 'other';
-}
-
-function getCat(key: string): Category {
-  return CATS.find((c) => c.key === key) ?? CATS[CATS.length - 1];
-}
+// Category palette + detection lives in `lib/exam-category.ts` để topic page
+// dùng chung — nếu cần modify, sửa ở lib và mọi consumer cập nhật.
 
 // ─── time tier ────────────────────────────────────────────────────────────────
 
@@ -123,141 +58,138 @@ const TIME_TIERS: TimeTier[] = [
 
 type SortKey = 'newest' | 'popular' | 'time_asc' | 'time_desc';
 
-// ─── card component ───────────────────────────────────────────────────────────
-
-function ExamCard({ exam }: { exam: ExamBrief & { catKey: string } }) {
-  const cat    = getCat(exam.catKey);
-  const avail  = formatExamAvailability(exam.availableFrom, exam.availableUntil);
-  const mins   = exam.timeLimitMins ?? 0;
-  const att    = exam._count?.attempts ?? 0;
-  const locked = !avail.canStart;
-
-  // Strip "SEED: " prefix for display
-  const displayTitle = exam.title.replace(/^SEED:\s*/i, '');
-
-  return (
-    <div className={`mxCard${locked ? ' mxCardLocked' : ''}`} style={{ position: 'relative' }}>
-      <BookmarkButton
-        examId={exam.id}
-        initialBookmarked={exam.isBookmarked ?? false}
-        style={{ position: 'absolute', top: 8, right: 8, zIndex: 2 }}
-      />
-      {/* top row */}
-      <div className="mxCardTop">
-        <span
-          className="mxCardCatBadge"
-          style={{ background: cat.bg, color: cat.color, borderColor: cat.border }}
-        >
-          {cat.label}
-        </span>
-
-        {locked ? (
-          <span className="mxCardStatus mxCardStatusLocked">
-            <LockOutlined style={{ fontSize: 10 }} /> {avail.shortLabel || 'Đóng'}
-          </span>
-        ) : (
-          <span className="mxCardStatus mxCardStatusOpen">Đang mở</span>
-        )}
-      </div>
-
-      {/* title */}
-      <p className="mxCardTitle" style={{ paddingRight: 32 }}>{displayTitle}</p>
-
-      {/* meta row */}
-      <div className="mxCardMeta">
-        {mins > 0 && (
-          <span className="mxCardMetaItem">
-            <ClockCircleOutlined />
-            {mins} phút
-          </span>
-        )}
-        {att > 0 && (
-          <span className="mxCardMetaItem">
-            <FireOutlined style={{ color: '#f59e0b' }} />
-            {att.toLocaleString('vi-VN')} lượt
-          </span>
-        )}
-        {exam.maxAttemptsPerUser != null && (
-          <span className="mxCardMetaItem">
-            <TrophyOutlined />
-            {exam.maxAttemptsPerUser} lần thi
-          </span>
-        )}
-        {(!exam.examDepartments?.length) && (
-          <span className="mxCardMetaItem">
-            <TeamOutlined /> Mọi đơn vị
-          </span>
-        )}
-      </div>
-
-      {/* time bar */}
-      {mins > 0 && (
-        <div className="mxCardTimeBar">
-          <div
-            className="mxCardTimeBarFill"
-            style={{
-              width: `${Math.min(100, (mins / 60) * 100)}%`,
-              background: mins <= 20 ? '#10b981' : mins <= 30 ? '#f59e0b' : '#ef4444',
-            }}
-          />
-        </div>
-      )}
-
-      {/* cta */}
-      <Link href={`/learn/attempt/start?examId=${exam.id}`} className="mxCardCta">
-        <button
-          type="button"
-          className={`mxCardBtn${locked ? ' mxCardBtnDisabled' : ''}`}
-          disabled={locked}
-        >
-          {locked ? 'Chưa mở' : 'Bắt đầu thi'}
-          {!locked && <RightOutlined style={{ fontSize: 11 }} />}
-        </button>
-      </Link>
-    </div>
-  );
-}
-
 // ─── page ─────────────────────────────────────────────────────────────────────
 
+type ExamWithCat = ExamBrief & { catKey: string };
+
 export default function ExamsPage() {
-  const [exams, setExams]       = useState<(ExamBrief & { catKey: string })[]>([]);
+  const [exams, setExams]       = useState<ExamWithCat[]>([]);
+  const [examsByFollowed, setExamsByFollowed] = useState<ExamWithCat[] | null>(null);
   const [loading, setLoading]   = useState(true);
   const [activeCat, setActiveCat] = useState('all');
   const [timeTier, setTimeTier] = useState('all');
   const [sort, setSort]         = useState<SortKey>('newest');
   const [search, setSearch]     = useState('');
 
+  /**
+   * Smart-filter quick toggles — each is a one-tap pill at the top of the
+   * page that replaces the old "dead" stat strip (Đề thi / Avg / Categories).
+   *  - openOnly       : only currently-available exams
+   *  - bookmarkedOnly : only the user's saved exams
+   *  - followedOnly   : only exams matching topics the user follows
+   *  - mixedOnly      : Phase E — chỉ đề tổng hợp (primaryTopicId === null)
+   */
+  const [openOnly, setOpenOnly] = useState(false);
+  const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
+  const [followedOnly, setFollowedOnly] = useState(false);
+  const [mixedOnly, setMixedOnly] = useState(false);
+  /** True/False once detected; null while still loading. */
+  const [hasFollowedTopics, setHasFollowedTopics] = useState<boolean | null>(null);
+  /** Track manual toggle so auto-default doesn't override the user's choice. */
+  const followedFilterUserSetRef = useRef(false);
+
+  /** User's attempt history — drives the "Đã làm / Đang làm" hint per card. */
+  const [attempts, setAttempts] = useState<AttemptBrief[]>([]);
+
+  // Mount: fetch all PUBLISHED MOCK exams + lightweight followed-topic
+  // detection (just need to know "≥1 ?" to decide on auto-default).
   useEffect(() => {
     setLoading(true);
     apiFetch<ExamBrief[]>('/exams?type=MOCK&status=PUBLISHED&limit=100')
       .then((data) => {
         const arr = Array.isArray(data) ? data : (data as { data: ExamBrief[] }).data ?? [];
-        setExams(arr.map((e) => ({ ...e, catKey: detectCat(e.title) })));
+        setExams(arr.map((e) => ({ ...e, catKey: detectExamCategoryKey(e.title) })));
       })
       .catch(() => setExams([]))
       .finally(() => setLoading(false));
+
+    // Side-fetch — never blocks main render. Auto-defaults `followedOnly`
+    // if the user has at least one followed topic.
+    apiFetch<{ id: string }[]>('/topics/feed/me/followed')
+      .then((rows) => setHasFollowedTopics(Array.isArray(rows) && rows.length > 0))
+      .catch(() => setHasFollowedTopics(false));
+
+    // User attempt history — used to render "Đã làm / Đang làm" hints on cards.
+    // Failure is silent: cards will fall back to the generic "Bắt đầu thi" CTA.
+    apiFetch<AttemptBrief[]>('/attempts/me')
+      .then((rows) => setAttempts(Array.isArray(rows) ? rows : []))
+      .catch(() => setAttempts([]));
   }, []);
 
-  // category counts
+  // Auto-default the "Theo dõi" filter once we know the user follows ≥1 topic.
+  // One-shot — won't override an explicit user choice.
+  useEffect(() => {
+    if (followedFilterUserSetRef.current) return;
+    if (hasFollowedTopics === true) setFollowedOnly(true);
+  }, [hasFollowedTopics]);
+
+  // Lazy-fetch the followed-only exam list on first toggle. Cached for the
+  // session so toggling is instant after the first hit.
+  useEffect(() => {
+    if (!followedOnly) return;
+    if (examsByFollowed !== null) return;
+    let cancelled = false;
+    apiFetch<ExamBrief[]>('/exams?type=MOCK&status=PUBLISHED&limit=100&followedOnly=true')
+      .then((data) => {
+        if (cancelled) return;
+        const arr = Array.isArray(data) ? data : (data as { data: ExamBrief[] }).data ?? [];
+        setExamsByFollowed(arr.map((e) => ({ ...e, catKey: detectExamCategoryKey(e.title) })));
+      })
+      .catch(() => {
+        if (!cancelled) setExamsByFollowed([]);
+      });
+    return () => { cancelled = true; };
+  }, [followedOnly, examsByFollowed]);
+
+  const handleFollowedToggle = useCallback(() => {
+    followedFilterUserSetRef.current = true;
+    setFollowedOnly((v) => !v);
+  }, []);
+
+  /** Source list — swaps to the followed-cache when filter is on. */
+  const sourceList = useMemo<ExamWithCat[]>(() => {
+    if (followedOnly) return examsByFollowed ?? [];
+    return exams;
+  }, [followedOnly, examsByFollowed, exams]);
+
+  // category counts — over the active source (so they shift when "Theo dõi" is on)
   const catCounts = useMemo(() => {
-    const map: Record<string, number> = { all: exams.length };
-    for (const e of exams) {
+    const map: Record<string, number> = { all: sourceList.length };
+    for (const e of sourceList) {
       map[e.catKey] = (map[e.catKey] ?? 0) + 1;
     }
     // roll leftovers into 'other'
-    const knownKeys = CATS.map((c) => c.key);
+    const knownKeys = EXAM_CATEGORIES.map((c) => c.key);
     for (const [k, v] of Object.entries(map)) {
       if (!knownKeys.includes(k)) { map.other = (map.other ?? 0) + v; delete map[k]; }
     }
     return map;
-  }, [exams]);
+  }, [sourceList]);
+
+  // Quick-filter counts — computed off the FULL list (always-stable counts so
+  // toggling the pills doesn't make their numbers jump around).
+  const openCount       = useMemo(
+    () => exams.filter((e) => formatExamAvailability(e.availableFrom, e.availableUntil).canStart).length,
+    [exams],
+  );
+  const bookmarkedCount = useMemo(() => exams.filter((e) => e.isBookmarked).length, [exams]);
+  const followedCount   = examsByFollowed?.length ?? null;
+  // Đề "tổng hợp" — primaryTopicId chưa set (admin chưa override + không topic
+  // nào ≥ 40%). Tính local từ exams (đã có sẵn topicStats từ Phase E).
+  const mixedCount      = useMemo(
+    () => exams.filter((e) => e.primaryTopicId == null).length,
+    [exams],
+  );
 
   // filtered + sorted list
   const filtered = useMemo(() => {
     const tier = TIME_TIERS.find((t) => t.key === timeTier)!;
-    return exams
+    return sourceList
       .filter((e) => {
+        if (openOnly && !formatExamAvailability(e.availableFrom, e.availableUntil).canStart) return false;
+        if (bookmarkedOnly && !e.isBookmarked) return false;
+        // Phase E — đề tổng hợp = primaryTopicId chưa được set
+        if (mixedOnly && e.primaryTopicId != null) return false;
         if (activeCat !== 'all' && e.catKey !== activeCat) return false;
         const mins = e.timeLimitMins ?? 0;
         if (mins < tier.min || mins > tier.max) return false;
@@ -274,16 +206,49 @@ export default function ExamsPage() {
         // newest
         return new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime();
       });
-  }, [exams, activeCat, timeTier, sort, search]);
+  }, [sourceList, activeCat, timeTier, sort, search, openOnly, bookmarkedOnly, mixedOnly]);
 
-  // summary stats
-  const avgMins = useMemo(() => {
-    const timed = exams.filter((e) => e.timeLimitMins);
-    if (!timed.length) return 0;
-    return Math.round(timed.reduce((s, e) => s + (e.timeLimitMins ?? 0), 0) / timed.length);
+  const catList = EXAM_CATEGORIES.filter((c) => c.key === 'all' || (catCounts[c.key] ?? 0) > 0);
+
+  /** True when at least one filter is non-default — drives "Xoá bộ lọc" visibility. */
+  const hasActiveFilter =
+    activeCat !== 'all' ||
+    timeTier !== 'all' ||
+    search.trim() !== '' ||
+    openOnly ||
+    bookmarkedOnly ||
+    mixedOnly;
+
+  const resetFilters = useCallback(() => {
+    setActiveCat('all');
+    setTimeTier('all');
+    setSearch('');
+    setOpenOnly(false);
+    setBookmarkedOnly(false);
+    setMixedOnly(false);
+  }, []);
+
+  /** examId → user's progress on that exam. Built once per attempts change. */
+  const examAttemptMap = useMemo(() => {
+    const map = new Map<string, UserAttemptInfo>();
+    for (const a of attempts) {
+      const cur = map.get(a.exam.id) ?? { completed: 0, inProgress: false };
+      if (a.status === 'COMPLETED') cur.completed += 1;
+      if (a.status === 'IN_PROGRESS') cur.inProgress = true;
+      map.set(a.exam.id, cur);
+    }
+    return map;
+  }, [attempts]);
+
+  /** examIds created within NEW_EXAM_WINDOW_DAYS → flagged with the "Mới" badge. */
+  const newExamIds = useMemo(() => {
+    const cutoff = Date.now() - NEW_EXAM_WINDOW_DAYS * 86_400_000;
+    const ids = new Set<string>();
+    for (const e of exams) {
+      if (e.createdAt && new Date(e.createdAt).getTime() >= cutoff) ids.add(e.id);
+    }
+    return ids;
   }, [exams]);
-
-  const catList = CATS.filter((c) => c.key === 'all' || (catCounts[c.key] ?? 0) > 0);
 
   return (
     <PageShell>
@@ -294,21 +259,82 @@ export default function ExamsPage() {
         subtitle="Mô phỏng kỳ thi thật với thời gian và điều kiện nghiêm túc."
       />
 
-      {/* ── KPI strip — replaces inline mxHeroStats ── */}
-      <Row gutter={[12, 12]} style={{ marginBottom: 'var(--space-4)' }}>
-        <Col xs={8}>
-          <StatCard icon={<FileTextOutlined />} label="Đề thi" value={exams.length} tone="brand" />
-        </Col>
-        <Col xs={8}>
-          <StatCard icon={<ClockCircleOutlined />} label="Trung bình" value={`${avgMins}m`} tone="neutral" />
-        </Col>
-        <Col xs={8}>
-          <StatCard icon={<AppstoreOutlined />} label="Chủ đề" value={catList.length - 1} tone="success" />
-        </Col>
-      </Row>
+      {/* ── Smart filter pills — replaces the dead-stat KPI strip.
+            Each pill is one-tap clickable to refine results. Counts come from
+            the full unfiltered list so the numbers stay stable while toggling. */}
+      <div className="mxQuickFilters" role="toolbar" aria-label="Bộ lọc nhanh">
+        {hasFollowedTopics && (
+          <button
+            type="button"
+            className={`mxQuickFilterPill${followedOnly ? ' mxQuickFilterPill--active' : ''}`}
+            aria-pressed={followedOnly}
+            onClick={handleFollowedToggle}
+          >
+            <span className="mxQuickFilterIcon" style={{ background: 'rgba(220,38,38,0.10)', color: '#dc2626' }}>
+              <HeartFilled />
+            </span>
+            <span className="mxQuickFilterText">
+              <span className="mxQuickFilterLabel">Chủ đề tôi theo dõi</span>
+              <span className="mxQuickFilterCount">
+                {followedCount == null
+                  ? <Spin size="small" />
+                  : `${followedCount} đề`}
+              </span>
+            </span>
+          </button>
+        )}
+        <button
+          type="button"
+          className={`mxQuickFilterPill${openOnly ? ' mxQuickFilterPill--active' : ''}`}
+          aria-pressed={openOnly}
+          onClick={() => setOpenOnly((v) => !v)}
+        >
+          <span className="mxQuickFilterIcon" style={{ background: 'rgba(22,163,74,0.10)', color: '#16a34a' }}>
+            <UnlockOutlined />
+          </span>
+          <span className="mxQuickFilterText">
+            <span className="mxQuickFilterLabel">Đang mở</span>
+            <span className="mxQuickFilterCount">{openCount} đề</span>
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`mxQuickFilterPill${bookmarkedOnly ? ' mxQuickFilterPill--active' : ''}`}
+          aria-pressed={bookmarkedOnly}
+          onClick={() => setBookmarkedOnly((v) => !v)}
+        >
+          <span className="mxQuickFilterIcon" style={{ background: 'rgba(245,158,11,0.12)', color: '#d97706' }}>
+            <StarFilled />
+          </span>
+          <span className="mxQuickFilterText">
+            <span className="mxQuickFilterLabel">Đã đánh dấu</span>
+            <span className="mxQuickFilterCount">{bookmarkedCount} đề</span>
+          </span>
+        </button>
+        {/* Phase E — đề tổng hợp (primaryTopicId === null). Chỉ render pill khi
+            có ít nhất 1 đề mix trong danh sách — tránh hiển thị "0 đề" gây nhiễu. */}
+        {mixedCount > 0 && (
+          <button
+            type="button"
+            className={`mxQuickFilterPill${mixedOnly ? ' mxQuickFilterPill--active' : ''}`}
+            aria-pressed={mixedOnly}
+            onClick={() => setMixedOnly((v) => !v)}
+            title="Đề có nội dung trải đều nhiều chủ đề (không topic nào ≥ 40%)"
+          >
+            <span className="mxQuickFilterIcon" style={{ background: 'rgba(124,58,237,0.10)', color: '#7c3aed' }}>
+              <AppstoreOutlined />
+            </span>
+            <span className="mxQuickFilterText">
+              <span className="mxQuickFilterLabel">Đề tổng hợp</span>
+              <span className="mxQuickFilterCount">{mixedCount} đề</span>
+            </span>
+          </button>
+        )}
+      </div>
 
-      {/* ── FILTERS ── */}
-      <div className="mxFilters">
+      {/* ── FILTERS — sticky on scroll so users keep refinement controls
+            in reach while browsing long lists. */}
+      <div className="mxFilters mxFiltersSticky">
         {/* category tabs */}
         <div className="mxCatTabs">
           {catList.map((c) => (
@@ -370,44 +396,77 @@ export default function ExamsPage() {
       {/* ── RESULT HINT ── */}
       {!loading && (
         <div className="mxResultHint">
-          {filtered.length === exams.length
-            ? `${exams.length} đề thi`
-            : `${filtered.length} / ${exams.length} đề thi`}
-          {activeCat !== 'all' && ` · ${getCat(activeCat).label}`}
+          {filtered.length === sourceList.length
+            ? `${sourceList.length} đề thi`
+            : `${filtered.length} / ${sourceList.length} đề thi`}
+          {followedOnly && ' · Chủ đề tôi theo dõi'}
+          {openOnly && ' · Đang mở'}
+          {bookmarkedOnly && ' · Đã đánh dấu'}
+          {mixedOnly && ' · Đề tổng hợp'}
+          {activeCat !== 'all' && ` · ${getExamCategory(activeCat).label}`}
           {timeTier !== 'all' && ` · ${TIME_TIERS.find((t) => t.key === timeTier)?.label}`}
           {search && ` · "${search}"`}
+          {hasActiveFilter && (
+            <button
+              type="button"
+              className="mxResultHintClear"
+              onClick={resetFilters}
+            >
+              Xoá bộ lọc
+            </button>
+          )}
         </div>
       )}
 
       {/* ── GRID ── */}
-      {loading ? (
-        <div className="mxLoadingWrap">
-          <Spin size="large" />
+      {loading || (followedOnly && examsByFollowed === null) ? (
+        /* Skeleton cards — better perceived performance than a single spinner.
+           Shimmer animation honours prefers-reduced-motion via global CSS. */
+        <div className="mxGrid" aria-busy="true" aria-label="Đang tải đề thi">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="mxCardSkeleton" aria-hidden />
+          ))}
         </div>
       ) : filtered.length === 0 ? (
         <div className="mxEmptyWrap">
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={
-              exams.length === 0
-                ? 'Chưa có đề thi thử nào được xuất bản.'
+              sourceList.length === 0
+                ? followedOnly
+                  ? 'Chưa có đề thi cho chủ đề bạn theo dõi.'
+                  : 'Chưa có đề thi thử nào được xuất bản.'
                 : 'Không tìm thấy đề thi phù hợp với bộ lọc hiện tại.'
             }
           />
-          {exams.length > 0 && (
+          {hasActiveFilter && (
             <button
               type="button"
               className="mxResetBtn"
-              onClick={() => { setActiveCat('all'); setTimeTier('all'); setSearch(''); }}
+              onClick={resetFilters}
             >
               Xoá bộ lọc
+            </button>
+          )}
+          {followedOnly && sourceList.length === 0 && (
+            <button
+              type="button"
+              className="mxResetBtn"
+              onClick={handleFollowedToggle}
+            >
+              Xem tất cả đề thi
             </button>
           )}
         </div>
       ) : (
         <div className="mxGrid">
           {filtered.map((exam) => (
-            <ExamCard key={exam.id} exam={exam} />
+            <ExamCard
+              key={exam.id}
+              exam={exam}
+              userAttempt={examAttemptMap.get(exam.id) ?? null}
+              isNew={newExamIds.has(exam.id)}
+            />
           ))}
         </div>
       )}

@@ -251,6 +251,25 @@ export class TopicsService {
     return this.shape(t, userId);
   }
 
+  /**
+   * Phase C — Helper nhẹ chỉ trả id+name+status (không gồm follower/category).
+   * Dùng cho các endpoint phụ (`/by-slug/:slug/exams`, `/stats`) cần resolve
+   * slug nhưng không cần payload đầy đủ. Áp cùng quy tắc 404 với detail page
+   * (ARCHIVED ⇒ 404) để FE thấy hành vi nhất quán giữa các route.
+   */
+  async resolveLearnerTopicBySlug(
+    slug: string,
+  ): Promise<{ id: string; name: string }> {
+    const t = await this.prisma.topic.findUnique({
+      where: { slug },
+      select: { id: true, name: true, status: true },
+    });
+    if (!t || t.status === TopicStatus.ARCHIVED) {
+      throw new NotFoundException('Không tìm thấy chủ đề');
+    }
+    return { id: t.id, name: t.name };
+  }
+
   async listMyFollowed(userId: string) {
     const rows = await this.prisma.userTopicFollow.findMany({
       where: { userId },

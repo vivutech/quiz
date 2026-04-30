@@ -12,12 +12,92 @@ import { CreateQuestionGroupDto } from './dto/create-question-group.dto';
 import { PatchQuestionGroupDto } from './dto/patch-question-group.dto';
 import { UpdateExamDto } from './dto/update-exam.dto';
 import { UpdateExamSectionDto } from './dto/update-section.dto';
+import { ExamTopicStatsService } from './exam-topic-stats.service';
+
+/**
+ * Phase C — Ngưỡng share% để xếp 1 đề vào "đề liên quan" của topic.
+ * Giữ đồng bộ với docs/exam-topic-architecture.md §G (decision #1).
+ * Đặt ở mức 25 — chấp nhận đề có ≥ 1/4 nội dung của topic; đủ thấp để
+ * đề mix vào được, đủ cao để loại đề chỉ có 1–2 câu lẻ.
+ *
+ * NOTE: FE copy ở `app/learn/topics/[slug]/page.tsx` cũng nói "≥ 25%".
+ * Khi tinh chỉnh giá trị này, sửa cả 2 nơi.
+ */
+const RELATED_THRESHOLD_PCT = 25;
+
+/**
+ * Phase E — Ngưỡng để 1 topic xuất hiện trong `topicStats` eager-load của
+ * exam list. Bỏ qua topic "bụi" (vd 1 câu trong đề 50 câu) để chip phân bổ
+ * không bị nhiễu. FE `ExamCard.tsx` cũng filter lại với cùng ngưỡng để
+ * an toàn (server source-of-truth, FE chỉ phòng hờ).
+ */
+const DUST_TOPIC_THRESHOLD_PCT = 5;
+
+/** Số chip phân bổ topic tối đa hiển thị trên ExamCard. */
+const TOP_TOPIC_CHIPS = 3;
+
+/** Pagination defaults — match arch doc §C. */
+const DEFAULT_PAGE_SIZE = 20;
+const MAX_PAGE_SIZE = 50;
+
+/**
+ * Shape chuẩn cho mọi danh sách "exam card" — ExamCard frontend reuse được
+ * giữa /exams (Thi thử / Ôn luyện) và /topics/feed/by-slug/.../exams (topic
+ * detail Phase C). Giữ ở 1 chỗ để các endpoint không trả schema lệch nhau.
+ */
+const EXAM_CARD_SELECT = {
+  id: true,
+  title: true,
+  type: true,
+  status: true,
+  timeLimitMins: true,
+  maxAttemptsPerUser: true,
+  availableFrom: true,
+  availableUntil: true,
+  displayMode: true,
+  isDynamic: true,
+  revealAnswersAfterSubmit: true,
+  revealAnswersAt: true,
+  primaryTopicId: true,
+  createdAt: true,
+  updatedAt: true,
+  createdBy: { select: { id: true, fullName: true, email: true } },
+  examDepartments: {
+    select: { department: { select: { id: true, name: true } } },
+  },
+  _count: { select: { attempts: true } },
+  // Phase E — top topic theo share%, dùng để hiển thị chip phân bổ
+  // ("Tiếng Anh 60% · CNTT 30% · BH 10%") trên ExamCard cho đề tổng hợp.
+  // Bỏ dust topics qua DUST_TOPIC_THRESHOLD_PCT.
+  topicStats: {
+    where: { sharePct: { gte: DUST_TOPIC_THRESHOLD_PCT } },
+    orderBy: { sharePct: 'desc' as const },
+    take: TOP_TOPIC_CHIPS,
+    select: {
+      sharePct: true,
+      questionCount: true,
+      topic: { select: { id: true, name: true, slug: true } },
+    },
+  },
+} as const satisfies Prisma.ExamSelect;
+
+/** Item trong /listForTopic — base shape + optional topicShare cho "as=related". */
+type EnrichedExam = Prisma.ExamGetPayload<{ select: typeof EXAM_CARD_SELECT }> & {
+  topicShare?: { questionCount: number; sharePct: number } | null;
+};
 
 @Injectable()
 export class ExamsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    /**
+     * Phase A — Đề thi ↔ Chủ đề. Mỗi mutation thay đổi cấu trúc câu hỏi
+     * của một đề (add/remove slot, đổi pool member, đổi pickCount, publish)
+     * sẽ trigger `recomputeSafely(examId)` để cache `exam_topic_stats`
+     * và auto-pick `primary_topic_id` luôn đồng bộ với thực tế.
+     */
+    private readonly examTopicStats: ExamTopicStatsService,
   ) {}
 
   private async assertDepartmentIdsExist(ids: string[]) {
@@ -31,7 +111,7 @@ export class ExamsService {
     user: AuthUser,
     status?: ExamStatus,
     type?: ExamType,
-    opts?: { followedOnly?: boolean },
+    opts?: { followedOnly?: boolean; mixedOnly?: boolean },
   ) {
     const where: Prisma.ExamWhereInput = {};
     // Exam nào sở hữu bởi Contest là *internal exam* — chỉ truy cập qua
@@ -100,41 +180,283 @@ export class ExamsService {
       };
     }
 
+    // Phase E — "Đề tổng hợp" filter. Một đề được coi là đề tổng hợp khi:
+    //   1. Có ít nhất 1 câu hỏi (loại bỏ đề rỗng — đề rỗng cũng có
+    //      primaryTopicId NULL vì recompute không có gì để pick)
+    //   2. primaryTopicId NULL — không topic nào đạt ngưỡng 40% HOẶC
+    //      admin chủ động không set primary
+    if (opts?.mixedOnly) {
+      where.primaryTopicId = null;
+      where.examQuestions = where.examQuestions ?? { some: {} };
+    }
+
     const exams = await this.prisma.exam.findMany({
       where,
       orderBy: { updatedAt: 'desc' },
-      select: {
-        id: true,
-        title: true,
-        type: true,
-        status: true,
-        timeLimitMins: true,
-        maxAttemptsPerUser: true,
-        availableFrom: true,
-        availableUntil: true,
-        displayMode: true,
-        isDynamic: true,
-        revealAnswersAfterSubmit: true,
-        revealAnswersAt: true,
-        createdAt: true,
-        updatedAt: true,
-        createdBy: { select: { id: true, fullName: true, email: true } },
-        examDepartments: {
-          select: { department: { select: { id: true, name: true } } },
-        },
-        _count: { select: { attempts: true } },
-      },
+      select: EXAM_CARD_SELECT,
     });
 
-    // Gắn cờ `isBookmarked` cho user hiện tại (STUDENT thường dùng; ADMIN/TEACHER
-    // cũng có thể ghim đề để xem lại — trả về nhất quán cho mọi role).
-    if (!exams.length) return exams.map((e) => ({ ...e, isBookmarked: false }));
+    return this.attachBookmarks(user.id, exams);
+  }
+
+  /**
+   * Phase C — Trả danh sách đề cho trang topic detail. Logic cốt lõi:
+   *   - `as=primary`  → đề có primaryTopicId = topic này (canonical home).
+   *   - `as=related`  → đề CHƯA chọn topic này làm primary nhưng vẫn có
+   *                     ≥ `RELATED_THRESHOLD_PCT`% câu thuộc topic này
+   *                     (nguồn từ exam_topic_stats cache).
+   *   - `as=all`      → primary trước, related sau, sort trong từng nhóm
+   *                     theo updatedAt desc.
+   *
+   * Visibility: dùng cùng quy tắc với findAllForUser (dept scope, PUBLISHED-only
+   * cho STUDENT, loại trừ contestId, v.v.) để topic page và Thi thử page nhất quán.
+   *
+   * Có pagination — topic phổ biến có thể có 50+ đề liên quan.
+   */
+  async listForTopic(args: {
+    user: AuthUser;
+    topicId: string;
+    as: 'primary' | 'related' | 'all';
+    page?: number;
+    pageSize?: number;
+  }) {
+    const { user, topicId, as } = args;
+    const page = Math.max(1, args.page ?? 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, args.pageSize ?? DEFAULT_PAGE_SIZE),
+    );
+    const skip = (page - 1) * pageSize;
+
+    const baseWhere = this.buildVisibilityWhere(user);
+
+    if (as === 'primary') {
+      const where: Prisma.ExamWhereInput = {
+        ...baseWhere,
+        primaryTopicId: topicId,
+      };
+      const [items, total] = await Promise.all([
+        this.prisma.exam.findMany({
+          where,
+          orderBy: { updatedAt: 'desc' },
+          skip,
+          take: pageSize,
+          select: EXAM_CARD_SELECT,
+        }),
+        this.prisma.exam.count({ where }),
+      ]);
+      const enriched = await this.attachBookmarks(user.id, items);
+      return this.paginate(enriched, page, pageSize, total);
+    }
+
+    if (as === 'related') {
+      // 1. Lấy ID đề "liên quan" qua bảng cache.
+      // 2. Lọc lại theo visibility + loại bỏ đề đã primary của topic này.
+      // 3. Trả thêm `topicShare` để FE hiển thị chip phân bổ.
+      const stats = await this.prisma.examTopicStat.findMany({
+        where: {
+          topicId,
+          sharePct: { gte: RELATED_THRESHOLD_PCT },
+          exam: {
+            ...baseWhere,
+            primaryTopicId: { not: topicId },
+          },
+        },
+        orderBy: { sharePct: 'desc' },
+        select: {
+          examId: true,
+          questionCount: true,
+          sharePct: true,
+        },
+      });
+
+      const orderedIds = stats.map((s) => s.examId);
+      const total = orderedIds.length;
+      const pageIds = orderedIds.slice(skip, skip + pageSize);
+
+      if (pageIds.length === 0) {
+        return this.paginate<EnrichedExam>([], page, pageSize, total);
+      }
+
+      const exams = await this.prisma.exam.findMany({
+        where: { id: { in: pageIds } },
+        select: EXAM_CARD_SELECT,
+      });
+
+      // Sort theo thứ tự stats (sharePct desc) thay vì updatedAt
+      const examById = new Map(exams.map((e) => [e.id, e]));
+      const ordered = pageIds
+        .map((id) => examById.get(id))
+        .filter((e): e is NonNullable<typeof e> => Boolean(e));
+
+      const withBookmarks = await this.attachBookmarks(user.id, ordered);
+      const shareById = new Map(
+        stats.map((s) => [
+          s.examId,
+          { questionCount: s.questionCount, sharePct: Number(s.sharePct) },
+        ]),
+      );
+      const enriched = withBookmarks.map((e) => ({
+        ...e,
+        topicShare: shareById.get(e.id) ?? null,
+      }));
+
+      return this.paginate(enriched, page, pageSize, total);
+    }
+
+    // as === 'all': union, primary trước. Vì 2 set không bao giờ overlap
+    // (primaryTopicId != topicId trong related set), nên không cần dedupe.
+    // Đơn giản: gọi 2 lần và ghép, áp pagination tổng.
+    const primaryWhere: Prisma.ExamWhereInput = {
+      ...baseWhere,
+      primaryTopicId: topicId,
+    };
+    const primaryTotal = await this.prisma.exam.count({ where: primaryWhere });
+    const relatedStats = await this.prisma.examTopicStat.findMany({
+      where: {
+        topicId,
+        sharePct: { gte: RELATED_THRESHOLD_PCT },
+        exam: { ...baseWhere, primaryTopicId: { not: topicId } },
+      },
+      orderBy: { sharePct: 'desc' },
+      select: {
+        examId: true,
+        questionCount: true,
+        sharePct: true,
+      },
+    });
+    const relatedTotal = relatedStats.length;
+    const total = primaryTotal + relatedTotal;
+
+    // Lấy slice tương ứng từng nhóm dựa vào skip/pageSize.
+    const items: EnrichedExam[] = [];
+    let needed = pageSize;
+    let consumed = skip;
+
+    if (consumed < primaryTotal && needed > 0) {
+      const take = Math.min(needed, primaryTotal - consumed);
+      const primaryItems = await this.prisma.exam.findMany({
+        where: primaryWhere,
+        orderBy: { updatedAt: 'desc' },
+        skip: consumed,
+        take,
+        select: EXAM_CARD_SELECT,
+      });
+      items.push(...primaryItems);
+      needed -= primaryItems.length;
+      consumed = 0;
+    } else {
+      consumed -= primaryTotal;
+    }
+
+    if (needed > 0 && consumed < relatedTotal) {
+      const relatedSlice = relatedStats.slice(consumed, consumed + needed);
+      if (relatedSlice.length > 0) {
+        const ids = relatedSlice.map((s) => s.examId);
+        const exams = await this.prisma.exam.findMany({
+          where: { id: { in: ids } },
+          select: EXAM_CARD_SELECT,
+        });
+        const byId = new Map(exams.map((e) => [e.id, e]));
+        const shareById = new Map(
+          relatedStats.map((s) => [
+            s.examId,
+            { questionCount: s.questionCount, sharePct: Number(s.sharePct) },
+          ]),
+        );
+        for (const s of relatedSlice) {
+          const e = byId.get(s.examId);
+          if (!e) continue;
+          items.push({ ...e, topicShare: shareById.get(s.examId) ?? null });
+        }
+      }
+    }
+
+    const enriched = await this.attachBookmarks(user.id, items);
+    return this.paginate(enriched, page, pageSize, total);
+  }
+
+  /**
+   * Phase C — Thống kê nhanh cho header trang topic detail:
+   * "X đề chính · Y đề liên quan · Z câu hỏi (cộng dồn)".
+   * Áp dụng cùng visibility filter để counter khớp với danh sách hiển thị.
+   */
+  async statsForTopic(args: { user: AuthUser; topicId: string }) {
+    const { user, topicId } = args;
+    const baseWhere = this.buildVisibilityWhere(user);
+
+    const [primaryCount, relatedCount, questionAgg] = await Promise.all([
+      this.prisma.exam.count({
+        where: { ...baseWhere, primaryTopicId: topicId },
+      }),
+      this.prisma.examTopicStat.count({
+        where: {
+          topicId,
+          sharePct: { gte: RELATED_THRESHOLD_PCT },
+          exam: { ...baseWhere, primaryTopicId: { not: topicId } },
+        },
+      }),
+      this.prisma.examTopicStat.aggregate({
+        where: { topicId, exam: baseWhere },
+        _sum: { questionCount: true },
+      }),
+    ]);
+
+    return {
+      primaryCount,
+      relatedCount,
+      totalQuestions: questionAgg._sum.questionCount ?? 0,
+    };
+  }
+
+  /**
+   * Helper dùng chung: where clause cho visibility (department scope, PUBLISHED-
+   * only cho STUDENT, loại đề internal contest, USER_CUSTOM private, v.v.).
+   * KHÔNG áp dụng `followedOnly` ở đây — caller tự xử lý nếu cần.
+   */
+  private buildVisibilityWhere(user: AuthUser): Prisma.ExamWhereInput {
+    const where: Prisma.ExamWhereInput = { contestId: null };
+    if (user.role === 'STUDENT') {
+      where.status = ExamStatus.PUBLISHED;
+      if (user.departmentId) {
+        where.OR = [
+          { examDepartments: { none: {} } },
+          { examDepartments: { some: { departmentId: user.departmentId } } },
+        ];
+      } else {
+        where.examDepartments = { none: {} };
+      }
+      where.type = { in: [ExamType.PRACTICE, ExamType.MOCK] };
+      where.visibility = { in: ['PUBLIC', 'DEPARTMENT'] as const };
+    }
+    return where;
+  }
+
+  /** Helper: gắn cờ `isBookmarked` cho danh sách đề. */
+  private async attachBookmarks<T extends { id: string }>(
+    userId: string,
+    exams: T[],
+  ): Promise<(T & { isBookmarked: boolean })[]> {
+    if (!exams.length) {
+      return exams.map((e) => ({ ...e, isBookmarked: false }));
+    }
     const bookmarks = await this.prisma.examBookmark.findMany({
-      where: { userId: user.id, examId: { in: exams.map((e) => e.id) } },
+      where: { userId, examId: { in: exams.map((e) => e.id) } },
       select: { examId: true },
     });
-    const bookmarkedSet = new Set(bookmarks.map((b) => b.examId));
-    return exams.map((e) => ({ ...e, isBookmarked: bookmarkedSet.has(e.id) }));
+    const set = new Set(bookmarks.map((b) => b.examId));
+    return exams.map((e) => ({ ...e, isBookmarked: set.has(e.id) }));
+  }
+
+  /** Wrap thành response paginated chuẩn. */
+  private paginate<T>(items: T[], page: number, pageSize: number, total: number) {
+    return {
+      items,
+      page,
+      pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    };
   }
 
   /**
@@ -455,6 +777,28 @@ export class ExamsService {
       await this.assertDepartmentIdsExist(deptIds);
     }
 
+    // Phase B — primaryTopicId:
+    //   - null  → admin chọn "Hệ thống tự chọn"; recompute sẽ auto-pick.
+    //   - UUID  → admin override; phải là topic tồn tại + ACTIVE.
+    //
+    // Không yêu cầu topic phải XUẤT HIỆN trong đề — admin có thể set primary
+    // sang một topic chưa có câu nào (UI cảnh báo nhưng không block) để
+    // chuẩn bị trước khi thêm câu hỏi.
+    if (dto.primaryTopicId !== undefined && dto.primaryTopicId !== null) {
+      const topic = await this.prisma.topic.findUnique({
+        where: { id: dto.primaryTopicId },
+        select: { id: true, status: true },
+      });
+      if (!topic) {
+        throw new BadRequestException('primaryTopicId không tồn tại');
+      }
+      if (topic.status !== 'ACTIVE') {
+        throw new BadRequestException(
+          'Không thể chọn topic đã ẩn hoặc đã lưu trữ làm primary',
+        );
+      }
+    }
+
     const data: Prisma.ExamUpdateInput = {
       title: dto.title,
       type: dto.type,
@@ -469,6 +813,12 @@ export class ExamsService {
     };
     if (dto.maxAttemptsPerUser !== undefined) {
       data.maxAttemptsPerUser = dto.maxAttemptsPerUser;
+    }
+    if (dto.primaryTopicId !== undefined) {
+      // Khác undefined → admin chủ động set/clear; truyền xuống Prisma rõ ràng.
+      data.primaryTopic = dto.primaryTopicId
+        ? { connect: { id: dto.primaryTopicId } }
+        : { disconnect: true };
     }
     if (dto.availableFrom !== undefined) {
       data.availableFrom = dto.availableFrom ? new Date(dto.availableFrom) : null;
@@ -511,6 +861,13 @@ export class ExamsService {
       if (n === 0) {
         await this.ensureDefaultDynamicSection(id);
       }
+    }
+
+    // Phase B — khi admin đổi `primaryTopicId` (đặc biệt set về null = "auto"),
+    // chạy recompute để hệ thống tự pick topic mới ngay, thay vì chờ tới
+    // mutation tiếp theo. Recompute respect primary admin đã set không null.
+    if (dto.primaryTopicId !== undefined) {
+      this.examTopicStats.recomputeSafely(id);
     }
 
     return this.prisma.exam.findUniqueOrThrow({
@@ -604,6 +961,10 @@ export class ExamsService {
         data: { examId: published.id, examType: published.type },
       },
     );
+
+    // Phase A — recompute topic distribution & auto-pick primary topic.
+    // Fire-and-forget: lỗi recompute không được phép rollback publish.
+    this.examTopicStats.recomputeSafely(published.id);
 
     return published;
   }
@@ -707,15 +1068,23 @@ export class ExamsService {
       where: { id: groupId },
     });
     if (!g) throw new NotFoundException('Không tìm thấy pool');
+    // Capture exam(s) BEFORE delete cascade so recompute biết đề nào ảnh hưởng
+    const affected = await this.prisma.examQuestion.findMany({
+      where: { groupId },
+      select: { examId: true },
+      distinct: ['examId'],
+    });
     await this.prisma.examQuestion.deleteMany({ where: { groupId } });
     await this.prisma.examQuestionGroupMember.deleteMany({ where: { groupId } });
     await this.prisma.examQuestionGroup.delete({ where: { id: groupId } });
+    for (const e of affected) this.examTopicStats.recomputeSafely(e.examId);
     return { ok: true };
   }
 
   async addQuestionGroup(sectionId: string, dto: CreateQuestionGroupDto) {
     const sec = await this.prisma.examSection.findUnique({ where: { id: sectionId } });
     if (!sec) throw new NotFoundException('Không tìm thấy phần thi');
+    // Group rỗng vừa tạo chưa ảnh hưởng phân bổ — addGroupMember sẽ tự trigger sau.
     return this.prisma.examQuestionGroup.create({
       data: {
         sectionId,
@@ -727,28 +1096,36 @@ export class ExamsService {
 
   async addGroupMember(groupId: string, questionId: string) {
     await this.prisma.examQuestionGroup.findUniqueOrThrow({ where: { id: groupId } });
-    return this.prisma.examQuestionGroupMember.create({
+    const result = await this.prisma.examQuestionGroupMember.create({
       data: { groupId, questionId },
     });
+    await this.recomputeForGroup(groupId);
+    return result;
   }
 
   async removeGroupMember(groupId: string, questionId: string) {
     await this.prisma.examQuestionGroupMember.delete({
       where: { groupId_questionId: { groupId, questionId } },
     });
+    await this.recomputeForGroup(groupId);
     return { ok: true };
   }
 
   async patchQuestionGroup(groupId: string, dto: PatchQuestionGroupDto) {
     const g = await this.prisma.examQuestionGroup.findUnique({ where: { id: groupId } });
     if (!g) throw new NotFoundException('Không tìm thấy pool');
-    return this.prisma.examQuestionGroup.update({
+    const updated = await this.prisma.examQuestionGroup.update({
       where: { id: groupId },
       data: {
         pickCount: dto.pickCount ?? undefined,
       },
       select: { id: true, code: true, pickCount: true },
     });
+    // pickCount thay đổi → trọng số phân bổ thay đổi, recompute đề liên quan.
+    if (dto.pickCount != null) {
+      await this.recomputeForGroup(groupId);
+    }
+    return updated;
   }
 
   async addExamQuestion(examId: string, dto: AddExamQuestionDto) {
@@ -768,7 +1145,7 @@ export class ExamsService {
       if (!g) throw new BadRequestException('group_id không thuộc phần này');
     }
 
-    return this.prisma.examQuestion.create({
+    const created = await this.prisma.examQuestion.create({
       data: {
         examId,
         sectionId: dto.sectionId,
@@ -782,10 +1159,13 @@ export class ExamsService {
         group: true,
       },
     });
+    this.examTopicStats.recomputeSafely(examId);
+    return created;
   }
 
   async updateExamQuestionSlot(slotId: string, body: { orderIndex?: number; points?: number; snapshot?: unknown }) {
     await this.prisma.examQuestion.findUniqueOrThrow({ where: { id: slotId } });
+    // orderIndex/points/snapshot không ảnh hưởng phân bổ topic → KHÔNG recompute.
     return this.prisma.examQuestion.update({
       where: { id: slotId },
       data: {
@@ -797,8 +1177,28 @@ export class ExamsService {
   }
 
   async removeExamQuestionSlot(slotId: string) {
+    // Cần examId TRƯỚC delete để recompute đúng đề bị ảnh hưởng.
+    const slot = await this.prisma.examQuestion.findUnique({
+      where: { id: slotId },
+      select: { examId: true },
+    });
     await this.prisma.examQuestion.delete({ where: { id: slotId } });
+    if (slot) this.examTopicStats.recomputeSafely(slot.examId);
     return { ok: true };
+  }
+
+  /**
+   * Helper: tìm các đề có slot trỏ tới group này, gọi recompute cho từng đề.
+   * Một group thuộc đúng 1 section → 1 exam, nhưng query bằng distinct để
+   * an toàn nếu schema thay đổi sau này.
+   */
+  private async recomputeForGroup(groupId: string) {
+    const affected = await this.prisma.examQuestion.findMany({
+      where: { groupId },
+      select: { examId: true },
+      distinct: ['examId'],
+    });
+    for (const e of affected) this.examTopicStats.recomputeSafely(e.examId);
   }
 
   private async ensureExam(id: string) {

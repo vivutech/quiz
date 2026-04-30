@@ -3839,33 +3839,11 @@ body {
 .bentoExams {
   grid-column: span 8;
 }
-/* Horizontal slider — 2 cards per view, scroll-snap so titles don't get cropped */
-.bentoExamsSlider {
-  display: flex;
+/* Paginated grid — 3 cards per page, replaced the old horizontal scroll */
+.bentoExamsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: 16px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x mandatory;
-  scroll-behavior: smooth;
-  scrollbar-width: thin;
-  scrollbar-color: var(--hairline) transparent;
-  flex: 1 1 auto;
-  padding-bottom: 4px;
-  /* let cards' bottom shadow breathe so it doesn't get clipped on snap */
-  margin: 0 -2px;
-  padding-left: 2px;
-  padding-right: 2px;
-}
-.bentoExamsSlider::-webkit-scrollbar { height: 6px; }
-.bentoExamsSlider::-webkit-scrollbar-track { background: transparent; }
-.bentoExamsSlider::-webkit-scrollbar-thumb {
-  background: var(--hairline);
-  border-radius: 999px;
-}
-.bentoExamsSlider .bentoExamCard {
-  /* 2 per view: half of the slider minus half of the 16px gap */
-  flex: 0 0 calc(50% - 8px);
-  scroll-snap-align: start;
 }
 /* Header row: nav buttons + "Xem tất cả" link */
 .bentoExamsHeadRight {
@@ -4384,31 +4362,134 @@ body {
 .bentoTopics {
   grid-column: span 12;
 }
-/* Horizontal slider — 3 cards per view, scroll-snap */
-.bentoTopicsSlider {
-  display: flex;
+/* Paginated 2×2 grid — "Gợi ý" tab (horizontal cards, 2 per row) */
+.bentoTopicsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
   gap: 12px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x mandatory;
-  scroll-behavior: smooth;
-  scrollbar-width: thin;
-  scrollbar-color: var(--hairline) transparent;
-  padding-bottom: 4px;
-  margin: 0 -2px;
-  padding-left: 2px;
-  padding-right: 2px;
 }
-.bentoTopicsSlider::-webkit-scrollbar { height: 6px; }
-.bentoTopicsSlider::-webkit-scrollbar-track { background: transparent; }
-.bentoTopicsSlider::-webkit-scrollbar-thumb {
-  background: var(--hairline);
+.bentoTopicsGrid .bentoTopicCard {
+  padding: 18px;
+}
+
+/* ── Cover-card variant — "Chủ đề tôi theo dõi" tab ────────────────────
+ * Mirrors the explore-page card on /learn/topics: 16:9 cover at top,
+ * title + 1-line description, footer chip + follower count.
+ * 4 cards × 1 row on desktop. Falls back to 3 → 2 → 1 col responsively. */
+.bentoTopicsGrid--followed {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+.bentoTopicsGrid--followed .bentoTopicCard,
+.bentoTopicCard--cover {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+/* 16:9 cover region */
+.bentoTopicCover {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--surface-tinted, #f8fafc);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+/* Subtle zoom on hover for image cards (content-first detail) */
+.bentoTopicCard--cover:hover .bentoTopicCover img,
+.bentoTopicCard--cover:focus-visible .bentoTopicCover img {
+  transform: scale(1.04);
+}
+.bentoTopicCover img {
+  transition: transform 320ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+/* Letter monogram fallback when no imageUrl */
+.bentoTopicCoverLetter {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(28px, 6vw, 44px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+/* Floating "✓ Theo dõi" badge — top-right corner */
+.bentoTopicCoverBadge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
   border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.92);
+  color: #15803d;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.10);
+  white-space: nowrap;
 }
-.bentoTopicsSlider .bentoTopicCard {
-  /* 3 per view: a third of the slider minus 2/3 of the 12px gap */
-  flex: 0 0 calc((100% - 24px) / 3);
-  scroll-snap-align: start;
+.bentoTopicCoverBadge .anticon {
+  font-size: 12px;
+}
+/* Body inside cover-card */
+.bentoTopicCard--cover .bentoTopicBody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px 14px;
+  flex: 1;
+  min-width: 0;
+}
+.bentoTopicCard--cover .bentoTopicLabel {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-900, #1f2937);
+  line-height: 1.35;
+  -webkit-line-clamp: 2;
+  padding-right: 0 !important;
+}
+.bentoTopicDesc {
+  font-size: 12px;
+  color: var(--ink-500, #6b7280);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.bentoTopicMetaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  min-width: 0;
+}
+.bentoTopicFollowers {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--ink-500, #6b7280);
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.bentoTopicFollowers .anticon {
+  font-size: 12px;
+}
+/* Hide the trailing arrow — cover-cards don't need it */
+.bentoTopicsGrid--followed .bentoTopicArrow,
+.bentoTopicCard--cover .bentoTopicArrow {
+  display: none;
 }
 .bentoTopicCard {
   display: flex;
@@ -4425,8 +4506,8 @@ body {
 }
 .bentoTopicCard:hover,
 .bentoTopicCard:focus-visible {
-  border-color: rgba(29, 143, 207, 0.35);
-  box-shadow: var(--shadow-md);
+  border-color: rgba(29, 143, 207, 0.30);
+  box-shadow: 0 0 0 3px rgba(29, 143, 207, 0.10), var(--shadow-md);
   transform: translateY(-2px);
   outline: none;
 }
@@ -4477,6 +4558,69 @@ body {
   transform: translateX(2px);
 }
 
+/* ── Topic card badge & chip system ─────────────────────────────────
+ * YẾU badge — red pill on weak topics                               */
+.bentoTopicWeakBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: #fee2e2;
+  color: #b91c1c;
+  margin-left: 6px;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+/* ✓ Theo dõi pill — green; --sm variant for inline checkmark only */
+.bentoTopicFollowPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #dcfce7;
+  color: #15803d;
+  margin-right: 5px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.bentoTopicFollowPill.bentoTopicFollowPill--sm {
+  padding: 1px 6px;
+  font-size: 10px;
+  margin-left: 6px;
+  margin-right: 0;
+}
+/* Category chip — subtle neutral tag */
+.bentoTopicCatChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  background: rgba(15, 23, 42, 0.05);
+  color: var(--ink-500, #6b7280);
+  white-space: nowrap;
+}
+/* Accuracy progress bar */
+.bentoTopicAccBar {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+  margin-top: 7px;
+  width: 100%;
+}
+.bentoTopicAccFill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 400ms var(--ease-out, ease-out);
+}
+
 /* ───────── RESPONSIVE ───────── */
 
 /* Tablet / narrow desktop */
@@ -4509,8 +4653,11 @@ body {
     pointer-events: none;
   }
   .bentoHeroArtEmoji { font-size: 48px; }
-  /* Topics slider: 2 per view on tablet portrait */
-  .bentoTopicsSlider .bentoTopicCard { flex: 0 0 calc((100% - 12px) / 2); }
+  /* Grids collapse on tablet */
+  .bentoExamsGrid  { grid-template-columns: repeat(2, 1fr); }
+  .bentoTopicsGrid { grid-template-columns: repeat(2, 1fr); }
+  /* Cover-cards: keep 4 across — the 16:9 cover stays readable when narrow */
+  .bentoTopicsGrid--followed { grid-template-columns: repeat(4, 1fr); }
   .bentoRecent { grid-column: span 12; }
   .bentoChart  { grid-column: span 12; }
 }
@@ -4527,9 +4674,11 @@ body {
   .bentoHeroArt { width: 80px; height: 80px; margin-top: -60px; }
   .bentoHeroArtEmoji { font-size: 38px; }
   .bentoOverviewRow { grid-template-columns: 1fr; gap: 12px; }
-  /* Sliders drop to 1 card per view on mobile so titles never get cropped */
-  .bentoExamsSlider .bentoExamCard { flex: 0 0 calc(100% - 4px); }
-  .bentoTopicsSlider .bentoTopicCard { flex: 0 0 calc(100% - 4px); }
+  /* Grids drop to 1 column on mobile so cards stay readable */
+  .bentoExamsGrid  { grid-template-columns: 1fr; }
+  .bentoTopicsGrid { grid-template-columns: 1fr; }
+  /* Cover-cards: 2 per row on mobile — title + meta still legible */
+  .bentoTopicsGrid--followed { grid-template-columns: repeat(2, 1fr); }
   .bentoFilterBar { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
   .bentoPill { padding: 8px 12px; flex-shrink: 0; }
   .bentoCountdownUnit { padding: 8px 2px; }
@@ -4822,12 +4971,112 @@ body {
    PageHero + StatCard. Card grid + filter classes below still used.
    ============================================================= */
 
+/* ── Smart filter pills (replaces old StatCard KPI strip) ──────────────
+ * Click-to-toggle quick filters at the top of the page. Each pill shows:
+ *   [icon] Label
+ *          Count
+ * Active state = filled brand background + white text. Inactive = outlined. */
+.mxQuickFilters {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: var(--space-4, 16px);
+}
+.mxQuickFilterPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px 10px 12px;
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  background: #fff;
+  border-radius: 14px;
+  cursor: pointer;
+  text-align: left;
+  min-height: 56px;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease, background 160ms ease;
+  flex: 1 1 200px;
+  max-width: 280px;
+  font: inherit;
+  color: inherit;
+}
+.mxQuickFilterPill:hover {
+  border-color: rgba(29, 143, 207, 0.30);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
+  transform: translateY(-1px);
+}
+.mxQuickFilterPill:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(29, 143, 207, 0.25);
+}
+.mxQuickFilterPill--active {
+  border-color: var(--brand-primary, #1d8fcf);
+  background: linear-gradient(135deg, rgba(29, 143, 207, 0.08) 0%, rgba(29, 143, 207, 0.02) 100%);
+  box-shadow: 0 0 0 3px rgba(29, 143, 207, 0.10);
+}
+.mxQuickFilterIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  font-size: 16px;
+  flex-shrink: 0;
+}
+.mxQuickFilterText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.mxQuickFilterLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-800, #374151);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mxQuickFilterPill--active .mxQuickFilterLabel {
+  color: var(--brand-primary, #1d8fcf);
+}
+.mxQuickFilterCount {
+  font-size: 12px;
+  color: var(--ink-500, #6b7280);
+  font-weight: 500;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ── filters ── */
 .mxFilters {
   display: flex;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+}
+/* Sticky filter bar — keeps refinement controls in reach during long scrolls.
+   Sits below the page header (already a sticky element) so we offset by its
+   height plus a small breathing gap. */
+.mxFiltersSticky {
+  position: sticky;
+  top: 60px;
+  z-index: 10;
+  padding: 12px;
+  margin: 0 -12px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-radius: 14px;
+  border: 1px solid transparent;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.mxFiltersSticky:has(.mxCatTabActive),
+.mxFiltersSticky:focus-within {
+  border-color: rgba(15, 23, 42, 0.06);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
 }
 .mxCatTabs {
   display: flex;
@@ -4899,36 +5148,83 @@ body {
 
 /* ── result hint ── */
 .mxResultHint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
   font-size: 12.5px;
   color: rgba(15, 23, 42, 0.45);
-  margin-top: -8px;
+  margin-top: 4px;
+  margin-bottom: 8px;
+}
+.mxResultHintClear {
+  border: none;
+  background: transparent;
+  color: var(--brand-primary, #1d8fcf);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 8px;
+  border-radius: 999px;
+  transition: background 140ms ease;
+}
+.mxResultHintClear:hover {
+  background: rgba(29, 143, 207, 0.08);
 }
 
 /* ── grid ── */
+/* Cap at 3 columns at all widths — wider cards read more comfortably than
+   a 4-up wall, and the extra horizontal space lets each card breathe. */
 .mxGrid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
+  gap: 20px;
 }
-@media (max-width: 1024px) { .mxGrid { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 640px)  { .mxGrid { grid-template-columns: 1fr; } }
+@media (min-width: 1440px) { .mxGrid { gap: 24px; } }
+@media (max-width: 1024px) { .mxGrid { grid-template-columns: repeat(2, 1fr); gap: 16px; } }
+@media (max-width: 640px)  { .mxGrid { grid-template-columns: 1fr; gap: 14px; } }
+
+/* Skeleton placeholder — used while exams are loading. Shimmer animation
+   honours prefers-reduced-motion via the global motion override. */
+.mxCardSkeleton {
+  background:
+    linear-gradient(
+      110deg,
+      rgba(248, 250, 252, 1) 8%,
+      rgba(238, 242, 247, 1) 18%,
+      rgba(248, 250, 252, 1) 33%
+    );
+  background-size: 200% 100%;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 16px;
+  height: 280px;
+  animation: mxShimmer 1.4s linear infinite;
+}
+@keyframes mxShimmer {
+  to { background-position: -200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mxCardSkeleton { animation: none; background: rgba(248, 250, 252, 1); }
+}
 
 /* ── exam card ── */
 .mxCard {
   background: #fff;
   border: 1px solid rgba(15, 23, 42, 0.07);
   border-radius: 16px;
-  padding: 18px;
+  padding: 22px 22px 18px;
+  min-height: 240px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  transition: border-color 0.15s ease, transform 0.15s ease;
+  gap: 14px;
+  transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
   position: relative;
   overflow: hidden;
 }
 .mxCard:hover {
   border-color: rgba(29, 143, 207, 0.3);
-  transform: translateY(-2px);
+  transform: translateY(-3px);
+  box-shadow: 0 14px 28px rgba(15, 23, 42, 0.08);
 }
 .mxCardLocked {
   opacity: 0.72;
@@ -4936,13 +5232,14 @@ body {
 .mxCardLocked:hover {
   transform: none;
   border-color: rgba(15, 23, 42, 0.07);
+  box-shadow: none;
 }
 
 .mxCardTop {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
+  padding-right: 36px; /* leave room for the absolute-positioned bookmark btn */
 }
 .mxCardCatBadge {
   display: inline-flex;
@@ -4954,35 +5251,96 @@ body {
   font-weight: 700;
   letter-spacing: 0.01em;
 }
+
+/* Status pill — bigger and more contrasty than before so the open/locked
+   signal lands at a glance. */
 .mxCardStatus {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 10px;
   border-radius: 999px;
+  letter-spacing: 0.01em;
+}
+.mxCardStatus .anticon {
+  font-size: 11px;
 }
 .mxCardStatusOpen {
   background: #dcfce7;
-  color: #16a34a;
+  color: #15803d;
 }
 .mxCardStatusLocked {
   background: #f1f5f9;
   color: #64748b;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
 }
 
 .mxCardTitle {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
-  color: var(--ink-800);
+  color: var(--ink-900, #1f2937);
   margin: 0;
-  line-height: 1.4;
+  line-height: 1.45;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  flex: 1;
+}
+
+/* "Mới" badge — inline pill that sits at the start of recent exam titles.
+   Vertical-align middle so it lines up with the cap height of the title text. */
+.mxCardNewBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  margin-right: 6px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f59e0b 0%, #fbbf24 100%);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: 0 1px 3px rgba(245, 158, 11, 0.30);
+  vertical-align: 2px;
+  white-space: nowrap;
+}
+.mxCardNewBadge .anticon {
+  font-size: 10px;
+}
+
+/* User-attempt hint — tells the user where they left off. Sits between title
+   and meta. Two flavours: completed (green/subtle) vs in-progress (brand/active). */
+.mxCardUserHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(22, 163, 74, 0.08);
+  color: #15803d;
+  font-size: 11.5px;
+  font-weight: 600;
+  align-self: flex-start; /* pill hugs its content rather than stretching to row width */
+  margin-top: -4px;
+}
+.mxCardUserHint .anticon {
+  font-size: 11px;
+}
+.mxCardUserHint--progress {
+  background: rgba(29, 143, 207, 0.10);
+  color: var(--brand-primary, #1d8fcf);
+  /* Subtle pulse to draw the eye to the actionable in-progress state */
+  animation: mxHintPulse 2.4s ease-in-out infinite;
+}
+@keyframes mxHintPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(29, 143, 207, 0.18); }
+  50%      { box-shadow: 0 0 0 4px rgba(29, 143, 207, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mxCardUserHint--progress { animation: none; }
 }
 
 .mxCardMeta {
@@ -4990,59 +5348,77 @@ body {
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
 }
 .mxCardMetaItem {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   font-size: 12px;
-  color: rgba(15, 23, 42, 0.55);
+  color: rgba(15, 23, 42, 0.62);
+  font-weight: 500;
 }
+.mxCardMetaItem .anticon {
+  color: rgba(15, 23, 42, 0.42);
+  font-size: 12px;
+}
+/* Color-tinted icons by semantic role aid quick scanning */
+.mxCardMetaTime--short .anticon { color: #16a34a; }
+.mxCardMetaTime--mid   .anticon { color: #d97706; }
+.mxCardMetaTime--long  .anticon { color: #ef4444; }
+.mxCardMetaPopular .anticon { color: #f59e0b; }
+.mxCardMetaSubtle { color: rgba(15, 23, 42, 0.45); }
 
-/* time progress bar */
-.mxCardTimeBar {
-  height: 3px;
-  background: rgba(15, 23, 42, 0.06);
-  border-radius: 99px;
-  overflow: hidden;
-  margin-top: -4px;
-}
-.mxCardTimeBarFill {
-  height: 100%;
-  border-radius: 99px;
-  transition: width 0.3s ease;
-}
-
-/* cta — compact + right-aligned outline (match practice ExamCard pattern) */
-.mxCardCta {
+/* Card footer — category badge (left) + compact CTA (right).
+   margin-top: auto pushes the footer to the bottom of the card, keeping all
+   cards in a row flush at the same bottom edge regardless of title length. */
+.mxCardFoot {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid rgba(15, 23, 42, 0.05);
+}
+
+/* CTA wrapper — inline, not full-width */
+.mxCardCta {
+  display: inline-flex;
   text-decoration: none;
 }
+.mxCardCta[aria-disabled="true"] {
+  pointer-events: none;
+}
+
+/* Compact button — outline at rest, fills brand on hover/card-hover */
 .mxCardBtn {
-  padding: 7px 14px;
+  flex: 0 0 auto;
+  padding: 6px 13px;
   border-radius: 8px;
   background: #ffffff;
   color: var(--brand-primary, #1d8fcf);
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-weight: 600;
-  border: 1px solid var(--brand-primary, #1d8fcf);
+  border: 1.5px solid var(--brand-primary, #1d8fcf);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  white-space: nowrap;
   transition:
     transform 180ms ease,
     box-shadow 180ms ease,
     background 160ms ease,
     color 160ms ease;
 }
-.mxCardBtn:hover:not(:disabled) {
+.mxCard:hover .mxCardBtn:not(:disabled),
+.mxCardBtn:hover:not(:disabled),
+.mxCardBtn:focus-visible:not(:disabled) {
   background: var(--brand-primary, #1d8fcf);
   color: #ffffff;
-  transform: translateY(-1px);
-  box-shadow: 0 8px 20px rgba(29, 143, 207, 0.22);
+  box-shadow: 0 6px 14px rgba(29, 143, 207, 0.22);
+  outline: none;
 }
 .mxCardBtnDisabled {
   background: rgba(15, 23, 42, 0.04) !important;
@@ -5123,11 +5499,29 @@ body {
 /* ── responsive ── */
 @media (max-width: 768px) {
   .mxFilters { gap: 8px; }
+  .mxFiltersSticky { padding: 10px; margin: 0 -10px; top: 56px; }
   .mxFilterControls { width: 100%; }
   .mxSearchInput { flex: 1; width: auto; }
   .mxFilterSelect { flex: 1; }
   .mxCatTabs { gap: 5px; }
   .mxCatTab { padding: 5px 11px; font-size: 12.5px; }
-  .mxCard { padding: 15px; }
-  .mxCardTitle { font-size: 14px; }
+  .mxCard { padding: 16px 16px 14px; min-height: 0; gap: 12px; }
+  .mxCardTitle { font-size: 15px; }
+  .mxCardBtn { padding: 5px 11px; font-size: 12px; }
+  .mxCardNewBadge { font-size: 10px; padding: 1px 6px; }
+  .mxCardUserHint { font-size: 11px; padding: 3px 9px; }
+  .mxQuickFilters { gap: 8px; }
+  .mxQuickFilterPill {
+    flex: 1 1 calc(50% - 4px);
+    max-width: none;
+    padding: 8px 12px 8px 10px;
+    min-height: 52px;
+  }
+  .mxQuickFilterIcon { width: 32px; height: 32px; font-size: 14px; }
+  .mxQuickFilterLabel { font-size: 12.5px; }
+  .mxQuickFilterCount { font-size: 11.5px; }
+}
+/* Drop sticky on small viewports — the bar would dominate the screen */
+@media (max-width: 560px) {
+  .mxFiltersSticky { position: static; backdrop-filter: none; -webkit-backdrop-filter: none; }
 }

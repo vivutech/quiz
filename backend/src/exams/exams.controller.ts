@@ -27,28 +27,36 @@ import { UpdateExamDto } from './dto/update-exam.dto';
 import { UpdateExamSectionDto } from './dto/update-section.dto';
 import { ReorderSectionsDto } from './dto/reorder-sections.dto';
 import { ExamsService } from './exams.service';
+import { ExamTopicStatsService } from './exam-topic-stats.service';
 
 @ApiTags('exams')
 @Controller('exams')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth()
 export class ExamsController {
-  constructor(private readonly exams: ExamsService) {}
+  constructor(
+    private readonly exams: ExamsService,
+    private readonly examTopicStats: ExamTopicStatsService,
+  ) {}
 
   @Get()
   @ApiOperation({
     summary:
       'Danh sách đề (STUDENT: PUBLISHED + theo đơn vị; để trống đơn vị trên đề = mọi đơn vị). ' +
-      '?followedOnly=true → chỉ trả đề có ít nhất 1 câu thuộc topic user đang follow.',
+      '?followedOnly=true → chỉ đề liên quan tới topic user đang follow. ' +
+      '?mixedOnly=true → chỉ đề tổng hợp (primary_topic_id IS NULL — Phase E).',
   })
   findAll(
     @CurrentUser() user: AuthUser,
     @Query('status') status?: ExamStatus,
     @Query('type') type?: ExamType,
     @Query('followedOnly') followedOnly?: string,
+    @Query('mixedOnly') mixedOnly?: string,
   ) {
-    const followedOnlyBool = followedOnly === 'true' || followedOnly === '1';
-    return this.exams.findAllForUser(user, status, type, { followedOnly: followedOnlyBool });
+    return this.exams.findAllForUser(user, status, type, {
+      followedOnly: parseBoolFlag(followedOnly),
+      mixedOnly: parseBoolFlag(mixedOnly),
+    });
   }
 
   @Get('bookmarks/me')
@@ -89,6 +97,16 @@ export class ExamsController {
   @ApiOperation({ summary: 'Chi tiết đề + phần + slot câu' })
   findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.exams.findOne(id, user);
+  }
+
+  @Get(':id/topic-stats')
+  @ApiOperation({
+    summary: 'Phân bổ chủ đề của đề (Phase B — admin widget + topic page)',
+    description:
+      'Trả về danh sách topic xuất hiện trong đề kèm sharePct, kèm primaryTopicId hiện tại. Cache (exam_topic_stats) tự refresh nếu phát hiện stale.',
+  })
+  topicStats(@Param('id', ParseUUIDPipe) id: string) {
+    return this.examTopicStats.getDistribution(id);
   }
 
   @Post(':id/bookmark')
@@ -226,4 +244,14 @@ export class ExamsController {
   deleteExamQuestion(@Param('slotId', ParseUUIDPipe) slotId: string) {
     return this.exams.removeExamQuestionSlot(slotId);
   }
+}
+
+/**
+ * Coerce query-string boolean (`?flag=true`, `?flag=1`, missing) → boolean.
+ * Common pattern across `?followedOnly`, `?mixedOnly`, etc. NestJS không có
+ * ParseBoolPipe lý tưởng (nó ném 400 khi missing thay vì coerce false), nên
+ * ta tự xử lý ở controller layer.
+ */
+function parseBoolFlag(value: string | undefined): boolean {
+  return value === 'true' || value === '1';
 }

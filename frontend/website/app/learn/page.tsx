@@ -9,19 +9,19 @@ import {
   FileTextOutlined,
   FireOutlined,
   HistoryOutlined,
-  LeftOutlined,
   PlayCircleOutlined,
   RightOutlined,
   TeamOutlined,
   TrophyOutlined,
 } from '@ant-design/icons';
 import { Avatar, Button, Empty, Progress, Spin, Tooltip, Typography } from 'antd';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { formatExamAvailability, isAttemptStillActive } from '@/lib/learn-exam';
 import { pad2 } from '@/lib/quiz';
-import { emojiForTopic } from '@/lib/topic-placeholder';
+// emojiForTopic removed — topic cards now use deterministic letter-avatars
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
 import { TodayHero } from '@/components/learn/home/TodayHero';
 import { DailyActionsRow } from '@/components/learn/home/DailyActionsRow';
@@ -132,6 +132,34 @@ const DISPLAY_MODE_LABELS: Record<string, string> = {
   ALL_IN_ONE: '1 trang',
   ONE_BY_ONE: 'Từng câu',
 };
+
+const EXAMS_PER_PAGE  = 3;
+const TOPICS_PER_PAGE = 4;
+
+/* ── Topic letter-avatar helpers ─────────────────────────────────────────
+ * Deterministic color palette seeded from topic ID — same system used by
+ * TopicGridPicker so every surface renders the same color for a given topic. */
+const TOPIC_AVATAR_PALETTES = [
+  { bg: '#dbeafe', color: '#1d4ed8' }, // blue
+  { bg: '#ede9fe', color: '#6d28d9' }, // violet
+  { bg: '#dcfce7', color: '#15803d' }, // green
+  { bg: '#fef3c7', color: '#b45309' }, // amber
+  { bg: '#fce7f3', color: '#be185d' }, // pink
+  { bg: '#e0f2fe', color: '#0369a1' }, // sky
+  { bg: '#f3e8ff', color: '#7e22ce' }, // purple
+  { bg: '#d1fae5', color: '#065f46' }, // emerald
+] as const;
+function topicAvatarPalette(id: string) {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) & 0xffffffff;
+  return TOPIC_AVATAR_PALETTES[Math.abs(hash) % TOPIC_AVATAR_PALETTES.length];
+}
+function topicInitials(name: string): string {
+  const words = name.replace(/^SEED:\s*/i, '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '?';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
 
 /* ── SVG Combo Chart — stock-and-volume layout ──────────────────────────
  *
@@ -283,6 +311,51 @@ function SvgComboChart({
   );
 }
 
+/* ── Dot-navigation for paginated sections ────────────────────────────── */
+function DotNav({
+  total,
+  current,
+  onChange,
+}: {
+  total: number;
+  current: number;
+  onChange: (i: number) => void;
+}) {
+  if (total <= 1) return null;
+  return (
+    <div
+      role="tablist"
+      aria-label="Chọn trang"
+      style={{ display: 'flex', justifyContent: 'center', gap: 6, marginTop: 14 }}
+    >
+      {Array.from({ length: total }, (_, i) => (
+        <button
+          key={i}
+          type="button"
+          role="tab"
+          aria-selected={i === current}
+          aria-label={`Trang ${i + 1}`}
+          onClick={() => onChange(i)}
+          style={{
+            width: i === current ? 20 : 8,
+            height: 8,
+            borderRadius: 999,
+            border: 'none',
+            background: i === current
+              ? 'var(--brand, #1d8fcf)'
+              : 'rgba(15,23,42,0.15)',
+            cursor: i === current ? 'default' : 'pointer',
+            padding: 0,
+            transition: 'width 200ms ease, background 200ms ease',
+            outline: 'none',
+            flexShrink: 0,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
 /* Recommended-topic emoji helper now lives in @/lib/topic-placeholder so all
  * 5 topic surfaces (home + explore + detail + onboarding picker + profile)
  * agree on the same fallback for a given topic id. */
@@ -309,6 +382,7 @@ type FollowedTopic = {
   id: string;
   slug: string | null;
   name: string;
+  description: string | null;
   imageUrl: string | null;
   category: { id: string; name: string };
   followerCount: number;
@@ -362,33 +436,21 @@ export default function LearnDashboardPage() {
   // - examsByFollowed: separate cache so toggling Tất cả/Followed is instant.
   const [examsFollowedOnly, setExamsFollowedOnly] = useState(false);
   const [examsByFollowed, setExamsByFollowed] = useState<ExamBrief[] | null>(null);
+  /**
+   * Track whether the user has manually toggled the exams filter this session.
+   * If so, we don't override their choice when followedTopics arrives later
+   * (avoids the auto-default flipping their explicit "Tất cả" preference).
+   */
+  const examsFilterUserSetRef = useRef(false);
   const [topicsTab, setTopicsTab] = useState<'followed' | 'all'>('followed');
   const [followedTopics, setFollowedTopics] = useState<FollowedTopic[]>([]);
 
   // Real leaderboard for "Xếp hạng" tile — top 5 + isMe highlight.
   const [leaderboard, setLeaderboard] = useState<LeaderboardResult | null>(null);
 
-  // Generic horizontal-slider scroller — used by featured-exams and
-  // recommended-topics tiles. Steps by one card (slide width + gap).
-  const examsSliderRef  = useRef<HTMLDivElement>(null);
-  const topicsSliderRef = useRef<HTMLDivElement>(null);
-  const scrollSlider = useCallback(
-    (
-      ref: React.RefObject<HTMLDivElement | null>,
-      slideSelector: string,
-      gap: number,
-      dir: 'prev' | 'next',
-    ) => {
-      const el = ref.current;
-      if (!el) return;
-      const slide = el.querySelector<HTMLElement>(slideSelector);
-      const step = slide ? slide.offsetWidth + gap : el.clientWidth / 2;
-      el.scrollBy({ left: dir === 'next' ? step : -step, behavior: 'smooth' });
-    },
-    [],
-  );
-  const scrollExams  = useCallback((dir: 'prev' | 'next') => scrollSlider(examsSliderRef,  '.bentoExamCard',  16, dir), [scrollSlider]);
-  const scrollTopics = useCallback((dir: 'prev' | 'next') => scrollSlider(topicsSliderRef, '.bentoTopicCard', 12, dir), [scrollSlider]);
+  // Dot-navigation page indices for the two paginated sections.
+  const [examsPage,  setExamsPage]  = useState(0);
+  const [topicsPage, setTopicsPage] = useState(0);
 
   /* ── data load ── */
   const load = useCallback(async () => {
@@ -457,6 +519,31 @@ export default function LearnDashboardPage() {
   }, [examsFollowedOnly, examsByFollowed]);
 
   useEffect(() => { load(); }, [load]);
+
+  /**
+   * Auto-prioritise followed-topic exams: when followedTopics arrives non-empty
+   * and the user hasn't manually toggled the filter yet, default the
+   * "Đề thi nổi bật" tile to "Theo chủ đề tôi theo dõi". Mirrors the topics
+   * tile which already defaults to the followed tab in the same condition.
+   * One-shot — won't re-flip if the user has explicitly chosen "Tất cả".
+   */
+  useEffect(() => {
+    if (examsFilterUserSetRef.current) return;
+    if (followedTopics.length === 0) return;
+    setExamsFollowedOnly(true);
+  }, [followedTopics.length]);
+
+  /** Wrapper that marks the user-set flag so auto-default no longer applies. */
+  const handleExamsFilterChange = useCallback((next: boolean) => {
+    examsFilterUserSetRef.current = true;
+    setExamsFollowedOnly(next);
+  }, []);
+
+  // Reset exam page when the filter/tab changes so users don't end up on a
+  // now-empty page after switching "Tất cả" ↔ "Theo chủ đề tôi follow".
+  useEffect(() => { setExamsPage(0); }, [activeTab, selectedDept, examsFollowedOnly]);
+  // Reset topics page when the user switches between "Tôi follow" and "Gợi ý".
+  useEffect(() => { setTopicsPage(0); }, [topicsTab]);
 
   /* ── Cuộc thi sắp tới (đếm ngược) — ưu tiên upcoming, sau đó ongoing ── */
   const highlightContest: ContestBrief | null = useMemo(() => {
@@ -605,6 +692,13 @@ export default function LearnDashboardPage() {
       return aOk === bOk ? 0 : aOk ? -1 : 1;
     }).slice(0, 6),
   [filteredExams]);
+
+  // Pagination — computed every render (cheap slice ops, no need for useMemo).
+  const examsPageCount = Math.max(1, Math.ceil(featuredExams.length / EXAMS_PER_PAGE));
+  const pagedExams     = featuredExams.slice(
+    examsPage * EXAMS_PER_PAGE,
+    (examsPage + 1) * EXAMS_PER_PAGE,
+  );
 
   /* 7-day activity */
   const sevenDayData = useMemo(() => {
@@ -799,19 +893,24 @@ export default function LearnDashboardPage() {
         )}
 
         {/* ─── EXAMS (span 8) ─── */}
-        <section className="bentoTile bentoExams" aria-label="Đề thi nổi bật">
+        <section
+          className="bentoTile bentoExams"
+          aria-label={examsFollowedOnly ? 'Đề thi cho bạn' : 'Đề thi nổi bật'}
+        >
           <div className="bentoTileTitle bentoTileTitleRow">
             <span>
-              🔥 <span>Đề thi nổi bật</span>
+              {examsFollowedOnly ? '🎯 ' : '🔥 '}
+              <span>{examsFollowedOnly ? 'Đề thi cho bạn' : 'Đề thi nổi bật'}</span>
             </span>
             <div className="bentoExamsHeadRight">
-              {/* Phase 4 — segmented filter: All vs followed topics. Hidden
+              {/* Phase 4 — segmented filter: followed topics vs all. Hidden
                   when user follows 0 topic (avoids a tab that would always
-                  return empty). */}
+                  return empty). "Theo chủ đề tôi theo dõi" comes first because
+                  it is now the auto-default for users with ≥1 followed topic. */}
               {followedTopics.length > 0 && (
                 <div
                   role="tablist"
-                  aria-label="Lọc theo chủ đề tôi follow"
+                  aria-label="Lọc theo chủ đề tôi theo dõi"
                   style={{
                     display: 'inline-flex',
                     background: 'rgba(15,23,42,0.04)',
@@ -824,8 +923,26 @@ export default function LearnDashboardPage() {
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={examsFollowedOnly}
+                    onClick={() => handleExamsFilterChange(true)}
+                    style={{
+                      cursor: 'pointer',
+                      border: 'none',
+                      background: examsFollowedOnly ? '#fff' : 'transparent',
+                      color: examsFollowedOnly ? '#1d8fcf' : 'var(--ink-500)',
+                      borderRadius: 999,
+                      padding: '5px 12px',
+                      boxShadow: examsFollowedOnly ? '0 1px 2px rgba(15,23,42,0.10)' : 'none',
+                      transition: 'all 140ms ease',
+                    }}
+                  >
+                    Chủ đề tôi theo dõi
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
                     aria-selected={!examsFollowedOnly}
-                    onClick={() => setExamsFollowedOnly(false)}
+                    onClick={() => handleExamsFilterChange(false)}
                     style={{
                       cursor: 'pointer',
                       border: 'none',
@@ -839,34 +956,6 @@ export default function LearnDashboardPage() {
                   >
                     Tất cả
                   </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={examsFollowedOnly}
-                    onClick={() => setExamsFollowedOnly(true)}
-                    style={{
-                      cursor: 'pointer',
-                      border: 'none',
-                      background: examsFollowedOnly ? '#fff' : 'transparent',
-                      color: examsFollowedOnly ? '#1d8fcf' : 'var(--ink-500)',
-                      borderRadius: 999,
-                      padding: '5px 12px',
-                      boxShadow: examsFollowedOnly ? '0 1px 2px rgba(15,23,42,0.10)' : 'none',
-                      transition: 'all 140ms ease',
-                    }}
-                  >
-                    Theo chủ đề tôi follow
-                  </button>
-                </div>
-              )}
-              {featuredExams.length > 2 && (
-                <div className="bentoExamsNav" role="group" aria-label="Điều hướng đề thi">
-                  <button type="button" onClick={() => scrollExams('prev')} aria-label="Đề trước">
-                    <LeftOutlined />
-                  </button>
-                  <button type="button" onClick={() => scrollExams('next')} aria-label="Đề tiếp theo">
-                    <RightOutlined />
-                  </button>
                 </div>
               )}
               {filteredExams.length > 3 && (
@@ -877,10 +966,57 @@ export default function LearnDashboardPage() {
             </div>
           </div>
 
-          <div ref={examsSliderRef} className="bentoExamsSlider">
-            {featuredExams.length === 0 ? (
-              <Empty description="Không có đề phù hợp" style={{ padding: '20px 0', width: '100%' }} />
-            ) : featuredExams.map(e => {
+          <div className="bentoExamsGrid">
+            {pagedExams.length === 0 ? (
+              examsFollowedOnly && examsByFollowed === null ? (
+                /* Loading state for the followed-only filter — first toggle */
+                <div
+                  style={{
+                    gridColumn: '1 / -1',
+                    padding: '32px 16px',
+                    textAlign: 'center',
+                    color: 'var(--ink-400)',
+                    fontSize: 13,
+                  }}
+                >
+                  <Spin size="small" /> <span style={{ marginLeft: 8 }}>Đang tải đề thi cho bạn…</span>
+                </div>
+              ) : examsFollowedOnly && examsByFollowed !== null ? (
+                /* Empty under followed filter — guide back to "Tất cả" */
+                <div
+                  style={{
+                    gridColumn: '1 / -1',
+                    padding: '28px 16px',
+                    textAlign: 'center',
+                    background: 'rgba(29,143,207,0.04)',
+                    border: '1px dashed rgba(29,143,207,0.22)',
+                    borderRadius: 12,
+                  }}
+                >
+                  <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink-800)', marginBottom: 6 }}>
+                    Chưa có đề thi cho chủ đề bạn theo dõi
+                  </div>
+                  <div style={{ fontSize: 13, color: 'var(--ink-500)', marginBottom: 14 }}>
+                    Hãy thử xem các đề khác hoặc theo dõi thêm chủ đề mới.
+                  </div>
+                  <div style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                    <Button
+                      type="primary"
+                      size="small"
+                      onClick={() => handleExamsFilterChange(false)}
+                      style={{ background: '#1d8fcf', borderColor: '#1d8fcf' }}
+                    >
+                      Xem tất cả đề thi
+                    </Button>
+                    <Link href="/learn/topics">
+                      <Button size="small">Theo dõi chủ đề mới</Button>
+                    </Link>
+                  </div>
+                </div>
+              ) : (
+                <Empty description="Không có đề phù hợp" style={{ padding: '20px 0', gridColumn: '1 / -1' }} />
+              )
+            ) : pagedExams.map(e => {
               const win       = formatExamAvailability(e.availableFrom, e.availableUntil);
               const locked    = !win.canStart;
               const icon      = examIcon(e.id);
@@ -932,6 +1068,7 @@ export default function LearnDashboardPage() {
               );
             })}
           </div>
+          <DotNav total={examsPageCount} current={examsPage} onChange={setExamsPage} />
         </section>
 
         {/* ─── CONTEST (span 4) ─── */}
@@ -1201,22 +1338,6 @@ export default function LearnDashboardPage() {
                   </button>
                 </div>
               )}
-              {(() => {
-                const visibleTopicCount =
-                  topicsTab === 'followed' && followedTopics.length > 0
-                    ? followedTopics.length
-                    : recommendedTopics.length;
-                return visibleTopicCount > 3 ? (
-                  <div className="bentoExamsNav" role="group" aria-label="Điều hướng chủ đề">
-                    <button type="button" onClick={() => scrollTopics('prev')} aria-label="Chủ đề trước">
-                      <LeftOutlined />
-                    </button>
-                    <button type="button" onClick={() => scrollTopics('next')} aria-label="Chủ đề tiếp theo">
-                      <RightOutlined />
-                    </button>
-                  </div>
-                ) : null;
-              })()}
               <Link href="/learn/topics" className="bentoTileLink">
                 Khám phá
               </Link>
@@ -1245,85 +1366,142 @@ export default function LearnDashboardPage() {
               );
             }
 
+            const totalTopicsCount = useFollowed ? followedTopics.length : recommendedTopics.length;
+            const topicsPageCount  = Math.max(1, Math.ceil(totalTopicsCount / TOPICS_PER_PAGE));
+            const topicsStart      = topicsPage * TOPICS_PER_PAGE;
+            const topicsEnd        = topicsStart + TOPICS_PER_PAGE;
             return (
-              <div ref={topicsSliderRef} className="bentoTopicsSlider">
-                {useFollowed
-                  ? followedTopics.map((t) => (
-                      <Link
-                        key={t.id}
-                        href={t.slug ? `/learn/topics/${t.slug}` : `/learn/practice/setup?totalQuestions=10`}
-                        className="bentoTopicCard"
-                      >
-                        <span className="bentoTopicIcon" aria-hidden>
-                          {emojiForTopic(t.id)}
-                        </span>
-                        <div className="bentoTopicBody">
-                          <div className="bentoTopicLabel">{t.name}</div>
-                          <div className="bentoTopicStats">
-                            <span style={{ color: '#15803d' }}>Đang theo dõi</span>{' '}
-                            <span aria-hidden> · </span>
-                            <span style={{ color: '#64748b' }}>{t.category.name}</span>
-                          </div>
-                        </div>
-                        <RightOutlined className="bentoTopicArrow" aria-hidden />
-                      </Link>
-                    ))
-                  : recommendedTopics.map((t) => (
-                      <Link
-                        key={t.topicId}
-                        href={
-                          t.topicSlug
-                            ? `/learn/topics/${t.topicSlug}`
-                            : `/learn/practice/setup?totalQuestions=10`
-                        }
-                        className="bentoTopicCard"
-                      >
-                        <span className="bentoTopicIcon" aria-hidden>
-                          {t.weak ? '🎯' : emojiForTopic(t.topicId)}
-                        </span>
-                        <div className="bentoTopicBody">
-                          <div className="bentoTopicLabel">
-                            {t.topicName}
-                            {t.weak && (
-                              <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: '#dc2626' }}>
-                                · YẾU
-                              </span>
-                            )}
-                            {t.isFollowedByMe && !t.weak && (
-                              <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 600, color: '#15803d' }}>
-                                ✓
-                              </span>
-                            )}
-                          </div>
-                          <div className="bentoTopicStats">
-                            {t.hasActivity === false ? (
-                              <span style={{ color: '#1d8fcf' }}>Khám phá</span>
-                            ) : (
-                              <>
-                                <span
+              <>
+                <div className={`bentoTopicsGrid${useFollowed ? ' bentoTopicsGrid--followed' : ''}`}>
+                  {useFollowed
+                    ? followedTopics.slice(topicsStart, topicsEnd).map((t) => {
+                        const palette = topicAvatarPalette(t.id);
+                        return (
+                          <Link
+                            key={t.id}
+                            href={t.slug ? `/learn/topics/${t.slug}` : `/learn/practice/setup?totalQuestions=10`}
+                            className="bentoTopicCard bentoTopicCard--cover"
+                          >
+                            {/* Cover — 16:9 image OR letter monogram fallback */}
+                            <div className="bentoTopicCover">
+                              {t.imageUrl ? (
+                                <Image
+                                  src={t.imageUrl}
+                                  alt=""
+                                  fill
+                                  sizes="(max-width: 720px) 50vw, 280px"
+                                  style={{ objectFit: 'cover' }}
+                                />
+                              ) : (
+                                <div
+                                  className="bentoTopicCoverLetter"
                                   style={{
-                                    color:
+                                    background: `linear-gradient(135deg, ${palette.bg} 0%, #fff 100%)`,
+                                    color: palette.color,
+                                  }}
+                                  aria-hidden
+                                >
+                                  {topicInitials(t.name)}
+                                </div>
+                              )}
+                              {/* Floating "Đang theo dõi" badge — top-right */}
+                              <span className="bentoTopicCoverBadge" aria-hidden>
+                                <CheckCircleOutlined /> Theo dõi
+                              </span>
+                            </div>
+                            {/* Body */}
+                            <div className="bentoTopicBody">
+                              <div className="bentoTopicLabel">{t.name}</div>
+                              {t.description && (
+                                <div className="bentoTopicDesc">{t.description}</div>
+                              )}
+                              <div className="bentoTopicMetaRow">
+                                <span className="bentoTopicCatChip">{t.category.name}</span>
+                                <span className="bentoTopicFollowers" aria-label={`${t.followerCount} người theo dõi`}>
+                                  <TeamOutlined aria-hidden />{' '}
+                                  {t.followerCount.toLocaleString('vi-VN')}
+                                </span>
+                              </div>
+                            </div>
+                          </Link>
+                        );
+                      })
+                    : recommendedTopics.slice(topicsStart, topicsEnd).map((t) => (
+                        <Link
+                          key={t.topicId}
+                          href={
+                            t.topicSlug
+                              ? `/learn/topics/${t.topicSlug}`
+                              : `/learn/practice/setup?totalQuestions=10`
+                          }
+                          className="bentoTopicCard"
+                        >
+                          {/* Letter-avatar */}
+                          <div
+                            className="bentoTopicIcon"
+                            style={{
+                              background: topicAvatarPalette(t.topicId).bg,
+                              color: topicAvatarPalette(t.topicId).color,
+                            }}
+                            aria-hidden
+                          >
+                            {topicInitials(t.topicName)}
+                          </div>
+                          <div className="bentoTopicBody">
+                            <div className="bentoTopicLabel">
+                              {t.topicName}
+                              {t.weak && <span className="bentoTopicWeakBadge">YẾU</span>}
+                              {t.isFollowedByMe && !t.weak && (
+                                <span className="bentoTopicFollowPill bentoTopicFollowPill--sm">✓</span>
+                              )}
+                            </div>
+                            <div className="bentoTopicStats">
+                              {t.hasActivity === false ? (
+                                <span style={{ color: '#1d8fcf', fontWeight: 600 }}>Khám phá</span>
+                              ) : (
+                                <>
+                                  <span
+                                    style={{
+                                      color:
+                                        t.accuracy >= 70
+                                          ? '#15803d'
+                                          : t.accuracy >= 50
+                                            ? '#a16207'
+                                            : '#dc2626',
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    {t.accuracy}%
+                                  </span>{' '}
+                                  đúng · {t.doneCount} câu
+                                </>
+                              )}
+                              {' '}<span className="bentoTopicCatChip">{t.categoryName}</span>
+                            </div>
+                            {/* Accuracy bar — only for topics with activity */}
+                            {t.hasActivity !== false && (
+                              <div className="bentoTopicAccBar" aria-hidden>
+                                <div
+                                  className="bentoTopicAccFill"
+                                  style={{
+                                    width: `${Math.min(100, t.accuracy)}%`,
+                                    background:
                                       t.accuracy >= 70
-                                        ? '#15803d'
+                                        ? '#16a34a'
                                         : t.accuracy >= 50
-                                          ? '#a16207'
+                                          ? '#d97706'
                                           : '#dc2626',
                                   }}
-                                >
-                                  {t.accuracy}%
-                                </span>{' '}
-                                đúng <span aria-hidden> · </span>
-                                {t.doneCount} câu đã làm
-                              </>
-                            )}{' '}
-                            <span aria-hidden> · </span>
-                            <span style={{ color: '#64748b' }}>{t.categoryName}</span>
+                                />
+                              </div>
+                            )}
                           </div>
-                        </div>
-                        <RightOutlined className="bentoTopicArrow" aria-hidden />
-                      </Link>
-                    ))}
-              </div>
+                          <RightOutlined className="bentoTopicArrow" aria-hidden />
+                        </Link>
+                      ))}
+                </div>
+                <DotNav total={topicsPageCount} current={topicsPage} onChange={setTopicsPage} />
+              </>
             );
           })()}
         </section>

@@ -29,12 +29,14 @@ import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from 
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
+  Alert,
   App,
   Button,
   Card,
   Col,
   Collapse,
   DatePicker,
+  Empty,
   Form,
   Input,
   InputNumber,
@@ -139,6 +141,8 @@ type ExamDetail = {
   availableUntil?: string | null;
   revealAnswersAfterSubmit?: boolean;
   revealAnswersAt?: string | null;
+  /** Phase B — chủ đề "nhà chính" của đề; null = đề tổng hợp / để hệ thống tự chọn. */
+  primaryTopicId?: string | null;
   examDepartments?: { department: Dept }[];
   sections: ExamSection[];
   examQuestions: {
@@ -152,6 +156,291 @@ type ExamDetail = {
     group: { id: string; code: string; pickCount: number } | null;
   }[];
 };
+
+/**
+ * Phase B — phân bổ chủ đề được cache ở backend (`exam_topic_stats`).
+ * Endpoint: GET /exams/:id/topic-stats. Mỗi mutation thay đổi câu hỏi
+ * sẽ trigger recompute → page reload sau save sẽ thấy số liệu mới.
+ */
+type TopicDistribution = {
+  examId: string;
+  primaryTopicId: string | null;
+  totalQuestions: number;
+  isStale: boolean;
+  topics: Array<{
+    topicId: string;
+    name: string;
+    slug: string | null;
+    categoryId: string;
+    categoryName: string;
+    questionCount: number;
+    sharePct: number;
+    isPrimary: boolean;
+  }>;
+};
+
+/**
+ * Phase B — Widget hiển thị phân bổ chủ đề + dropdown chọn primary topic.
+ *
+ * Hai phần:
+ *   1. Stacked bar + chip per topic — quick scan độ tập trung của đề.
+ *   2. Dropdown "Chủ đề chính" — admin override hoặc để hệ thống tự chọn.
+ *
+ * Quy tắc cảnh báo (không block):
+ *   - Đề chưa có câu hỏi → không hiển thị bar (Empty state).
+ *   - Primary đã set nhưng chiếm < 30% → Alert warning ("không phù hợp").
+ *   - Primary chưa set + có topic ≥ 40% → Info: hệ thống sẽ auto-pick.
+ *   - Primary chưa set + không topic nào ≥ 40% → Info: đề tổng hợp.
+ */
+
+/**
+ * Phải khớp với `PRIMARY_AUTO_PICK_THRESHOLD_PCT` ở backend
+ * (`exam-topic-stats.service.ts`). FE dùng để render preview "khi publish hệ
+ * thống sẽ chọn X (Y%)" — nếu BE đổi ngưỡng, sửa cả 2.
+ */
+const PRIMARY_AUTO_PICK_THRESHOLD_PCT = 40;
+
+/**
+ * Ngưỡng FE-only — cảnh báo admin khi pick primary có sharePct quá thấp.
+ * Đặt < threshold auto-pick để admin có khoảng "đèn vàng" trước khi
+ * primary trông kỳ trên trang topic. Không phải policy backend.
+ */
+const PRIMARY_TOPIC_WEAK_PCT = 30;
+
+/** Sentinel cho dropdown — null primaryTopicId trong UI thành '__auto__' string. */
+const AUTO_VALUE = '__auto__';
+
+/** Dải màu deterministic cho stacked bar + chip — hoist module-scope để không re-allocate mỗi render. */
+const TOPIC_DIST_PALETTE = [
+  '#1d8fcf', // brand
+  '#10b981', // green
+  '#f59e0b', // amber
+  '#8b5cf6', // violet
+  '#ef4444', // red
+  '#06b6d4', // cyan
+  '#ec4899', // pink
+  '#84cc16', // lime
+];
+
+function TopicDistributionCard({
+  exam,
+  dist,
+  topics,
+  canWrite,
+  editLocked,
+  saving,
+  onSave,
+}: {
+  exam: ExamDetail | null;
+  dist: TopicDistribution | null;
+  topics: TopicOption[];
+  canWrite: boolean;
+  editLocked: boolean;
+  saving: boolean;
+  onSave: (topicId: string | null) => Promise<void> | void;
+}) {
+  const items = dist?.topics ?? [];
+  const hasData = items.length > 0;
+  const primaryItem = items.find((t) => t.isPrimary);
+  const primaryShare = primaryItem?.sharePct ?? 0;
+
+  // Dropdown options: "Hệ thống tự chọn" + tất cả topic ACTIVE.
+  // Topic đã có trong đề được sort lên đầu, hiển thị share %.
+  const inExamTopicIds = new Set(items.map((t) => t.topicId));
+  const dropdownOptions = [
+    {
+      value: AUTO_VALUE,
+      label: 'Hệ thống tự chọn (auto)',
+    },
+    ...items.map((t) => ({
+      value: t.topicId,
+      label: `${t.name} — ${t.sharePct.toFixed(1)}%`,
+    })),
+    ...topics
+      .filter((t) => !inExamTopicIds.has(t.id))
+      .map((t) => ({
+        value: t.id,
+        label: t.category ? `${t.name} (${t.category.name}) — chưa có câu` : `${t.name} — chưa có câu`,
+      })),
+  ];
+
+  const currentValue = exam?.primaryTopicId ?? AUTO_VALUE;
+
+  return (
+    <Card
+      size="small"
+      variant="borderless"
+      style={{
+        borderRadius: 18,
+        background: 'linear-gradient(180deg, rgba(29,143,207,0.06), rgba(255,255,255,1))',
+        border: '1px solid rgba(29,143,207,0.10)',
+      }}
+      styles={{ body: { padding: 14 } }}
+    >
+      <Space align="center" style={{ width: '100%', justifyContent: 'space-between', marginBottom: 10 }}>
+        <Space size={10} align="center">
+          <TagsTwoTone twoToneColor="#1d8fcf" />
+          <div>
+            <Typography.Text strong>Chủ đề & phân bổ câu hỏi</Typography.Text>
+            <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+              Topic được tính tự động từ câu hỏi của đề. Đặt &ldquo;chủ đề chính&rdquo; để đề xuất hiện ở trang chủ đề tương ứng.
+            </Typography.Text>
+          </div>
+        </Space>
+        {dist?.totalQuestions ? (
+          <Tag color="blue" style={{ borderRadius: 999, fontWeight: 700 }}>
+            {dist.totalQuestions} câu · {items.length} chủ đề
+          </Tag>
+        ) : null}
+      </Space>
+
+      {!hasData ? (
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description={
+            <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+              Đề chưa có câu hỏi nào — phân bổ sẽ hiện sau khi thêm slot/pool.
+            </Typography.Text>
+          }
+          style={{ margin: '14px 0' }}
+        />
+      ) : (
+        <>
+          {/* Stacked bar — bề ngang full, màu theo topic */}
+          <div
+            role="img"
+            aria-label="Phân bổ câu hỏi theo chủ đề"
+            style={{
+              height: 14,
+              borderRadius: 999,
+              overflow: 'hidden',
+              display: 'flex',
+              background: 'rgba(15,23,42,0.06)',
+              marginBottom: 10,
+            }}
+          >
+            {items.map((t, i) => (
+              <Tooltip
+                key={t.topicId}
+                title={`${t.name} — ${t.sharePct.toFixed(1)}% (${t.questionCount} câu)`}
+              >
+                <div
+                  style={{
+                    width: `${t.sharePct}%`,
+                    background: TOPIC_DIST_PALETTE[i % TOPIC_DIST_PALETTE.length],
+                    transition: 'width 200ms ease',
+                  }}
+                />
+              </Tooltip>
+            ))}
+          </div>
+
+          {/* Topic chips */}
+          <Space wrap size={[8, 8]} style={{ marginBottom: 14 }}>
+            {items.map((t, i) => (
+              <Tag
+                key={t.topicId}
+                style={{
+                  borderRadius: 999,
+                  padding: '3px 10px',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  borderColor: TOPIC_DIST_PALETTE[i % TOPIC_DIST_PALETTE.length],
+                  color: TOPIC_DIST_PALETTE[i % TOPIC_DIST_PALETTE.length],
+                  background: 'transparent',
+                }}
+              >
+                {t.isPrimary && '★ '}
+                {t.name} · {t.sharePct.toFixed(1)}%
+              </Tag>
+            ))}
+          </Space>
+        </>
+      )}
+
+      {/* Primary topic selector — plain label + Select. KHÔNG dùng AntD <Form>
+          ở đây vì không có validation/submit; useForm() bị tách rời sẽ log
+          warning "Instance created by useForm is not connected to any Form
+          element". Dropdown tự call onSave qua onChange — không cần Form magic. */}
+      <div style={{ marginTop: hasData ? 0 : 10, marginBottom: 8 }}>
+        <label
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            fontSize: 14,
+            fontWeight: 500,
+            color: 'rgba(0,0,0,0.88)',
+            marginBottom: 8,
+          }}
+        >
+          <TagsTwoTone twoToneColor="#1d8fcf" />
+          <span>Chủ đề chính của đề</span>
+          <Tooltip title='Đề sẽ xuất hiện ở mục "Đề chính" của chủ đề được chọn. Để Auto = hệ thống chọn topic chiếm ≥ 40% (nếu có), không thì xếp vào "Đề tổng hợp".'>
+            <InfoCircleOutlined style={{ color: 'rgba(0,0,0,0.45)' }} />
+          </Tooltip>
+        </label>
+        <Select
+          value={currentValue}
+          onChange={(v) => onSave(v === AUTO_VALUE ? null : v)}
+          options={dropdownOptions}
+          disabled={!canWrite || editLocked || saving}
+          loading={saving}
+          showSearch
+          optionFilterProp="label"
+          style={{ maxWidth: 480, width: '100%' }}
+        />
+      </div>
+
+      {/* Validation/info messages — never blocking */}
+      {primaryItem && primaryShare < PRIMARY_TOPIC_WEAK_PCT && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ borderRadius: 10 }}
+          message={
+            <Typography.Text style={{ fontSize: 13 }}>
+              <strong>{primaryItem.name}</strong> chỉ chiếm{' '}
+              <strong>{primaryShare.toFixed(1)}%</strong> số câu — đề sẽ trông kỳ trên trang chủ đề
+              này. Cân nhắc chuyển sang &ldquo;Hệ thống tự chọn&rdquo; hoặc thêm câu thuộc chủ đề này.
+            </Typography.Text>
+          }
+        />
+      )}
+      {!primaryItem && hasData && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ borderRadius: 10 }}
+          message={
+            <Typography.Text style={{ fontSize: 13 }}>
+              {items[0] && items[0].sharePct >= PRIMARY_AUTO_PICK_THRESHOLD_PCT ? (
+                <>
+                  Đang ở chế độ <strong>Auto</strong>. Khi xuất bản, hệ thống sẽ chọn{' '}
+                  <strong>{items[0].name}</strong> ({items[0].sharePct.toFixed(1)}%) làm chủ đề chính.
+                </>
+              ) : (
+                <>
+                  Đang ở chế độ <strong>Auto</strong>. Không có chủ đề nào chiếm ≥{' '}
+                  {PRIMARY_AUTO_PICK_THRESHOLD_PCT}% — đề sẽ được xếp vào mục{' '}
+                  <strong>&ldquo;Đề tổng hợp&rdquo;</strong>, hiển thị ở các trang chủ đề liên quan.
+                </>
+              )}
+            </Typography.Text>
+          }
+        />
+      )}
+      {dist?.isStale && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ borderRadius: 10, marginTop: 8 }}
+          message="Phân bổ vừa được tính lại từ dữ liệu mới."
+        />
+      )}
+    </Card>
+  );
+}
 
 function DraggableRow(props: React.HTMLAttributes<HTMLTableRowElement> & { 'data-row-key': string }) {
   const {
@@ -280,6 +569,8 @@ export default function ExamDetailPage() {
   const [topics, setTopics] = useState<TopicOption[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [attempts, setAttempts] = useState<AttemptRow[]>([]);
+  /** Phase B — phân bổ chủ đề (cache từ exam_topic_stats). null = chưa tải. */
+  const [topicDist, setTopicDist] = useState<TopicDistribution | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingDynamic, setSavingDynamic] = useState(false);
   const [savingStatus, setSavingStatus] = useState(false);
@@ -521,14 +812,20 @@ export default function ExamDetailPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [e, q, att] = await Promise.all([
+      // Phase B — load distribution song song với exam detail. Endpoint
+      // tự refresh cache nếu phát hiện stale, nên luôn trả số liệu mới nhất.
+      const [e, q, att, dist] = await Promise.all([
         apiFetch<ExamDetail>(`/exams/${id}`),
         apiFetch<QOpt[]>('/questions'),
         apiFetch<AttemptRow[]>(`/exams/${id}/attempts`),
+        apiFetch<TopicDistribution>(`/exams/${id}/topic-stats`).catch(
+          () => null,
+        ),
       ]);
       setExam(e);
       setQuestions(q);
       setAttempts(att);
+      setTopicDist(dist);
       // Nếu user vừa bật/tắt switch nhưng chưa bấm "Lưu cấu hình", không tự reset theo server khi load lại (vd: sau khi submit popup).
       if (!dynamicDirty) {
         setDynamicEnabled(Boolean(e.isDynamic));
@@ -658,6 +955,37 @@ export default function ExamDetailPage() {
       message.error(e instanceof Error ? e.message : 'Không lưu được');
     } finally {
       setSavingBasic(false);
+    }
+  };
+
+  /**
+   * Phase B — lưu chủ đề chính của đề (primaryTopicId).
+   * `null` = "Hệ thống tự chọn"; backend sẽ recompute và auto-pick (hoặc giữ
+   * NULL nếu không có topic ≥ 40%). UUID = admin override; backend respect.
+   */
+  const [savingPrimaryTopic, setSavingPrimaryTopic] = useState(false);
+  const savePrimaryTopic = async (next: string | null) => {
+    if (!canWrite) return;
+    if (editLocked) {
+      message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
+      return;
+    }
+    setSavingPrimaryTopic(true);
+    try {
+      await apiFetch(`/exams/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ primaryTopicId: next }),
+      });
+      message.success(
+        next
+          ? 'Đã đặt chủ đề chính của đề'
+          : 'Đã chuyển sang "Hệ thống tự chọn" — hệ thống sẽ pick lại từ phân bổ',
+      );
+      await load();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không lưu được chủ đề chính');
+    } finally {
+      setSavingPrimaryTopic(false);
     }
   };
 
@@ -2091,6 +2419,16 @@ export default function ExamDetailPage() {
                 </Space>
               ),
               children: (
+                <Space direction="vertical" size={16} style={{ width: '100%' }}>
+                <TopicDistributionCard
+                  exam={exam}
+                  dist={topicDist}
+                  topics={topics}
+                  canWrite={canWrite}
+                  editLocked={editLocked}
+                  saving={savingPrimaryTopic}
+                  onSave={savePrimaryTopic}
+                />
                 <Card
                   size="small"
                   variant="borderless"
@@ -2193,6 +2531,7 @@ export default function ExamDetailPage() {
                     </Space>
                   )}
                 </Card>
+                </Space>
               ),
             },
             {

@@ -74,6 +74,11 @@ export default function PracticeSetupPage() {
     return Math.min(100, Math.max(5, Math.round(n)));
   })();
 
+  // Preset từ trang chi tiết chủ đề — khi user bấm "tạo phiên ôn luyện" ở
+  // /learn/topics/[slug], topicId được truyền vào để chọn sẵn chủ đề.
+  // VD: /learn/practice/setup?topicId=uuid → chủ đề được chọn tự động.
+  const presetTopicId = searchParams.get('topicId') ?? null;
+
   const [categories, setCategories] = useState<Category[]>([]);
   const [followedTopicIds, setFollowedTopicIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
@@ -88,7 +93,11 @@ export default function PracticeSetupPage() {
   const [revealAnswers, setRevealAnswers] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  // Load categories + followed topics in parallel
+  // Load categories + followed topics in parallel.
+  // After load, apply presetTopicId (deep-link from topic detail page) if present:
+  //   • pre-select the topic so user goes straight to picking question count
+  //   • if the topic isn't in the user's follow list, auto-enable "show all" so
+  //     the pre-selected topic is visible in the dropdown
   useEffect(() => {
     (async () => {
       try {
@@ -98,13 +107,31 @@ export default function PracticeSetupPage() {
           apiFetch<{ id: string }[]>('/topics/feed/me/followed').catch(() => []),
         ]);
         setCategories(cats);
-        setFollowedTopicIds(new Set(followed.map((t) => t.id)));
+        const followedSet = new Set(followed.map((t) => t.id));
+        setFollowedTopicIds(followedSet);
+
+        if (presetTopicId) {
+          // Verify the topic actually exists in the available list before selecting.
+          const topicExists = cats.some((cat) =>
+            (cat.topics ?? []).some((t) => t.id === presetTopicId),
+          );
+          if (topicExists) {
+            setSelectedTopics([presetTopicId]);
+            // If the topic isn't followed, reveal the full list so it shows up.
+            if (!followedSet.has(presetTopicId)) {
+              setShowAllTopics(true);
+            }
+          }
+        }
       } catch (e) {
         setErr(e instanceof Error ? e.message : 'Không tải được danh mục');
       } finally {
         setLoading(false);
       }
     })();
+  // presetTopicId is derived from URL search params — stable for the lifetime
+  // of this page mount, so it's safe to list as a dep without causing loops.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Toggle "Chọn tất cả chủ đề" — when turning OFF, drop selections not in followed list

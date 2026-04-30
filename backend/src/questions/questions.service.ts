@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ExamStatus, Prisma, QuestionDifficulty } from '@prisma/client';
+import { ExamTopicStatsService } from '../exams/exam-topic-stats.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateQuestionDto } from './dto/create-question.dto';
 import { UpdateQuestionDto } from './dto/update-question.dto';
@@ -23,7 +24,15 @@ const questionInclude = {
 
 @Injectable()
 export class QuestionsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    /**
+     * Phase A — Đề thi ↔ Chủ đề. Khi câu hỏi đổi `topicId`, mọi đề thi chứa
+     * câu này (trực tiếp hoặc trong group) cần recompute phân bổ topic.
+     * Inject từ ExamsModule (đã được import ở QuestionsModule).
+     */
+    private readonly examTopicStats: ExamTopicStatsService,
+  ) {}
 
   async statsSummary() {
     const totalQuestions = await this.prisma.question.count();
@@ -419,6 +428,14 @@ export class QuestionsService {
     await this.assertQuestionMutable(id);
     const { tagIds, options, correctAnswer, mediaUrls, topicId, type, content, difficulty, sampleAnswer, explanation } =
       dto;
+
+    // Phase A — capture topicId TRƯỚC khi update để biết có đổi không
+    const beforeTopic = await this.prisma.question.findUnique({
+      where: { id },
+      select: { topicId: true },
+    });
+    const willChangeTopic = topicId != null && beforeTopic?.topicId !== topicId;
+
     const data: Prisma.QuestionUpdateInput = {
       type,
       content,
@@ -451,6 +468,10 @@ export class QuestionsService {
           },
         },
       });
+      if (willChangeTopic) {
+        // Fire-and-forget — recompute mọi đề chứa câu này (direct + group)
+        void this.examTopicStats.recomputeForQuestion(id);
+      }
       return this.findOne(id);
     }
     try {
@@ -459,6 +480,9 @@ export class QuestionsService {
         data,
         include: questionInclude,
       });
+      if (willChangeTopic) {
+        void this.examTopicStats.recomputeForQuestion(id);
+      }
       const locked = await this.getLockedQuestionIds([id], new Date());
       return this.presentQuestion(updated, locked.has(id));
     } catch (e) {

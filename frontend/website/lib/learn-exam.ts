@@ -1,3 +1,10 @@
+/**
+ * Cửa sổ "Mới" — đề tạo trong N ngày gần đây sẽ hiển thị badge "Mới" trên
+ * ExamCard. Dùng ở `/learn/exams` (Thi Thử) và `/learn/topics/[slug]`
+ * (Topic detail). Một nơi để chỉnh — tránh drift giữa 2 trang.
+ */
+export const NEW_EXAM_WINDOW_DAYS = 7;
+
 /** Hiển thị & kiểm tra cửa sời thời gian đề (đồng bộ với backend `availabilityErrorMessage`). */
 export function formatExamAvailability(
   availableFrom: string | null | undefined,

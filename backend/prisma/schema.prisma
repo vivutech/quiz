@@ -497,6 +497,12 @@ model Topic {
   questions Question[]
   followers UserTopicFollow[]
 
+  // ── Exam ↔ Topic (Phase A) ─────────────────────────────────────────────
+  // Đề thi có "nhà chính" là topic này (NULL = đề tổng hợp / mix-content).
+  primaryExams   Exam[]          @relation("ExamPrimaryTopic")
+  // Cache phân bổ câu hỏi của topic này trên các đề (nguồn cho "đề liên quan").
+  examTopicStats ExamTopicStat[]
+
   @@index([categoryId])
   @@index([status]) // public list filter status=ACTIVE
   @@index([followerCount]) // sort explore page by popular
@@ -658,20 +664,69 @@ model Exam {
    */
   contestId String? @unique @map("contest_id") @db.Uuid
 
+  // ── Exam ↔ Topic (Phase A) ─────────────────────────────────────────────
+  /**
+   * Topic "nhà chính" của đề — dùng để điều hướng, breadcrumb, và mục
+   * "Đề thi của chủ đề" trên trang topic detail.
+   * NULL = đề tổng hợp (mix-content) — không có topic chiếm ≥ 40% câu hỏi
+   * hoặc admin chủ động đánh dấu là đề tổng hợp.
+   * Auto-derived khi publish (xem ExamTopicStatsService.recompute).
+   * Restrict on delete: topic không thể xoá khi vẫn là primary của đề nào.
+   */
+  primaryTopicId String? @map("primary_topic_id") @db.Uuid
+
   createdBy       User             @relation("ExamCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   contest         Contest?         @relation("ContestInternalExam", fields: [contestId], references: [id], onDelete: Cascade)
+  primaryTopic    Topic?           @relation("ExamPrimaryTopic", fields: [primaryTopicId], references: [id], onDelete: Restrict)
   sections        ExamSection[]
   examQuestions   ExamQuestion[]
   attempts        ExamAttempt[]
   examDepartments ExamDepartment[]
   bookmarks       ExamBookmark[]
+  topicStats      ExamTopicStat[]
 
   @@index([createdById])
   @@index([status])
   @@index([type])
   @@index([availableFrom])
   @@index([availableUntil])
+  @@index([primaryTopicId]) // topic-page "Đề chính" lookup
   @@map("exams")
+}
+
+/**
+ * Cache phân bổ câu hỏi của một đề theo từng Topic — materialized view
+ * tính từ ExamQuestion → Question.topicId (cộng với thành viên của
+ * ExamQuestionGroup nếu slot là pool random).
+ *
+ * Dùng để:
+ *   1. Trang topic detail: liệt kê "đề liên quan" (sharePct ≥ ngưỡng).
+ *   2. Auto-pick `Exam.primaryTopicId` khi publish (top topic ≥ 40%).
+ *   3. Hiển thị chip phân bổ "Tiếng Anh 60% · CNTT 40%" trên ExamCard.
+ *
+ * Refresh khi:
+ *   - Đề chuyển trạng thái (DRAFT ↔ PUBLISHED).
+ *   - Thêm/xoá ExamQuestion hoặc ExamQuestionGroupMember.
+ *   - Một câu hỏi đổi topicId.
+ *   - Job cron nightly (an toàn — idempotent).
+ *
+ * `sharePct` được lưu sẵn để tránh tính lại khi query topic page.
+ * `computedAt` giúp debug khi nghi ngờ drift.
+ */
+model ExamTopicStat {
+  examId        String   @map("exam_id") @db.Uuid
+  topicId       String   @map("topic_id") @db.Uuid
+  questionCount Int      @map("question_count")
+  sharePct      Decimal  @map("share_pct") @db.Decimal(5, 2) // 0.00–100.00
+  computedAt    DateTime @default(now()) @map("computed_at") @db.Timestamptz(6)
+
+  exam  Exam  @relation(fields: [examId], references: [id], onDelete: Cascade)
+  topic Topic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@id([examId, topicId])
+  @@index([topicId, sharePct(sort: Desc)]) // topic-page "đề liên quan" sort
+  @@index([examId])
+  @@map("exam_topic_stats")
 }
 
 /**

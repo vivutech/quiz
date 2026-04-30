@@ -557,14 +557,17 @@ export default function ProfilePage() {
         </div>
       </Card>
 
-      {/* ── Edit Profile Drawer ── */}
+      {/* ── Edit Profile Drawer ──
+          forceRender mounts the inner <Form> eagerly so the useForm() instance
+          stays bound — otherwise openEdit's setFieldsValue() runs before the
+          form is in the DOM and AntD logs a "not connected" warning. */}
       <Drawer
         title="Chỉnh sửa hồ sơ"
         width={480}
         open={editOpen}
         onClose={() => setEditOpen(false)}
         extra={<Button type="primary" loading={editLoading} onClick={submitEdit}>Lưu</Button>}
-        destroyOnHidden
+        forceRender
       >
         <Form form={form} layout="vertical" requiredMark={false}>
           <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 14 }}>Thông tin cơ bản</Typography.Text>
@@ -620,14 +623,14 @@ export default function ProfilePage() {
         </Form>
       </Drawer>
 
-      {/* ── Change Password Drawer ── */}
+      {/* ── Change Password Drawer ── (forceRender — see edit drawer above) */}
       <Drawer
         title="Đổi mật khẩu"
         width={400}
         open={pwOpen}
         onClose={() => setPwOpen(false)}
         extra={<Button type="primary" loading={pwLoading} onClick={submitPassword}>Xác nhận</Button>}
-        destroyOnHidden
+        forceRender
       >
         <Form form={pwForm} layout="vertical" requiredMark={false}>
           <Form.Item name="currentPassword" label="Mật khẩu hiện tại" rules={[{ required: true, message: 'Nhập mật khẩu hiện tại' }]}>
