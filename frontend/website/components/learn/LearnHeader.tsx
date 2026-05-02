@@ -12,6 +12,7 @@ import {
   ReadOutlined,
   SaveOutlined,
   SearchOutlined,
+  ThunderboltFilled,
   TrophyOutlined,
   UserOutlined,
 } from '@ant-design/icons';
@@ -19,6 +20,7 @@ import { Avatar, Button, Dropdown, Input, Tag, Typography } from 'antd';
 import Image from 'next/image';
 import Link from 'next/link';
 import type { SessionUser } from '@/lib/api';
+import { useSiteConfig, useNavMenu, type NavItem } from '@/lib/public-config';
 import { NotificationBell } from './NotificationBell';
 
 function roleLabelVi(role: string): string {
@@ -50,9 +52,10 @@ function computeLevel(completedCount: number): number {
   return Math.min(50, 10 + Math.floor(completedCount / 5));
 }
 
-const NAV_ITEMS = [
+const STATIC_NAV_ITEMS = [
   { href: '/learn',             label: 'Trang chủ',     icon: <HomeOutlined /> },
   { href: '/learn/practice',    label: 'Ôn luyện',      icon: <ReadOutlined /> },
+  { href: '/learn/quick-test',  label: 'Quick Test',    icon: <ThunderboltFilled style={{ color: '#f59e0b' }} />, highlight: true },
   { href: '/learn/exams',       label: 'Thi thử',       icon: <FileTextOutlined /> },
   { href: '/learn/contest',     label: 'Cuộc thi',      icon: <TrophyOutlined /> },
   { href: '/learn/leaderboard', label: 'Bảng xếp hạng', icon: <BarChartOutlined /> },
@@ -61,6 +64,43 @@ const NAV_ITEMS = [
 function isNavActive(pathname: string, href: string): boolean {
   if (href === '/learn') return pathname === '/learn';
   return pathname === href || pathname.startsWith(href + '/');
+}
+
+/** Map CMS iconKey string → antd icon node */
+function iconForKey(key: string | null) {
+  switch (key) {
+    case 'HomeOutlined':      return <HomeOutlined />;
+    case 'ReadOutlined':      return <ReadOutlined />;
+    case 'ThunderboltFilled': return <ThunderboltFilled style={{ color: '#f59e0b' }} />;
+    case 'FileTextOutlined':  return <FileTextOutlined />;
+    case 'TrophyOutlined':    return <TrophyOutlined />;
+    case 'BarChartOutlined':  return <BarChartOutlined />;
+    default:                  return <ReadOutlined />;
+  }
+}
+
+/** Map dynamic NavItem (from CMS) to the shape our nav renderer expects.
+ *  Safety check: every item must have href starting with /learn to be considered
+ *  valid for the learn-section header. If ANY item fails, return null so the
+ *  caller falls back to STATIC_NAV_ITEMS. */
+function mapDynamicNavItems(items: NavItem[]): typeof STATIC_NAV_ITEMS | null {
+  const active = items
+    .filter((item) => item.isActive && (item.visibility === 'ALL' || item.visibility === 'PUBLIC'))
+    .sort((a, b) => a.orderIndex - b.orderIndex);
+
+  // Guard: all active items must target the /learn section
+  const allLearnPaths = active.every(
+    (item) => item.href === '/learn' || item.href.startsWith('/learn/'),
+  );
+  if (!allLearnPaths || active.length === 0) return null;
+
+  return active.map((item) => ({
+    href: item.href,
+    label: item.label,
+    icon: iconForKey(item.iconKey),
+    target: item.target,
+    highlight: item.href === '/learn/quick-test', // restore Quick Test highlight
+  }));
 }
 
 export function LearnHeader({
@@ -81,6 +121,28 @@ export function LearnHeader({
   const roleTag = user ? roleLabelVi(user.role) : '';
   const level = computeLevel(completedCount);
 
+  // Branding + header config từ CMS
+  const { config: site } = useSiteConfig();
+  // Desktop logo: header.logoDesktopUrl → branding.logoUrl → static fallback
+  const brandLogo =
+    site?.header?.logoDesktopUrl ||
+    site?.branding?.logoUrl ||
+    '/landing/logo.jpeg';
+  const brandLogoIsRemote = !!(site?.header?.logoDesktopUrl || site?.branding?.logoUrl);
+  const brandName = site?.general?.siteName || 'sQUIZ SFB';
+  const brandSlogan = site?.general?.slogan || 'Ôn luyện & thi thử';
+  const stickyOnScroll = site?.header?.stickyOnScroll !== false; // default true
+  const showSearchBar = site?.header?.showSearch !== false; // default true
+
+  // Dynamic nav from CMS (code = 'main').
+  // Falls back to STATIC_NAV_ITEMS when:
+  //   - API not yet returned (loading)
+  //   - menu null / empty
+  //   - any item has href outside /learn/* (data migration not yet run)
+  const { menu: mainMenu } = useNavMenu('main');
+  const cmsNavItems = mainMenu ? mapDynamicNavItems(mainMenu.items) : null;
+  const navItems = cmsNavItems ?? STATIC_NAV_ITEMS;
+
   return (
     <div className="learnHeaderInner">
       <div className="learnHeaderBar">
@@ -96,20 +158,33 @@ export function LearnHeader({
             style={{ display: 'flex' }}
           />
           <Link href="/learn" className="learnHeaderBrand">
-            <Image
-              src="/landing/logo.jpeg"
-              alt="sQUIZ"
-              width={32}
-              height={32}
-              className="brandLogoImg brandLogoImgOnLight"
-              priority
-            />
+            {brandLogoIsRemote ? (
+              // External URL → dùng <img>; next/image cần cấu hình remote pattern
+              // mỗi khi admin đổi domain → giữ <img> linh hoạt hơn cho config động.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={brandLogo}
+                alt={brandName}
+                width={32}
+                height={32}
+                className="brandLogoImg brandLogoImgOnLight"
+              />
+            ) : (
+              <Image
+                src={brandLogo}
+                alt={brandName}
+                width={32}
+                height={32}
+                className="brandLogoImg brandLogoImgOnLight"
+                priority
+              />
+            )}
             <div className="learnHeaderBrandText">
               <Typography.Text strong className="learnHeaderBrandName">
-                sQUIZ SFB
+                {brandName}
               </Typography.Text>
               <Typography.Text type="secondary" className="learnHeaderBrandSub">
-                Ôn luyện &amp; thi thử
+                {brandSlogan}
               </Typography.Text>
             </div>
           </Link>
@@ -117,25 +192,34 @@ export function LearnHeader({
 
         {/* ── CENTER: search + nav (desktop only) ── */}
         <div className="learnHeaderCenter">
-          <div className="learnHeaderSearchWrap">
-            <Input
-              prefix={<SearchOutlined style={{ color: 'rgba(0,0,0,0.3)', fontSize: 13 }} />}
-              placeholder="Tìm kiếm đề thi, chủ đề, tài liệu..."
-              style={{ borderRadius: 10, fontSize: 13 }}
-              aria-label="Tìm kiếm"
-            />
-          </div>
+          {showSearchBar && (
+            <div className="learnHeaderSearchWrap">
+              <Input
+                prefix={<SearchOutlined style={{ color: 'rgba(0,0,0,0.3)', fontSize: 13 }} />}
+                placeholder="Tìm kiếm đề thi, chủ đề, tài liệu..."
+                style={{ borderRadius: 10, fontSize: 13 }}
+                aria-label="Tìm kiếm"
+              />
+            </div>
+          )}
           <nav className="learnHeaderNav" aria-label="Điều hướng chính">
-            {NAV_ITEMS.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`learnHeaderNavItem${isNavActive(pathname, item.href) ? ' learnHeaderNavItemActive' : ''}`}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </Link>
-            ))}
+            {navItems.map((item) => {
+              const active = isNavActive(pathname, item.href);
+              const hl = 'highlight' in item && item.highlight;
+              const isExternal = 'target' in item && item.target === '_blank';
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  target={isExternal ? '_blank' : undefined}
+                  rel={isExternal ? 'noopener noreferrer' : undefined}
+                  className={`learnHeaderNavItem${active ? ' learnHeaderNavItemActive' : ''}${hl ? ' learnHeaderNavItemHot' : ''}`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
           </nav>
         </div>
 

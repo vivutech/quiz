@@ -50,6 +50,34 @@ const nextConfig = {
       `http://127.0.0.1:${process.env.API_INTERNAL_PORT || '3000'}`;
     return [{ source: '/api/:path*', destination: `${base}/api/:path*` }];
   },
+
+  /**
+   * Short-path redirects — user gõ /exams, /practice... không có prefix /learn
+   * sẽ bị 404. Redirect về đúng URL thay vì để trắng trang.
+   */
+  async redirects() {
+    const learnSubs = [
+      'exams',
+      'practice',
+      'quick-test',
+      'contest',
+      'leaderboard',
+      'history',
+      'results',
+      'saved',
+      'profile',
+      'notifications',
+      'support',
+      'topics',
+      'my-exams',
+      'daily-quest',
+    ];
+    return learnSubs.map((sub) => ({
+      source: `/${sub}`,
+      destination: `/learn/${sub}`,
+      permanent: false,
+    }));
+  },
 };
 
 export default nextConfig;

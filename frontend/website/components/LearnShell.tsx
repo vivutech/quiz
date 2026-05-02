@@ -4,6 +4,7 @@ import { Drawer, Layout, Typography } from 'antd';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { apiFetch, clearToken, getSessionUser, getToken, type SessionUser } from '@/lib/api';
+import { useSiteConfig } from '@/lib/public-config';
 import { LearnHeader } from '@/components/learn/LearnHeader';
 import { LearnNav } from '@/components/learn/LearnNav';
 import { LearnFooter } from '@/components/learn/LearnFooter';
@@ -15,6 +16,10 @@ export function LearnShell({ children }: { children: React.ReactNode }) {
   const [navOpen, setNavOpen] = useState(false);
   const [sessionUser, setSessionUser] = useState<SessionUser | null>(null);
   const [completedCount, setCompletedCount] = useState(0);
+
+  // CMS config — drives sticky header behaviour
+  const { config: site } = useSiteConfig();
+  const stickyOnScroll = site?.header?.stickyOnScroll !== false; // default true
 
   useEffect(() => {
     if (!getToken()) {
@@ -76,7 +81,10 @@ export function LearnShell({ children }: { children: React.ReactNode }) {
 
   return (
     <Layout className="learnShell">
-      <Layout.Header className="learnHeader" style={{ background: '#ffffff' }}>
+      <Layout.Header
+        className="learnHeader"
+        style={{ background: '#ffffff', ...(stickyOnScroll ? {} : { position: 'relative' }) }}
+      >
         <LearnHeader
           user={sessionUser}
           pathname={pathname}

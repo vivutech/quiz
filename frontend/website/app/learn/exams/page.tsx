@@ -184,12 +184,19 @@ export default function ExamsPage() {
   // filtered + sorted list
   const filtered = useMemo(() => {
     const tier = TIME_TIERS.find((t) => t.key === timeTier)!;
+    // Quick-filter pills use OR: chọn nhiều → mở rộng kết quả, không thu hẹp.
+    // Nếu không pill nào active → không lọc theo pills (show all).
+    const anyQuickPill = openOnly || bookmarkedOnly || mixedOnly;
     return sourceList
       .filter((e) => {
-        if (openOnly && !formatExamAvailability(e.availableFrom, e.availableUntil).canStart) return false;
-        if (bookmarkedOnly && !e.isBookmarked) return false;
-        // Phase E — đề tổng hợp = primaryTopicId chưa được set
-        if (mixedOnly && e.primaryTopicId != null) return false;
+        // ── OR logic cho các quick-filter pills ──
+        if (anyQuickPill) {
+          const passesOpen       = openOnly       && formatExamAvailability(e.availableFrom, e.availableUntil).canStart;
+          const passesBookmarked = bookmarkedOnly  && !!e.isBookmarked;
+          const passesMixed      = mixedOnly       && e.primaryTopicId == null;
+          if (!passesOpen && !passesBookmarked && !passesMixed) return false;
+        }
+        // ── AND với các filter còn lại (category, time, search) ──
         if (activeCat !== 'all' && e.catKey !== activeCat) return false;
         const mins = e.timeLimitMins ?? 0;
         if (mins < tier.min || mins > tier.max) return false;
@@ -400,9 +407,16 @@ export default function ExamsPage() {
             ? `${sourceList.length} đề thi`
             : `${filtered.length} / ${sourceList.length} đề thi`}
           {followedOnly && ' · Chủ đề tôi theo dõi'}
-          {openOnly && ' · Đang mở'}
-          {bookmarkedOnly && ' · Đã đánh dấu'}
-          {mixedOnly && ' · Đề tổng hợp'}
+          {/* Quick-pill hints: nếu nhiều pill active thì ghép bằng " hoặc " (OR) */}
+          {(() => {
+            const active = [
+              openOnly && 'Đang mở',
+              bookmarkedOnly && 'Đã đánh dấu',
+              mixedOnly && 'Đề tổng hợp',
+            ].filter(Boolean) as string[];
+            if (active.length === 0) return null;
+            return ` · ${active.join(' hoặc ')}`;
+          })()}
           {activeCat !== 'all' && ` · ${getExamCategory(activeCat).label}`}
           {timeTier !== 'all' && ` · ${TIME_TIERS.find((t) => t.key === timeTier)?.label}`}
           {search && ` · "${search}"`}

@@ -965,6 +965,31 @@ h1, h2, h3, h4, h5, h6 {
   box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.15);
 }
 
+/* Social links row in footer brand column */
+.learnFooterSocials {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.learnFooterSocialBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: rgba(29, 143, 207, 0.08);
+  color: #1d8fcf;
+  font-size: 14px;
+  transition: background 0.15s, color 0.15s;
+  text-decoration: none;
+}
+.learnFooterSocialBtn:hover {
+  background: #1d8fcf;
+  color: #ffffff;
+}
+
 @media (max-width: 640px) {
   .learnHeaderBrandSub {
     display: none;
@@ -1257,6 +1282,60 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 /* =============================================
+   ATTEMPT PAGE — answer button interactions
+   ============================================= */
+
+/* Answer button pill (renderQOneByOne large button) */
+.attemptAnswerBtn {
+  transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1),
+              box-shadow 160ms ease,
+              background 160ms ease !important;
+  cursor: pointer !important;
+  user-select: none;
+}
+
+.attemptAnswerBtn:hover:not(:disabled):not(.ant-btn-loading) {
+  transform: translateY(-2px) scale(1.01) !important;
+}
+
+.attemptAnswerBtn:active:not(:disabled):not(.ant-btn-loading) {
+  transform: scale(0.97) !important;
+  transition-duration: 80ms !important;
+}
+
+/* Question result block — fade-in when it appears */
+.attemptResultBlock {
+  animation: attemptResultFadeIn 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes attemptResultFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Score summary block entrance */
+.attemptScoreSummary {
+  animation: attemptScorePop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes attemptScorePop {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* =============================================
    HEADER — top-nav layout (no sidebar)
    ============================================= */
 
@@ -1324,6 +1403,16 @@ h1, h2, h3, h4, h5, h6 {
   background: rgba(29, 143, 207, 0.1) !important;
   color: var(--brand-primary) !important;
   font-weight: 600 !important;
+}
+
+.learnHeaderNavItemHot {
+  color: #b45309 !important;
+  background: rgba(245, 158, 11, 0.08);
+  font-weight: 600 !important;
+}
+.learnHeaderNavItemHot:hover {
+  background: rgba(245, 158, 11, 0.16) !important;
+  color: #92400e !important;
 }
 
 .learnHeaderBell {
@@ -4977,26 +5066,24 @@ body {
  *          Count
  * Active state = filled brand background + white text. Inactive = outlined. */
 .mxQuickFilters {
-  display: flex;
-  align-items: stretch;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 12px;
-  flex-wrap: wrap;
   margin-bottom: var(--space-4, 16px);
 }
 .mxQuickFilterPill {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 16px 10px 12px;
+  padding: 10px 14px 10px 12px;
   border: 1px solid rgba(15, 23, 42, 0.10);
   background: #fff;
   border-radius: 14px;
   cursor: pointer;
   text-align: left;
   min-height: 56px;
+  width: 100%;
   transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease, background 160ms ease;
-  flex: 1 1 200px;
-  max-width: 280px;
   font: inherit;
   color: inherit;
 }
@@ -5510,10 +5597,8 @@ body {
   .mxCardBtn { padding: 5px 11px; font-size: 12px; }
   .mxCardNewBadge { font-size: 10px; padding: 1px 6px; }
   .mxCardUserHint { font-size: 11px; padding: 3px 9px; }
-  .mxQuickFilters { gap: 8px; }
+  .mxQuickFilters { gap: 8px; grid-template-columns: repeat(2, 1fr); }
   .mxQuickFilterPill {
-    flex: 1 1 calc(50% - 4px);
-    max-width: none;
     padding: 8px 12px 8px 10px;
     min-height: 52px;
   }

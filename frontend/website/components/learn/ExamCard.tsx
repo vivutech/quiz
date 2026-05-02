@@ -20,6 +20,7 @@
 import {
   CheckCircleFilled,
   ClockCircleOutlined,
+  FileTextOutlined,
   FireOutlined,
   HourglassOutlined,
   LockOutlined,
@@ -57,8 +58,13 @@ export type ExamCardData = {
   maxAttemptsPerUser?: number | null;
   availableFrom?: string | null;
   availableUntil?: string | null;
-  examDepartments?: { department: { id: string; name: string } }[];
+  examCourses?: { course: { id: string; name: string } }[];
   _count?: { attempts?: number };
+  /**
+   * Phase X — section-aware count (STATIC slots + RANDOM_TOPIC.randomCount +
+   * RANDOM_CURATED.pickCount). Backend trả về qua attachBookmarks().
+   */
+  questionCount?: number;
   createdAt?: string;
   isBookmarked?: boolean;
   /** Phase A — topic "nhà chính" (null = đề tổng hợp / mix-content). */
@@ -165,8 +171,15 @@ export function ExamCard({
         </div>
       )}
 
-      {/* meta — time duration, attempts count, max attempts */}
+      {/* meta — số câu, thời gian, số lượt thi, max attempts.
+          Phase X — `questionCount` là expected count (section-aware). */}
       <div className="mxCardMeta">
+        {(exam.questionCount ?? 0) > 0 && (
+          <span className="mxCardMetaItem">
+            <FileTextOutlined />
+            {exam.questionCount} câu
+          </span>
+        )}
         {mins > 0 && (
           <span
             className={`mxCardMetaItem mxCardMetaTime mxCardMetaTime--${timeTier}`}
@@ -247,15 +260,18 @@ export function ExamCard({
 const BADGE_TONES = {
   /** Chip "X% liên quan" trên topic page tab "Đề liên quan". */
   related: {
-    bg: 'rgba(29,143,207,0.08)',
-    fg: '#1d8fcf',
-    border: 'rgba(29,143,207,0.25)',
+    bg: 'rgba(29,143,207,0.07)',
+    fg: '#4a9ec5',
+    border: 'rgba(29,143,207,0.18)',
   },
-  /** Chip "Tổng hợp" trên đề mix-content. */
+  /**
+   * Chip "Tổng hợp" trên đề mix-content.
+   * Dùng tone trung tính để không cạnh tranh với CTA "Bắt đầu thi".
+   */
   mix: {
-    bg: 'rgba(124,58,237,0.10)',
-    fg: '#7c3aed',
-    border: 'rgba(124,58,237,0.30)',
+    bg: 'rgba(100,116,139,0.07)',
+    fg: '#64748b',
+    border: 'rgba(100,116,139,0.18)',
   },
   /** Chip topic-share neutral (TopicName 60%) cho mỗi topic của đề mix. */
   neutral: {
@@ -264,21 +280,6 @@ const BADGE_TONES = {
     border: 'rgba(15,23,42,0.10)',
   },
 } as const;
-
-/**
- * Ngưỡng FE — bỏ chip topic có share dưới giá trị này. Phải khớp với
- * `DUST_TOPIC_THRESHOLD_PCT` ở backend (`exams.service.ts`). Backend đã filter
- * khi eager-load `topicStats`, FE chỉ là lớp phòng hờ + safety nếu schema drift.
- */
-const MIN_TOPIC_CHIP_SHARE_PCT = 5;
-
-/** Số chip topic tối đa hiển thị trên đề mix (sau "Tổng hợp" badge). */
-const MIX_TOPIC_CHIPS = 2;
-
-/** Coerce sharePct về number — Prisma trả về dạng string từ Decimal type. */
-function parseSharePct(v: string | number): number {
-  return typeof v === 'number' ? v : Number(v) || 0;
-}
 
 /**
  * Quy tắc badges ở footer (xem comment chỗ gọi để hiểu 3 case).
@@ -322,50 +323,25 @@ function renderFooterBadges({
     );
   }
 
-  // (b) Đề tổng hợp (mix) — replace category với "Tổng hợp" + top topic chips.
-  //     Chỉ áp dụng khi:
-  //       1. primaryTopicId === null (admin chưa set hoặc auto-pick → null)
-  //       2. có ≥ 2 topicStats — đủ data để gọi là "tổng hợp" có ý nghĩa
+  // (b) Đề tổng hợp (mix) — chỉ hiện badge "Tổng hợp" duy nhất.
+  //     primaryTopicId === null → đề không có chủ đề chính (mix-content).
+  //     Không render chip topic riêng lẻ để tránh chiếm không gian và
+  //     cạnh tranh thị giác với CTA "Bắt đầu thi".
   const isMix = exam.primaryTopicId == null;
-  const stats = (exam.topicStats ?? [])
-    .map((s) => ({ ...s, sharePct: parseSharePct(s.sharePct) }))
-    .filter((s) => s.sharePct >= MIN_TOPIC_CHIP_SHARE_PCT)
-    .slice(0, MIX_TOPIC_CHIPS);
 
-  if (isMix && stats.length >= 2) {
+  if (isMix) {
     return (
-      <>
-        <span
-          className="mxCardCatBadge"
-          style={{
-            background: BADGE_TONES.mix.bg,
-            color: BADGE_TONES.mix.fg,
-            borderColor: BADGE_TONES.mix.border,
-          }}
-          title="Đề có nội dung trải đều nhiều chủ đề (không topic nào ≥ 40%)"
-        >
-          Tổng hợp
-        </span>
-        {stats.map((s) => (
-          <span
-            key={s.topic.id}
-            className="mxCardCatBadge"
-            style={{
-              background: BADGE_TONES.neutral.bg,
-              color: BADGE_TONES.neutral.fg,
-              borderColor: BADGE_TONES.neutral.border,
-              fontWeight: 500,
-              maxWidth: 140,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-            title={`${s.topic.name} — ${s.questionCount} câu (${s.sharePct.toFixed(1)}%)`}
-          >
-            {s.topic.name.replace(/^SEED:\s*/i, '')} {s.sharePct.toFixed(0)}%
-          </span>
-        ))}
-      </>
+      <span
+        className="mxCardCatBadge"
+        style={{
+          background: BADGE_TONES.mix.bg,
+          color: BADGE_TONES.mix.fg,
+          borderColor: BADGE_TONES.mix.border,
+        }}
+        title="Đề có nội dung trải đều nhiều chủ đề"
+      >
+        Tổng hợp
+      </span>
     );
   }
 

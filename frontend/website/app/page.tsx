@@ -22,6 +22,7 @@ import {
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { useSiteConfig } from '@/lib/public-config';
 
 export default function LandingPage() {
   const [loggedIn, setLoggedIn] = useState(false);
@@ -31,6 +32,18 @@ export default function LandingPage() {
   }, []);
 
   const primaryHref = loggedIn ? '/learn' : '/login';
+
+  // CMS-driven branding & copy — fallback to hardcoded defaults while loading
+  const { config: site } = useSiteConfig();
+  const siteName = site?.general?.siteName || 'sQUIZ SFB';
+  const siteSlogan = site?.general?.slogan || 'Ôn luyện & thi thử';
+  const logoUrl = site?.header?.logoDesktopUrl || site?.branding?.logoUrl || '/landing/logo.jpeg';
+  const isRemoteLogo = !!(site?.header?.logoDesktopUrl || site?.branding?.logoUrl);
+  const ctaLabel = site?.header?.ctaLabel || (loggedIn ? 'Vào ôn luyện' : 'Bắt đầu thi thử');
+  const ctaHref = site?.header?.ctaHref || primaryHref;
+  const copyrightText =
+    site?.footer?.copyrightText ||
+    `© ${new Date().getFullYear()} ${siteName}. All rights reserved.`;
 
   return (
     <div className="landingRoot">
@@ -50,16 +63,27 @@ export default function LandingPage() {
             >
               <Link href="/" style={{ textDecoration: 'none' }}>
                 <span className="brandLockup">
-                  <Image
-                    src="/landing/logo.jpeg"
-                    alt="sQUIZ SFB"
-                    width={34}
-                    height={34}
-                    className="brandLogoImg brandLogoImgOnDark"
-                    priority
-                  />
+                  {isRemoteLogo ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={logoUrl}
+                      alt={siteName}
+                      width={34}
+                      height={34}
+                      className="brandLogoImg brandLogoImgOnDark"
+                    />
+                  ) : (
+                    <Image
+                      src={logoUrl}
+                      alt={siteName}
+                      width={34}
+                      height={34}
+                      className="brandLogoImg brandLogoImgOnDark"
+                      priority
+                    />
+                  )}
                   <Typography.Title level={4} style={{ margin: 0 }} className="brandNameOnDark">
-                    sQUIZ SFB
+                    {siteName}
                   </Typography.Title>
                 </span>
               </Link>
@@ -93,7 +117,7 @@ export default function LandingPage() {
                   <div className="landingHeroTextPanel">
                     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
                       <span className="landingHeroKicker">
-                        <RocketOutlined /> Ôn luyện &amp; thi thử
+                        <RocketOutlined /> {siteSlogan}
                       </span>
 
                       <Typography.Title
@@ -120,12 +144,12 @@ export default function LandingPage() {
                       </Typography.Paragraph>
 
                       <Space wrap size="middle">
-                        <Link href={primaryHref}>
+                        <Link href={ctaHref}>
                           <Button type="primary" size="large" icon={<BookOutlined />} style={{ height: 44, paddingInline: 22 }}>
-                            {loggedIn ? 'Vào ôn luyện' : 'Bắt đầu thi thử'}
+                            {ctaLabel}
                           </Button>
                         </Link>
-                        {loggedIn && (
+                        {loggedIn && ctaHref !== '/learn/history' && (
                           <Link href="/learn/history">
                             <Button size="large" style={{ height: 44, paddingInline: 18 }}>
                               Xem lịch sử
@@ -240,11 +264,11 @@ export default function LandingPage() {
             <Col xs={24} md={10} lg={9}>
               <div className="landingFooterBrand">
                 <Typography.Title level={5} style={{ margin: 0 }}>
-                  sQUIZ SFB
+                  {siteName}
                 </Typography.Title>
                 <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                  Nền tảng ôn luyện &amp; thi thử dành cho học viên. Hệ thống tự lưu bài, tổng hợp kết quả và hỗ trợ xem lại
-                  lịch sử làm bài.
+                  {siteSlogan ||
+                    'Nền tảng ôn luyện & thi thử dành cho học viên. Hệ thống tự lưu bài, tổng hợp kết quả và hỗ trợ xem lại lịch sử làm bài.'}
                 </Typography.Text>
                 <Space wrap>
                   <Tag color="processing">Ôn luyện</Tag>
@@ -273,11 +297,27 @@ export default function LandingPage() {
               <Typography.Text strong>Hỗ trợ</Typography.Text>
               <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                  <CustomerServiceOutlined /> Hỗ trợ học viên
+                  <CustomerServiceOutlined />{' '}
+                  {site?.general?.hotline ? (
+                    <a href={`tel:${site.general.hotline}`} style={{ color: 'inherit' }}>
+                      {site.general.hotline}
+                    </a>
+                  ) : (
+                    'Hỗ trợ học viên'
+                  )}
                 </Typography.Text>
-                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                  <MailOutlined /> support@squiz.local
-                </Typography.Text>
+                {site?.general?.contactEmail ? (
+                  <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                    <MailOutlined />{' '}
+                    <a href={`mailto:${site.general.contactEmail}`} style={{ color: 'inherit' }}>
+                      {site.general.contactEmail}
+                    </a>
+                  </Typography.Text>
+                ) : (
+                  <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                    <MailOutlined /> support@squiz.local
+                  </Typography.Text>
+                )}
                 <Typography.Text type="secondary" style={{ fontSize: 13 }}>
                   Giờ làm việc: 08:30–17:30 (T2–T6)
                 </Typography.Text>
@@ -301,7 +341,7 @@ export default function LandingPage() {
 
           <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              © {new Date().getFullYear()} sQUIZ SFB. All rights reserved.
+              {copyrightText}
             </Typography.Text>
             <Space wrap>
               <Link href={primaryHref}>
