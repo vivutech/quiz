@@ -82,7 +82,7 @@ services:
     container_name: squiz-api
     restart: unless-stopped
     ports:
-      - "${PORT:-3000}:3000"
+      - "${PORT:-4000}:3000"
     environment:
       NODE_ENV: production
       PORT: "3000"
@@ -101,7 +101,7 @@ services:
       S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-http://localhost:9000/squiz-uploads}
       RABBITMQ_URL: amqp://squiz:squiz@rabbitmq:5672
       RABBITMQ_QUEUE_JOBS: ${RABBITMQ_QUEUE_JOBS:-squiz.jobs}
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3001,http://localhost:3002}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:4001,http://localhost:4002}
     depends_on:
       postgres:
         condition: service_healthy
@@ -158,17 +158,17 @@ services:
       context: .
       dockerfile: frontend/cms/Dockerfile
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000/api}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api}
         API_INTERNAL_BASE: http://api:3000
-        NEXT_PUBLIC_SOCKET_ORIGIN: ${NEXT_PUBLIC_SOCKET_ORIGIN:-http://localhost:${PORT:-3000}}
+        NEXT_PUBLIC_SOCKET_ORIGIN: ${NEXT_PUBLIC_SOCKET_ORIGIN:-http://localhost:${PORT:-4000}}
     container_name: squiz-cms
     ports:
-      - "${CMS_PORT:-3001}:3000"
+      - "${CMS_PORT:-4001}:3000"
     environment:
       PORT: "3000"
       HOSTNAME: "0.0.0.0"
       API_INTERNAL_BASE: http://api:3000
-      NEXT_PUBLIC_SOCKET_ORIGIN: ${NEXT_PUBLIC_SOCKET_ORIGIN:-http://localhost:${PORT:-3000}}
+      NEXT_PUBLIC_SOCKET_ORIGIN: ${NEXT_PUBLIC_SOCKET_ORIGIN:-http://localhost:${PORT:-4000}}
     depends_on:
       api:
         condition: service_healthy
@@ -178,17 +178,17 @@ services:
       context: .
       dockerfile: frontend/website/Dockerfile
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000/api}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api}
         API_INTERNAL_BASE: http://api:3000
-        NEXT_PUBLIC_SOCKET_ORIGIN: ${NEXT_PUBLIC_SOCKET_ORIGIN:-http://localhost:${PORT:-3000}}
+        NEXT_PUBLIC_SOCKET_ORIGIN: ${NEXT_PUBLIC_SOCKET_ORIGIN:-http://localhost:${PORT:-4000}}
     container_name: squiz-website
     ports:
-      - "${WEBSITE_PORT:-3002}:3000"
+      - "${WEBSITE_PORT:-4002}:3000"
     environment:
       PORT: "3000"
       HOSTNAME: "0.0.0.0"
       API_INTERNAL_BASE: http://api:3000
-      NEXT_PUBLIC_SOCKET_ORIGIN: ${NEXT_PUBLIC_SOCKET_ORIGIN:-http://localhost:${PORT:-3000}}
+      NEXT_PUBLIC_SOCKET_ORIGIN: ${NEXT_PUBLIC_SOCKET_ORIGIN:-http://localhost:${PORT:-4000}}
     depends_on:
       api:
         condition: service_healthy
