@@ -127,8 +127,8 @@ function EntryRow({ entry, scope, separator }: { entry: LeaderboardEntry; scope:
               </Tag>
             )}
           </div>
-          {entry.departmentName && (
-            <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.45)' }}>{entry.departmentName}</div>
+          {entry.courseName && (
+            <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.45)' }}>{entry.courseName}</div>
           )}
         </div>
 

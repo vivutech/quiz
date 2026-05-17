@@ -6,9 +6,13 @@ export type TopicOption = {
 };
 export type TagRow = { id: string; name: string };
 
+/** Phase 5 — Vòng đời câu hỏi (governance). */
+export type QuestionLifecycleState = 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'RETIRED';
+
 export type QuestionRow = {
   id: string;
   topicId: string;
+  chapterId?: string | null;
   type: string;
   content: string;
   difficulty: string;
@@ -23,4 +27,8 @@ export type QuestionRow = {
   statsByStudents?: { userId: string; fullName: string; usageCount: number; correctRate: number | null }[];
   topic?: TopicOption;
   questionTags?: { tag: TagRow }[];
+  /** Phase 5 — vòng đời. Existing questions backfilled APPROVED. */
+  lifecycleState?: QuestionLifecycleState;
+  reviewedAt?: string | null;
+  reviewComment?: string | null;
 };

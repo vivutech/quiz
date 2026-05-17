@@ -1,11 +1,11 @@
-/** Đề không gắn đơn vị nào = mở cho mọi đơn vị. Có gắn = chỉ user thuộc một trong các đơn vị đó. */
-export function userCanAccessExamByDepartments(
-  userDepartmentId: string | null,
-  examDepartments: { departmentId: string }[],
+/** Đề không gắn khoá học nào = mở cho mọi khoá. Có gắn = chỉ user thuộc một trong các khoá đó. */
+export function userCanAccessExamByCourses(
+  userCourseId: string | null,
+  examCourses: { courseId: string }[],
 ): boolean {
-  if (examDepartments.length === 0) return true;
-  if (!userDepartmentId) return false;
-  return examDepartments.some((x) => x.departmentId === userDepartmentId);
+  if (examCourses.length === 0) return true;
+  if (!userCourseId) return false;
+  return examCourses.some((x) => x.courseId === userCourseId);
 }
 
 export function availabilityErrorMessage(

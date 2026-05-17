@@ -107,8 +107,8 @@ export default function ExploreTopicsPage() {
       <PageHero
         icon={<BulbOutlined />}
         eyebrow="CHỦ ĐỀ"
-        title="Khám phá chủ đề"
-        subtitle="Tìm chủ đề bạn quan tâm — theo dõi để nhận đề thi và gợi ý ôn luyện phù hợp."
+        title="Khám phá môn học"
+        subtitle="Tìm môn học bạn quan tâm — theo dõi để nhận đề thi và gợi ý ôn luyện phù hợp."
         variant="accent"
       />
 
@@ -124,7 +124,7 @@ export default function ExploreTopicsPage() {
       >
         <Input.Search
           allowClear
-          placeholder="Tìm chủ đề..."
+          placeholder="Tìm môn học..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           style={{ maxWidth: 320, flex: '1 1 240px' }}
@@ -208,10 +208,10 @@ export default function ExploreTopicsPage() {
             description={
               <Text type="secondary">
                 {search.trim()
-                  ? `Không tìm thấy chủ đề khớp với "${search}"`
+                  ? `Không tìm thấy môn học khớp với "${search}"`
                   : followedOnly === 'followed'
-                    ? 'Bạn chưa theo dõi chủ đề nào'
-                    : 'Chưa có chủ đề nào'}
+                    ? 'Bạn chưa theo dõi môn học nào'
+                    : 'Chưa có môn học nào'}
               </Text>
             }
           />

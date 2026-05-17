@@ -101,9 +101,9 @@ async function ensureRedisIfConfigured() {
 
 // Use API_PORT (not PORT) so that preview_start's PORT injection for Next.js
 // doesn't accidentally set the backend port to the CMS port.
-const apiPort = process.env.API_PORT || '3000';
-const cmsPort = process.env.CMS_PORT || '3001';
-const webPort = process.env.WEBSITE_PORT || '3002';
+const apiPort = process.env.API_PORT || '4000';
+const cmsPort = process.env.CMS_PORT || '4001';
+const webPort = process.env.WEBSITE_PORT || '4002';
 const baseEnv = { ...process.env };
 
 (async () => {

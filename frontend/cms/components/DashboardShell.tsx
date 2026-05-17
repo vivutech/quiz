@@ -1,15 +1,20 @@
 'use client';
 
 import {
+  ApartmentOutlined,
   AppstoreOutlined,
   AuditOutlined,
+  BgColorsOutlined,
+  DatabaseOutlined,
   BellOutlined,
   BookOutlined,
+  BulbOutlined,
   CloudUploadOutlined,
   CommentOutlined,
   DownOutlined,
   FileSearchOutlined,
   FileTextOutlined,
+  GlobalOutlined,
   HomeOutlined,
   KeyOutlined,
   LogoutOutlined,
@@ -19,20 +24,24 @@ import {
   PictureOutlined,
   QuestionCircleOutlined,
   RightOutlined,
+  RobotOutlined,
   SearchOutlined,
   SettingOutlined,
   TagsOutlined,
   TeamOutlined,
+  ToolOutlined,
   TrophyOutlined,
   UserOutlined,
+  WarningOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
 import { App, Avatar, Badge, Drawer, Dropdown, Grid, Input, Layout, Menu, Tooltip, Typography } from 'antd';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
-import { clearToken, getSessionUser, getToken } from '@/lib/api';
+import { clearToken, getSessionUser, getToken, logout } from '@/lib/api';
 import { canAccessPath } from '@/lib/permissions';
+import { useSiteConfig } from '@/lib/public-config';
 
 const { Header, Sider, Content } = Layout;
 
@@ -56,6 +65,34 @@ function findSelectedKey(pathname: string, items: MenuProps['items']): string {
   return hit || '/dashboard';
 }
 
+/**
+ * Find ancestor submenu keys (`sub-*`) of a given selected route key.
+ * Used to auto-open the submenu containing the active page so user lands
+ * on a /dashboard/users URL → "Trung tâm tài khoản" submenu opens.
+ */
+function findAncestorSubmenuKeys(selectedKey: string, items: MenuProps['items']): string[] {
+  const ancestors: string[] = [];
+  const walk = (nodes: MenuProps['items'], chain: string[]): boolean => {
+    if (!nodes) return false;
+    for (const n of nodes) {
+      if (!n || typeof n !== 'object') continue;
+      const item = n as { key?: string; children?: MenuProps['items'] };
+      const k = item.key ? String(item.key) : '';
+      if (k === selectedKey) {
+        ancestors.push(...chain);
+        return true;
+      }
+      if (item.children) {
+        const nextChain = k.startsWith('sub-') ? [...chain, k] : chain;
+        if (walk(item.children, nextChain)) return true;
+      }
+    }
+    return false;
+  };
+  walk(items, []);
+  return ancestors;
+}
+
 /** Menu theo luồng tài liệu: ngân hàng → đề thi → quản trị / phản hồi */
 function buildMenuItems(): MenuProps['items'] {
   const bank: MenuProps['items'] = [
@@ -63,8 +100,8 @@ function buildMenuItems(): MenuProps['items'] {
       key: '/dashboard/categories',
       icon: <AppstoreOutlined />,
       label: (
-        <Link href="/dashboard/categories" title="Bước 1: tạo danh mục lớn">
-          ① Danh mục
+        <Link href="/dashboard/categories" title="Bước 1: tạo lĩnh vực cao nhất">
+          ① Lĩnh vực
         </Link>
       ),
     },
@@ -72,8 +109,8 @@ function buildMenuItems(): MenuProps['items'] {
       key: '/dashboard/topics',
       icon: <BookOutlined />,
       label: (
-        <Link href="/dashboard/topics" title="Bước 2: chủ đề thuộc danh mục">
-          ② Chủ đề
+        <Link href="/dashboard/topics" title="Bước 2: môn học thuộc lĩnh vực">
+          ② Môn học
         </Link>
       ),
     },
@@ -90,7 +127,7 @@ function buildMenuItems(): MenuProps['items'] {
       key: '/dashboard/questions',
       icon: <QuestionCircleOutlined />,
       label: (
-        <Link href="/dashboard/questions" title="Soạn câu trong chủ đề">
+        <Link href="/dashboard/questions" title="Soạn câu trong môn học">
           Câu hỏi
         </Link>
       ),
@@ -136,22 +173,32 @@ function buildMenuItems(): MenuProps['items'] {
     },
   ];
 
-  const system: MenuProps['items'] = [
+  // ── Trung tâm tài khoản — gom các menu liên quan tới user/khoá/lớp/RBAC ──
+  const accountCenter: MenuProps['items'] = [
     {
-      key: '/dashboard/departments',
-      icon: <TeamOutlined />,
+      key: '/dashboard/users',
+      icon: <UserOutlined />,
       label: (
-        <Link href="/dashboard/departments" title="Đơn vị / khoa">
-          Đơn vị
+        <Link href="/dashboard/users" title="Quản lý người dùng & gán role">
+          Quản lý người dùng
         </Link>
       ),
     },
     {
-      key: '/dashboard/media',
-      icon: <PictureOutlined />,
+      key: '/dashboard/courses',
+      icon: <BookOutlined />,
       label: (
-        <Link href="/dashboard/media" title="Quản lý thư viện media">
-          Thư viện Media
+        <Link href="/dashboard/courses" title="Khoá học và các lớp">
+          Quản lý khoá học
+        </Link>
+      ),
+    },
+    {
+      key: '/dashboard/classes',
+      icon: <ApartmentOutlined />,
+      label: (
+        <Link href="/dashboard/classes" title="Lớp học (cohort) thuộc các khoá">
+          Quản lý lớp
         </Link>
       ),
     },
@@ -165,20 +212,11 @@ function buildMenuItems(): MenuProps['items'] {
       ),
     },
     {
-      key: '/dashboard/users',
-      icon: <UserOutlined />,
-      label: (
-        <Link href="/dashboard/users" title="Quản lý người dùng & gán role">
-          Người dùng
-        </Link>
-      ),
-    },
-    {
       key: '/dashboard/roles',
       icon: <SettingOutlined />,
       label: (
         <Link href="/dashboard/roles" title="Quản trị Role/Permission">
-          Roles &amp; permissions
+          Roles &amp; Permissions
         </Link>
       ),
     },
@@ -188,6 +226,104 @@ function buildMenuItems(): MenuProps['items'] {
       label: (
         <Link href="/dashboard/system-logs" title="Đăng nhập và thao tác audit">
           Nhật ký đăng nhập
+        </Link>
+      ),
+    },
+  ];
+
+  const systemConfig: MenuProps['items'] = [
+    // ── Thông tin cơ bản ─────────────────────────────────────────────────
+    {
+      key: '/dashboard/settings/general',
+      icon: <ToolOutlined />,
+      label: (
+        <Link href="/dashboard/settings/general" title="Cài đặt chung — tên, slogan, locale">
+          Cài đặt chung
+        </Link>
+      ),
+    },
+    {
+      key: '/dashboard/settings/branding',
+      icon: <BgColorsOutlined />,
+      label: (
+        <Link href="/dashboard/settings/branding" title="Logo, màu sắc thương hiệu">
+          Thương hiệu
+        </Link>
+      ),
+    },
+    {
+      key: '/dashboard/settings/seo',
+      icon: <GlobalOutlined />,
+      label: (
+        <Link href="/dashboard/settings/seo" title="SEO mặc định và override theo trang">
+          SEO &amp; Metadata
+        </Link>
+      ),
+    },
+    {
+      key: '/dashboard/settings/maintenance',
+      icon: <WarningOutlined />,
+      label: (
+        <Link href="/dashboard/settings/maintenance" title="Bật chế độ bảo trì">
+          Maintenance
+        </Link>
+      ),
+    },
+    // ── Bố cục trang ─────────────────────────────────────────────────────
+    { type: 'divider' as const },
+    {
+      key: '/dashboard/settings/header',
+      icon: <MenuOutlined />,
+      label: (
+        <Link href="/dashboard/settings/header" title="Logo, CTA và tuỳ chọn header">
+          Header
+        </Link>
+      ),
+    },
+    {
+      key: '/dashboard/settings/footer',
+      icon: <AppstoreOutlined />,
+      label: (
+        <Link href="/dashboard/settings/footer" title="Bản quyền, cột liên kết, mạng xã hội">
+          Footer
+        </Link>
+      ),
+    },
+    {
+      key: '/dashboard/settings/auth',
+      icon: <KeyOutlined />,
+      label: (
+        <Link href="/dashboard/settings/auth" title="Nội dung và ảnh nền trang đăng nhập">
+          Trang đăng nhập
+        </Link>
+      ),
+    },
+    {
+      key: '/dashboard/settings/menus',
+      icon: <ApartmentOutlined />,
+      label: (
+        <Link href="/dashboard/settings/menus" title="Quản lý menu & liên kết điều hướng">
+          Menu &amp; Liên kết
+        </Link>
+      ),
+    },
+    // ── Nội dung / trải nghiệm ───────────────────────────────────────────
+    { type: 'divider' as const },
+    {
+      key: '/dashboard/settings/exam-themes',
+      icon: <BulbOutlined />,
+      label: (
+        <Link href="/dashboard/settings/exam-themes" title="Quản lý theme giao diện làm bài">
+          Giao diện làm bài
+        </Link>
+      ),
+    },
+    {
+      key: '/dashboard/settings/ai-grading',
+      icon: <RobotOutlined />,
+      label: (
+        <Link href="/dashboard/settings/ai-grading" title="Cấu hình AI chấm bài tự luận">
+          AI Chấm bài
         </Link>
       ),
     },
@@ -205,22 +341,37 @@ function buildMenuItems(): MenuProps['items'] {
     },
     { type: 'divider' },
     {
-      key: 'group-bank',
-      type: 'group',
+      key: 'sub-bank',
+      icon: <DatabaseOutlined />,
       label: 'Ngân hàng câu hỏi',
       children: bank,
     },
     {
-      key: 'group-exam',
-      type: 'group',
+      key: 'sub-exam',
+      icon: <FileTextOutlined />,
       label: 'Đề thi & chấm điểm',
       children: exam,
     },
     {
-      key: 'group-sys',
-      type: 'group',
-      label: 'Quản trị & hỗ trợ',
-      children: system,
+      key: 'sub-account-center',
+      icon: <TeamOutlined />,
+      label: 'Trung tâm tài khoản',
+      children: accountCenter,
+    },
+    {
+      key: '/dashboard/media',
+      icon: <PictureOutlined />,
+      label: (
+        <Link href="/dashboard/media" title="Quản lý thư viện media">
+          Thư viện Media
+        </Link>
+      ),
+    },
+    {
+      key: 'sub-system-config',
+      icon: <SettingOutlined />,
+      label: 'Cấu hình hệ thống',
+      children: systemConfig,
     },
   ];
 }
@@ -261,20 +412,31 @@ type PageMeta = { title: string; parent?: string; parentTitle?: string };
 
 const PAGE_META: Record<string, PageMeta> = {
   '/dashboard': { title: 'Tổng quan' },
-  '/dashboard/categories': { title: '① Danh mục', parent: 'Ngân hàng câu hỏi' },
-  '/dashboard/topics': { title: '② Chủ đề', parent: 'Ngân hàng câu hỏi' },
+  '/dashboard/categories': { title: '① Lĩnh vực', parent: 'Ngân hàng câu hỏi' },
+  '/dashboard/topics': { title: '② Môn học', parent: 'Ngân hàng câu hỏi' },
   '/dashboard/tags': { title: 'Tags', parent: 'Ngân hàng câu hỏi' },
   '/dashboard/questions': { title: 'Câu hỏi', parent: 'Ngân hàng câu hỏi' },
   '/dashboard/import': { title: 'Import câu (JSON)', parent: 'Ngân hàng câu hỏi' },
   '/dashboard/exams': { title: 'Đề thi', parent: 'Đề thi & chấm điểm' },
   '/dashboard/contests': { title: 'Cuộc thi', parent: 'Đề thi & chấm điểm' },
   '/dashboard/grading': { title: 'Chấm bài', parent: 'Đề thi & chấm điểm' },
-  '/dashboard/departments': { title: 'Đơn vị', parent: 'Quản trị & hỗ trợ' },
-  '/dashboard/media': { title: 'Thư viện Media', parent: 'Quản trị & hỗ trợ' },
-  '/dashboard/feedbacks': { title: 'Phản hồi học viên', parent: 'Quản trị & hỗ trợ' },
-  '/dashboard/users': { title: 'Người dùng', parent: 'Quản trị & hỗ trợ' },
-  '/dashboard/roles': { title: 'Roles & Permissions', parent: 'Quản trị & hỗ trợ' },
-  '/dashboard/system-logs': { title: 'Nhật ký đăng nhập', parent: 'Quản trị & hỗ trợ' },
+  '/dashboard/users': { title: 'Quản lý người dùng', parent: 'Trung tâm tài khoản' },
+  '/dashboard/courses': { title: 'Quản lý khoá học', parent: 'Trung tâm tài khoản' },
+  '/dashboard/classes': { title: 'Quản lý lớp', parent: 'Trung tâm tài khoản' },
+  '/dashboard/feedbacks': { title: 'Phản hồi học viên', parent: 'Trung tâm tài khoản' },
+  '/dashboard/roles': { title: 'Roles & Permissions', parent: 'Trung tâm tài khoản' },
+  '/dashboard/system-logs': { title: 'Nhật ký đăng nhập', parent: 'Trung tâm tài khoản' },
+  '/dashboard/media': { title: 'Thư viện Media' },
+  '/dashboard/settings/general': { title: 'Cài đặt chung', parent: 'Cấu hình hệ thống' },
+  '/dashboard/settings/branding': { title: 'Thương hiệu', parent: 'Cấu hình hệ thống' },
+  '/dashboard/settings/seo': { title: 'SEO & Metadata', parent: 'Cấu hình hệ thống' },
+  '/dashboard/settings/maintenance': { title: 'Maintenance', parent: 'Cấu hình hệ thống' },
+  '/dashboard/settings/header': { title: 'Header', parent: 'Cấu hình hệ thống' },
+  '/dashboard/settings/footer': { title: 'Footer', parent: 'Cấu hình hệ thống' },
+  '/dashboard/settings/auth': { title: 'Trang đăng nhập', parent: 'Cấu hình hệ thống' },
+  '/dashboard/settings/menus': { title: 'Menu & Liên kết', parent: 'Cấu hình hệ thống' },
+  '/dashboard/settings/exam-themes': { title: 'Giao diện làm bài', parent: 'Cấu hình hệ thống' },
+  '/dashboard/settings/ai-grading': { title: 'AI Chấm bài', parent: 'Cấu hình hệ thống' },
   '/dashboard/profile': { title: 'Thông tin cá nhân', parent: 'Tài khoản' },
   '/dashboard/change-password': { title: 'Đổi mật khẩu', parent: 'Tài khoản' },
 };
@@ -305,6 +467,13 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   // Collapsed state persists across reloads on desktop.
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  // Branding từ CMS settings — admin upload logo riêng cho instance.
+  // Fallback `/logo.jpeg` (asset cứng) khi config chưa có hoặc fetch fail.
+  const { config: site } = useSiteConfig();
+  const cmsLogoUrl = site?.branding?.logoUrl || '/logo.jpeg';
+  const cmsSiteName = site?.general?.siteName || 'sQUIZ CMS';
+  const cmsTagline = site?.general?.slogan || 'Quản lý luyện thi';
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -358,6 +527,17 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     [permissions, staticItems],
   );
   const selectedKeys = useMemo(() => [findSelectedKey(pathname, items)], [pathname, items]);
+  /**
+   * Submenu open state — user-controllable nhưng tự auto-open khi route đổi
+   * sang một mục thuộc submenu. Lưu state để user toggle được, đồng thời
+   * union với các ancestor cần thiết khi pathname đổi.
+   */
+  const [openKeys, setOpenKeys] = useState<string[]>([]);
+  useEffect(() => {
+    const required = findAncestorSubmenuKeys(selectedKeys[0], items);
+    if (required.length === 0) return;
+    setOpenKeys((prev) => Array.from(new Set([...prev, ...required])));
+  }, [selectedKeys, items]);
 
   /**
    * Flat icon-only menu for collapsed desktop sidebar.
@@ -439,8 +619,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       icon: <LogoutOutlined />,
       label: 'Đăng xuất',
       danger: true,
-      onClick: () => {
-        clearToken();
+      onClick: async () => {
+        await logout();
         router.replace('/login');
       },
     },
@@ -452,12 +632,12 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       <div className={`cms-sider-logo ${collapsed && !forDrawer ? 'is-collapsed' : ''}`}>
         <div className="cms-sider-logo-mark">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.jpeg" alt="sQUIZ" width={32} height={32} />
+          <img src={cmsLogoUrl} alt={cmsSiteName} width={32} height={32} />
         </div>
         {(!collapsed || forDrawer) && (
           <div className="cms-sider-logo-text">
-            <span className="cms-sider-product">sQUIZ CMS</span>
-            <span className="cms-sider-tagline">Quản lý luyện thi</span>
+            <span className="cms-sider-product">{cmsSiteName}</span>
+            <span className="cms-sider-tagline">{cmsTagline}</span>
           </div>
         )}
       </div>
@@ -468,6 +648,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         mode="inline"
         inlineCollapsed={collapsed && !forDrawer}
         selectedKeys={selectedKeys}
+        openKeys={collapsed && !forDrawer ? undefined : openKeys}
+        onOpenChange={(keys) => setOpenKeys(keys as string[])}
         items={collapsed && !forDrawer ? collapsedItems : items}
       />
 

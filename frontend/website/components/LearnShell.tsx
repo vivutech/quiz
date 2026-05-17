@@ -3,7 +3,7 @@
 import { Drawer, Layout, Typography } from 'antd';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { apiFetch, clearToken, getSessionUser, getToken, type SessionUser } from '@/lib/api';
+import { apiFetch, getSessionUser, getToken, logout, type SessionUser } from '@/lib/api';
 import { useSiteConfig } from '@/lib/public-config';
 import { LearnHeader } from '@/components/learn/LearnHeader';
 import { LearnNav } from '@/components/learn/LearnNav';
@@ -90,8 +90,8 @@ export function LearnShell({ children }: { children: React.ReactNode }) {
           pathname={pathname}
           completedCount={completedCount}
           onOpenDrawer={() => setNavOpen(true)}
-          onLogout={() => {
-            clearToken();
+          onLogout={async () => {
+            await logout();
             router.replace('/login');
           }}
         />

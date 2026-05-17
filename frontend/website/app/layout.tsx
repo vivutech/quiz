@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
+import Script from 'next/script';
 import React from 'react';
 import { Providers } from './providers';
+import { buildPageMetadata, getServerPublicConfig } from '@/lib/server-public-config';
 import './globals.css';
 
 /**
@@ -16,15 +18,50 @@ const inter = Inter({
   variable: '--font-sans',
 });
 
-export const metadata: Metadata = {
-  title: 'sQUIZ SFB — Ôn luyện',
-  description: 'Hệ thống ôn luyện & luyện thi',
-};
+/**
+ * Generate root metadata từ system_settings (do CMS quản lý).
+ * - Title, description, robots, favicon, OG image — tất cả đều dynamic
+ * - SEO override theo path '/' (homepage) sẽ được apply nếu có
+ */
+export async function generateMetadata(): Promise<Metadata> {
+  const built = await buildPageMetadata({ path: '/' });
+  return built;
+}
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const config = await getServerPublicConfig();
+  const lang = config.general.locale === 'en' ? 'en' : 'vi';
+  const ga = config.seo.googleAnalyticsId;
+  const orgJsonLd = config.seo.jsonLdOrganization;
+
   return (
-    <html lang="vi" className={inter.variable}>
+    <html lang={lang} className={inter.variable}>
+      <head>
+        {/* JSON-LD: Organization (Schema.org) — quản lý qua CMS settings/seo */}
+        {orgJsonLd ? (
+          <script
+            type="application/ld+json"
+            // eslint-disable-next-line react/no-danger
+            dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
+          />
+        ) : null}
+      </head>
       <body>
+        {/* Google Analytics — load chỉ khi CMS đã cấu hình GA ID */}
+        {ga ? (
+          <>
+            <Script
+              src={`https://www.googletagmanager.com/gtag/js?id=${ga}`}
+              strategy="afterInteractive"
+            />
+            <Script id="ga-init" strategy="afterInteractive">
+              {`window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', '${ga}');`}
+            </Script>
+          </>
+        ) : null}
         <Providers>{children}</Providers>
       </body>
     </html>

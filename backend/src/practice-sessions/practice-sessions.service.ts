@@ -33,12 +33,15 @@ const DEFAULT_DIFFICULTY_MIX: DifficultyMixDto = { EASY: 30, MEDIUM: 50, HARD: 2
 // ── Helpers ─────────────────────────────────────────────────────────────────
 // shuffle, jsonEqual, answerMatches: shared trong common/utils/quiz-grading.util.
 
-/** Snapshot câu hỏi để lưu kèm phiên (giữ nguyên dù câu gốc bị sửa sau này). */
-function buildSnapshot(q: Question): Prisma.InputJsonValue {
+/** Snapshot câu hỏi để lưu kèm phiên (giữ nguyên dù câu gốc bị sửa sau này).
+ * subjectId derive từ chapter chain — caller phải include chapter trong query.
+ */
+type QuestionWithChapter = Question & { chapter?: { subjectId: string } | null };
+function buildSnapshot(q: QuestionWithChapter): Prisma.InputJsonValue {
   return {
     id: q.id,
     type: q.type,
-    topicId: q.topicId,
+    topicId: q.chapter?.subjectId ?? null,
     difficulty: q.difficulty,
     content: q.content,
     mediaUrls: q.mediaUrls,
@@ -74,7 +77,7 @@ export class PracticeSessionsService {
    * Strip `correctAnswer` để học viên không thấy đáp án khi browse.
    */
   async browseQuestions(args: {
-    topicIds?: string[];
+    subjectIds?: string[];
     difficulty?: 'EASY' | 'MEDIUM' | 'HARD';
     search?: string;
     page?: number;
@@ -83,8 +86,9 @@ export class PracticeSessionsService {
     const page = Math.max(1, args.page ?? 1);
     const limit = Math.min(100, Math.max(1, args.limit ?? 20));
 
+    // �� filter qua chapter.subjectId thay vì denormalized topicId
     const where: Prisma.QuestionWhereInput = {};
-    if (args.topicIds?.length) where.topicId = { in: args.topicIds };
+    if (args.subjectIds?.length) where.chapter = { subjectId: { in: args.subjectIds } };
     if (args.difficulty) where.difficulty = args.difficulty;
     if (args.search?.trim()) {
       where.content = { contains: args.search.trim(), mode: 'insensitive' };
@@ -103,7 +107,12 @@ export class PracticeSessionsService {
           difficulty: true,
           content: true,
           options: true,  // OK to show, just not correctAnswer
-          topic: { select: { id: true, name: true, category: { select: { id: true, name: true } } } },
+          // �� subject qua chapter chain
+          chapter: {
+            select: {
+              subject: { select: { id: true, name: true, category: { select: { id: true, name: true } } } },
+            },
+          },
         },
       }),
     ]);
@@ -113,7 +122,12 @@ export class PracticeSessionsService {
       page,
       limit,
       hasMore: page * limit < total,
-      items,
+      // �� flatten chapter.subject → top-level `subject` cho FE
+      items: items.map((q: any) => ({
+        ...q,
+        subject: q.chapter?.subject ?? null,
+        chapter: undefined,
+      })),
     };
   }
 
@@ -165,13 +179,13 @@ export class PracticeSessionsService {
         },
         select: { questionSnapshot: true, isCorrect: true },
       }),
-      this.prisma.userTopicFollow.findMany({
+      this.prisma.userSubjectFollow.findMany({
         where: { userId },
-        select: { topicId: true },
+        select: { subjectId: true },
       }),
     ]);
 
-    const followedSet = new Set(followedRows.map((r) => r.topicId));
+    const followedSet = new Set(followedRows.map((r) => r.subjectId));
 
     // Aggregate by topicId
     type Stat = { total: number; correct: number };
@@ -264,7 +278,7 @@ export class PracticeSessionsService {
     // dropped any ARCHIVED rows, the response would be shorter than
     // `limit`. Resolve the full ranked set, drop archived, THEN take limit.
     const allIds = candidates.map((r) => r.topicId);
-    const topics = await this.prisma.topic.findMany({
+    const topics = await this.prisma.subject.findMany({
       where: { id: { in: allIds }, status: { not: 'ARCHIVED' } },
       select: {
         id: true,
@@ -305,29 +319,37 @@ export class PracticeSessionsService {
    * Chỉ trả các topic có ít nhất 1 câu hỏi.
    */
   async listTopicsForLearner() {
+    // �� count questions qua chapter chain. Aggregate trong app layer
+    // vì Prisma `_count: { questions }` không còn (relation đã xoá khi drop topicId).
     const cats = await this.prisma.category.findMany({
       orderBy: { name: 'asc' },
       include: {
-        topics: {
+        subjects: {
           orderBy: { name: 'asc' },
           include: {
-            _count: { select: { questions: true } },
+            chapters: {
+              select: { _count: { select: { questions: true } } },
+            },
           },
         },
       },
     });
 
-    return cats.map((c) => ({
-      id: c.id,
-      name: c.name,
-      topics: c.topics
-        .filter((t) => t._count.questions > 0)
-        .map((t) => ({
-          id: t.id,
-          name: t.name,
-          questionCount: t._count.questions,
-        })),
-    })).filter((c) => c.topics.length > 0);
+    return cats
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        topics: c.subjects
+          .map((t) => {
+            const questionCount = t.chapters.reduce(
+              (sum, ch) => sum + (ch._count?.questions ?? 0),
+              0,
+            );
+            return { id: t.id, name: t.name, questionCount };
+          })
+          .filter((t) => t.questionCount > 0),
+      }))
+      .filter((c) => c.topics.length > 0);
   }
 
   // ── A. Tạo phiên ──────────────────────────────────────────────────────────
@@ -343,16 +365,17 @@ export class PracticeSessionsService {
     }
 
     // Verify topics exist
-    const topicCount = await this.prisma.topic.count({
-      where: { id: { in: dto.topicIds } },
+    const topicCount = await this.prisma.subject.count({
+      where: { id: { in: dto.subjectIds } },
     });
-    if (topicCount !== dto.topicIds.length) {
+    if (topicCount !== dto.subjectIds.length) {
       throw new BadRequestException('Một hoặc nhiều chủ đề không tồn tại.');
     }
 
-    // Generate question set
+    // Generate question set — chapterIds override subjectIds nếu có (DEC-13)
     const questions = await this.pickQuestions({
-      topicIds: dto.topicIds,
+      subjectIds: dto.subjectIds,
+      chapterIds: dto.chapterIds,
       mix,
       total: dto.totalQuestions,
     });
@@ -368,7 +391,8 @@ export class PracticeSessionsService {
       data: {
         userId,
         mode: PracticeMode.TOPIC,
-        topicIds: dto.topicIds,
+        subjectIds: dto.subjectIds,
+        chapterIds: dto.chapterIds ?? [],
         difficultyMix: mix as unknown as Prisma.InputJsonValue,
         timeLimitMins: dto.timeLimitMins ?? null,
         revealAnswers: dto.revealAnswers ?? true,
@@ -409,19 +433,24 @@ export class PracticeSessionsService {
 
     const questions = await this.prisma.question.findMany({
       where: { id: { in: questionIds } },
+      include: { chapter: { select: { subjectId: true } } },
     });
     // Re-order theo thứ tự pick (priority cao trước)
     const map = new Map(questions.map((q) => [q.id, q]));
     const ordered = questionIds.map((id) => map.get(id)).filter((q): q is typeof questions[0] => !!q);
 
-    // Lấy union các topic của câu để lưu vào session
-    const topicIdSet = new Set(ordered.map((q) => q.topicId));
+    // Lấy union các topic của câu để lưu vào session — Phase 5b: subjectId qua chapter
+    const topicIdSet = new Set(
+      ordered
+        .map((q) => q.chapter?.subjectId)
+        .filter((x): x is string => !!x),
+    );
 
     const session = await this.prisma.practiceSession.create({
       data: {
         userId,
         mode: PracticeMode.WRONG_REVIEW,
-        topicIds: Array.from(topicIdSet),
+        subjectIds: Array.from(topicIdSet),
         difficultyMix: { EASY: 0, MEDIUM: 0, HARD: 0 } as unknown as Prisma.InputJsonValue,
         timeLimitMins: null,
         revealAnswers: args.revealAnswers ?? true,
@@ -454,19 +483,26 @@ export class PracticeSessionsService {
    */
   async createDailyQuestSession(
     userId: string,
-    questions: Question[],
+    questions: QuestionWithChapter[],
   ) {
     if (questions.length === 0) {
       throw new BadRequestException('Không tìm được câu hỏi phù hợp cho Quick Test.');
     }
 
-    const topicIds = Array.from(new Set(questions.map((q) => q.topicId)));
+    // subjectId derive qua chapter — caller (QuickTestService) phải include chapter
+    const subjectIds = Array.from(
+      new Set(
+        questions
+          .map((q) => (q as QuestionWithChapter).chapter?.subjectId)
+          .filter((x): x is string => !!x),
+      ),
+    );
 
     const session = await this.prisma.practiceSession.create({
       data: {
         userId,
         mode: PracticeMode.DAILY_QUEST,
-        topicIds,
+        subjectIds,
         difficultyMix: { EASY: 0, MEDIUM: 0, HARD: 0 } as unknown as Prisma.InputJsonValue,
         timeLimitMins: 1, // 60s tổng phiên — FE quản lý countdown
         revealAnswers: false, // không hiện ngay từng câu — review sau khi finish
@@ -509,7 +545,7 @@ export class PracticeSessionsService {
       select: {
         id: true,
         mode: true,
-        topicIds: true,
+        subjectIds: true,
         totalQuestions: true,
         answeredCount: true,
         correctCount: true,
@@ -522,9 +558,9 @@ export class PracticeSessionsService {
     });
 
     // Enrich with topic names (1 query)
-    const allTopicIds = Array.from(new Set(sessions.flatMap((s) => s.topicIds)));
+    const allTopicIds = Array.from(new Set(sessions.flatMap((s) => s.subjectIds)));
     const topics = allTopicIds.length
-      ? await this.prisma.topic.findMany({
+      ? await this.prisma.subject.findMany({
           where: { id: { in: allTopicIds } },
           select: { id: true, name: true },
         })
@@ -533,7 +569,7 @@ export class PracticeSessionsService {
 
     return sessions.map((s) => ({
       ...s,
-      topicNames: s.topicIds.map((id) => topicMap.get(id)).filter(Boolean) as string[],
+      topicNames: s.subjectIds.map((id) => topicMap.get(id)).filter(Boolean) as string[],
     }));
   }
 
@@ -686,13 +722,13 @@ export class PracticeSessionsService {
       mode: session.mode,
       totalQuestions: session.totalQuestions,
       timeLimitMins: session.timeLimitMins,
-      topicIds: session.topicIds,
+      subjectIds: session.subjectIds,
     });
 
     // Resolve topic names for summary
     const topicIds = Array.from(byTopic.keys()).filter((t) => t !== 'unknown');
     const topics = topicIds.length
-      ? await this.prisma.topic.findMany({
+      ? await this.prisma.subject.findMany({
           where: { id: { in: topicIds } },
           select: { id: true, name: true },
         })
@@ -731,11 +767,17 @@ export class PracticeSessionsService {
    *  - Order: EASY → MEDIUM → HARD (lộ trình dễ → khó), shuffle within each tier.
    */
   private async pickQuestions(args: {
-    topicIds: string[];
+    subjectIds: string[];
+    /**
+     * Optional chapter override. Nếu length > 0, pool sẽ chỉ lấy từ các chapter này
+     * (DEC-13 hierarchical rule). Nếu rỗng, fall back về subjectIds.
+     */
+    chapterIds?: string[];
     mix: DifficultyMixDto;
     total: number;
-  }): Promise<Question[]> {
-    const { topicIds, mix, total } = args;
+  }): Promise<QuestionWithChapter[]> {
+    const { subjectIds: topicIds, chapterIds, mix, total } = args;
+    const useChapter = chapterIds && chapterIds.length > 0;
 
     // Target count per difficulty (rounded)
     const targets: Record<QuestionDifficulty, number> = {
@@ -759,35 +801,42 @@ export class PracticeSessionsService {
     }
 
     // Fetch by tier
-    const fetched: Question[] = [];
+    const fetched: QuestionWithChapter[] = [];
     const usedIds = new Set<string>();
     const tiers: QuestionDifficulty[] = ['EASY', 'MEDIUM', 'HARD'];
+
+    // topicId column dropped — filter qua chapter.subjectId chain
+    const scopeFilter: Prisma.QuestionWhereInput = useChapter
+      ? { chapterId: { in: chapterIds! } }
+      : { chapter: { subjectId: { in: topicIds } } };
 
     for (const tier of tiers) {
       const need = targets[tier];
       if (need <= 0) continue;
       const pool = await this.prisma.question.findMany({
         where: {
-          topicId: { in: topicIds },
+          ...scopeFilter,
           difficulty: tier,
           // Prefer questions có correctAnswer (auto-gradable)
           correctAnswer: { not: Prisma.JsonNull },
           NOT: { id: { in: Array.from(usedIds) } },
         },
-        take: 200,  // Random N from a sample of 200
+        include: { chapter: { select: { subjectId: true } } },
+        take: 200,
       });
       const picked = shuffle(pool).slice(0, need);
       picked.forEach((q) => usedIds.add(q.id));
       fetched.push(...picked);
     }
 
-    // If still short — fill from any remaining topic + difficulty
+    // If still short — fill from any remaining topic/chapter
     if (fetched.length < total) {
       const more = await this.prisma.question.findMany({
         where: {
-          topicId: { in: topicIds },
+          ...scopeFilter,
           NOT: { id: { in: Array.from(usedIds) } },
         },
+        include: { chapter: { select: { subjectId: true } } },
         take: total - fetched.length + 20,
       });
       const filler = shuffle(more).slice(0, total - fetched.length);
@@ -795,7 +844,7 @@ export class PracticeSessionsService {
     }
 
     // Order tier by tier (easy → medium → hard) + shuffle within
-    const ordered: Question[] = [];
+    const ordered: QuestionWithChapter[] = [];
     for (const tier of tiers) {
       const inTier = fetched.filter((q) => q.difficulty === tier);
       ordered.push(...shuffle(inTier));
@@ -811,7 +860,7 @@ export class PracticeSessionsService {
     id: string;
     userId: string;
     mode: PracticeMode;
-    topicIds: string[];
+    subjectIds: string[];
     difficultyMix: Prisma.JsonValue;
     timeLimitMins: number | null;
     revealAnswers: boolean;
@@ -836,7 +885,7 @@ export class PracticeSessionsService {
     return {
       id: session.id,
       mode: session.mode,
-      topicIds: session.topicIds,
+      subjectIds: session.subjectIds,
       difficultyMix: session.difficultyMix,
       timeLimitMins: session.timeLimitMins,
       revealAnswers: session.revealAnswers,

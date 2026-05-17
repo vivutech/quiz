@@ -64,7 +64,7 @@ const QUEST_META: Record<
   NEW_TOPIC: {
     icon: '🌟',
     color: '#8b5cf6',
-    cta: 'Khám phá chủ đề',
+    cta: 'Khám phá môn học',
     href: '/learn/practice/setup',
   },
   STREAK_KEEP: {

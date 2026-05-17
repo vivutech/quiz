@@ -4,7 +4,7 @@ import { QuestionsController } from './questions.controller';
 import { QuestionsService } from './questions.service';
 
 @Module({
-  // ExamsModule export `ExamTopicStatsService` — QuestionsService cần để
+  // ExamsModule export `ExamSubjectStatsService` — QuestionsService cần để
   // trigger recompute khi câu hỏi đổi topicId (Phase A).
   imports: [ExamsModule],
   controllers: [QuestionsController],

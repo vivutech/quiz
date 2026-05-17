@@ -8,7 +8,7 @@ export type AuthUser = {
   permissions?: string[];
   fullName: string;
   status: string;
-  departmentId: string | null;
+  courseId: string | null;
 };
 
 export const CurrentUser = createParamDecorator((data: keyof AuthUser | undefined, ctx: ExecutionContext) => {

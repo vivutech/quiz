@@ -129,7 +129,7 @@ export class DailyQuestsService {
     mode: PracticeMode;
     totalQuestions: number;
     timeLimitMins: number | null;
-    topicIds: string[];
+    subjectIds: string[];
   }): Promise<Array<{ type: DailyQuestType; rewardXp: number; title: string }>> {
     const today = todayDateOnly();
     await this.getTodayQuests(args.userId);
@@ -144,13 +144,13 @@ export class DailyQuestsService {
     }
 
     // NEW_TOPIC: kiểm tra trong 7 ngày qua user đã ôn topic này chưa
-    if (args.topicIds.length > 0) {
+    if (args.subjectIds.length > 0) {
       const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
       const prior = await this.prisma.practiceSession.findFirst({
         where: {
           userId: args.userId,
           startedAt: { gte: sevenDaysAgo, lt: today },
-          topicIds: { hasSome: args.topicIds },
+          subjectIds: { hasSome: args.subjectIds },
         },
         select: { id: true },
       });

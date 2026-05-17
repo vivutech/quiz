@@ -4,7 +4,7 @@ export type LeaderboardEntry = {
   rank: number;
   userId: string;
   fullName: string;
-  departmentName: string | null;
+  courseName: string | null;
   score: number;
   completedAttempts?: number;
   correctRate?: number;

@@ -281,7 +281,7 @@ export default function ExamsPage() {
               <HeartFilled />
             </span>
             <span className="mxQuickFilterText">
-              <span className="mxQuickFilterLabel">Chủ đề tôi theo dõi</span>
+              <span className="mxQuickFilterLabel">Môn học tôi theo dõi</span>
               <span className="mxQuickFilterCount">
                 {followedCount == null
                   ? <Spin size="small" />
@@ -326,7 +326,7 @@ export default function ExamsPage() {
             className={`mxQuickFilterPill${mixedOnly ? ' mxQuickFilterPill--active' : ''}`}
             aria-pressed={mixedOnly}
             onClick={() => setMixedOnly((v) => !v)}
-            title="Đề có nội dung trải đều nhiều chủ đề (không topic nào ≥ 40%)"
+            title="Đề có nội dung trải đều nhiều môn học (không topic nào ≥ 40%)"
           >
             <span className="mxQuickFilterIcon" style={{ background: 'rgba(124,58,237,0.10)', color: '#7c3aed' }}>
               <AppstoreOutlined />
@@ -406,7 +406,7 @@ export default function ExamsPage() {
           {filtered.length === sourceList.length
             ? `${sourceList.length} đề thi`
             : `${filtered.length} / ${sourceList.length} đề thi`}
-          {followedOnly && ' · Chủ đề tôi theo dõi'}
+          {followedOnly && ' · Môn học tôi theo dõi'}
           {/* Quick-pill hints: nếu nhiều pill active thì ghép bằng " hoặc " (OR) */}
           {(() => {
             const active = [
@@ -448,7 +448,7 @@ export default function ExamsPage() {
             description={
               sourceList.length === 0
                 ? followedOnly
-                  ? 'Chưa có đề thi cho chủ đề bạn theo dõi.'
+                  ? 'Chưa có đề thi cho môn học bạn theo dõi.'
                   : 'Chưa có đề thi thử nào được xuất bản.'
                 : 'Không tìm thấy đề thi phù hợp với bộ lọc hiện tại.'
             }

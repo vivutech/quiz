@@ -14,6 +14,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ExamAttemptsService } from '../exam-attempts/exam-attempts.service';
+import { ExamCompositionService } from '../exams/exam-composition.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { CreateContestDto } from './dto/create-contest.dto';
@@ -40,16 +41,17 @@ export class ContestsService {
     private readonly prisma: PrismaService,
     private readonly examAttempts: ExamAttemptsService,
     private readonly notifications: NotificationsService,
+    private readonly examComposition: ExamCompositionService,
   ) {}
 
   // ─── Helpers ─────────────────────────────────────────
 
-  private async assertDepartmentIdsExist(ids: string[]) {
+  private async assertCourseIdsExist(ids: string[]) {
     if (!ids.length) return;
     const uniq = [...new Set(ids)];
-    const n = await this.prisma.department.count({ where: { id: { in: uniq } } });
+    const n = await this.prisma.course.count({ where: { id: { in: uniq } } });
     if (n !== uniq.length) {
-      throw new BadRequestException('Một hoặc nhiều đơn vị không tồn tại');
+      throw new BadRequestException('Một hoặc nhiều khoá học không tồn tại');
     }
   }
 
@@ -122,12 +124,16 @@ export class ContestsService {
       orderBy: [{ startAt: 'desc' }, { updatedAt: 'desc' }],
       include: {
         createdBy: { select: { id: true, fullName: true, email: true } },
-        internalExam: { select: { _count: { select: { examQuestions: true } } } },
+        internalExam: { select: { id: true } },
       },
     });
+    // Phase X — questionCount = expectedQuestionCount (count theo mode mỗi
+    // section, không phải _count.examQuestions). Bulk fetch để tránh N+1.
+    const examIds = rows.map((r) => r.internalExam?.id).filter(Boolean) as string[];
+    const counts = await this.examComposition.expectedQuestionCountBulk(examIds);
     return rows.map((r) => ({
       ...r,
-      questionCount: r.internalExam?._count.examQuestions ?? 0,
+      questionCount: r.internalExam ? counts.get(r.internalExam.id) ?? 0 : 0,
     }));
   }
 
@@ -137,20 +143,15 @@ export class ContestsService {
       include: {
         createdBy: { select: { id: true, fullName: true, email: true } },
         internalExam: {
-          select: {
-            id: true,
-            timeLimitMins: true,
-            displayMode: true,
-            _count: { select: { examQuestions: true } },
-          },
+          select: { id: true, timeLimitMins: true, displayMode: true },
         },
       },
     });
     if (!row) throw new NotFoundException('Không tìm thấy cuộc thi');
-    return {
-      ...row,
-      questionCount: row.internalExam?._count.examQuestions ?? 0,
-    };
+    const questionCount = row.internalExam
+      ? await this.examComposition.expectedQuestionCount(row.internalExam.id)
+      : 0;
+    return { ...row, questionCount };
   }
 
   async create(dto: CreateContestDto, createdById: string) {
@@ -159,8 +160,8 @@ export class ContestsService {
     this.assertTimeWindow(startAt, endAt);
     this.assertLevelRange(dto.minLevel, dto.maxLevel);
 
-    const deptIds = [...new Set(dto.departmentIds ?? [])];
-    await this.assertDepartmentIdsExist(deptIds);
+    const courseIds = [...new Set(dto.courseIds ?? [])];
+    await this.assertCourseIdsExist(courseIds);
 
     const timeLimitMins = dto.timeLimitMins ?? null;
     const displayMode = dto.displayMode ?? ExamDisplayMode.ONE_BY_ONE;
@@ -177,7 +178,7 @@ export class ContestsService {
           endAt,
           minLevel: dto.minLevel ?? null,
           maxLevel: dto.maxLevel ?? null,
-          departmentIds: deptIds,
+          courseIds: courseIds,
           maxAttemptsPerUser: dto.maxAttemptsPerUser ?? null,
           pickMode: dto.pickMode ?? 'FIXED',
           leaderboardEnabled: dto.leaderboardEnabled ?? true,
@@ -225,12 +226,7 @@ export class ContestsService {
         include: {
           createdBy: { select: { id: true, fullName: true, email: true } },
           internalExam: {
-            select: {
-              id: true,
-              timeLimitMins: true,
-              displayMode: true,
-              _count: { select: { examQuestions: true } },
-            },
+            select: { id: true, timeLimitMins: true, displayMode: true },
           },
         },
       });
@@ -252,8 +248,8 @@ export class ContestsService {
     const maxLevel = dto.maxLevel === undefined ? before.maxLevel : dto.maxLevel;
     this.assertLevelRange(minLevel, maxLevel);
 
-    if (dto.departmentIds !== undefined) {
-      await this.assertDepartmentIdsExist(dto.departmentIds);
+    if (dto.courseIds !== undefined) {
+      await this.assertCourseIdsExist(dto.courseIds);
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -269,7 +265,7 @@ export class ContestsService {
         endAt: dto.endAt ? new Date(dto.endAt) : undefined,
         minLevel: dto.minLevel,
         maxLevel: dto.maxLevel,
-        departmentIds: dto.departmentIds,
+        courseIds: dto.courseIds,
         maxAttemptsPerUser: dto.maxAttemptsPerUser,
         pickMode: dto.pickMode,
         leaderboardEnabled: dto.leaderboardEnabled,
@@ -315,12 +311,7 @@ export class ContestsService {
         include: {
           createdBy: { select: { id: true, fullName: true, email: true } },
           internalExam: {
-            select: {
-              id: true,
-              timeLimitMins: true,
-              displayMode: true,
-              _count: { select: { examQuestions: true } },
-            },
+            select: { id: true, timeLimitMins: true, displayMode: true },
           },
         },
       });
@@ -392,17 +383,23 @@ export class ContestsService {
             content: true,
             type: true,
             difficulty: true,
-            topic: { select: { id: true, name: true } },
+            // subject derive qua chapter chain
+            chapter: { select: { subject: { select: { id: true, name: true } } } },
           },
         },
       },
     });
-    return slots.map((s) => ({
-      id: s.id,
-      orderIndex: s.orderIndex,
-      points: s.points.toString(),
-      question: s.question,
-    }));
+    return slots.map((s) => {
+      const q = s.question as any;
+      const subject = q?.chapter?.subject ?? null;
+      const flatQuestion = q ? { ...q, subject, chapter: undefined } : null;
+      return {
+        id: s.id,
+        orderIndex: s.orderIndex,
+        points: s.points.toString(),
+        question: flatQuestion,
+      };
+    });
   }
 
   async addQuestions(
@@ -520,18 +517,8 @@ export class ContestsService {
       },
       orderBy: { startAt: 'asc' },
       include: {
-        internalExam: {
-          select: {
-            id: true,
-            timeLimitMins: true,
-            _count: { select: { examQuestions: true } },
-          },
-        },
-        _count: {
-          select: {
-            registrations: { where: { cancelledAt: null } },
-          },
-        },
+        internalExam: { select: { id: true, timeLimitMins: true } },
+        _count: { select: { registrations: { where: { cancelledAt: null } } } },
         registrations: {
           where: { userId: user.id, cancelledAt: null },
           select: { id: true },
@@ -540,17 +527,23 @@ export class ContestsService {
       },
     });
 
+    // Phase X — bulk count theo mode, sau đó filter "có ≥1 câu" + map shape.
+    const examIds = rows.map((c) => c.internalExam?.id).filter(Boolean) as string[];
+    const counts = await this.examComposition.expectedQuestionCountBulk(examIds);
+    const getCount = (c: (typeof rows)[number]) =>
+      c.internalExam ? counts.get(c.internalExam.id) ?? 0 : 0;
+
     const filtered = rows.filter((c) => {
       if (opts.level != null) {
         if (c.minLevel != null && opts.level < c.minLevel) return false;
         if (c.maxLevel != null && opts.level > c.maxLevel) return false;
       }
-      if (c.departmentIds && c.departmentIds.length > 0) {
-        if (!user.departmentId) return false;
-        if (!c.departmentIds.includes(user.departmentId)) return false;
+      if (c.courseIds && c.courseIds.length > 0) {
+        if (!user.courseId) return false;
+        if (!c.courseIds.includes(user.courseId)) return false;
       }
       // Bỏ qua cuộc thi chưa có câu hỏi (dữ liệu hỏng / chưa sẵn sàng).
-      if ((c.internalExam?._count.examQuestions ?? 0) === 0) return false;
+      if (getCount(c) === 0) return false;
       return true;
     });
 
@@ -570,7 +563,7 @@ export class ContestsService {
       showRegistrants: c.showRegistrants,
       registerDeadline: c.registerDeadline,
       timeLimitMins: c.timeLimitMins ?? c.internalExam?.timeLimitMins ?? null,
-      questionCount: c.internalExam?._count.examQuestions ?? 0,
+      questionCount: getCount(c),
       registrantCount: c._count.registrations,
       isRegistered: (c.registrations?.length ?? 0) > 0,
     });
@@ -609,10 +602,10 @@ export class ContestsService {
         throw new BadRequestException('Cuộc thi đã kết thúc');
       }
       if (
-        contest.departmentIds.length > 0 &&
-        (!user.departmentId || !contest.departmentIds.includes(user.departmentId))
+        contest.courseIds.length > 0 &&
+        (!user.courseId || !contest.courseIds.includes(user.courseId))
       ) {
-        throw new ForbiddenException('Bạn không thuộc đơn vị được phép tham gia');
+        throw new ForbiddenException('Bạn không thuộc khoá học được phép tham gia');
       }
     }
     if (!contest.internalExam) {
@@ -654,10 +647,10 @@ export class ContestsService {
       throw new BadRequestException('Đã quá hạn ghi danh');
     }
     if (
-      contest.departmentIds.length > 0 &&
-      (!user.departmentId || !contest.departmentIds.includes(user.departmentId))
+      contest.courseIds.length > 0 &&
+      (!user.courseId || !contest.courseIds.includes(user.courseId))
     ) {
-      throw new ForbiddenException('Bạn không thuộc đơn vị được phép tham gia');
+      throw new ForbiddenException('Bạn không thuộc khoá học được phép tham gia');
     }
     return contest;
   }
@@ -743,20 +736,13 @@ export class ContestsService {
       },
       orderBy: { startAt: 'desc' },
       include: {
-        internalExam: {
-          select: {
-            id: true,
-            timeLimitMins: true,
-            _count: { select: { examQuestions: true } },
-          },
-        },
-        _count: {
-          select: {
-            registrations: { where: { cancelledAt: null } },
-          },
-        },
+        internalExam: { select: { id: true, timeLimitMins: true } },
+        _count: { select: { registrations: { where: { cancelledAt: null } } } },
       },
     });
+
+    const examIds = rows.map((c) => c.internalExam?.id).filter(Boolean) as string[];
+    const counts = await this.examComposition.expectedQuestionCountBulk(examIds);
 
     return rows.map((c) => {
       const isOngoing = c.startAt <= now && c.endAt >= now;
@@ -778,7 +764,7 @@ export class ContestsService {
         showRegistrants: c.showRegistrants,
         registerDeadline: c.registerDeadline,
         timeLimitMins: c.timeLimitMins ?? c.internalExam?.timeLimitMins ?? null,
-        questionCount: c.internalExam?._count.examQuestions ?? 0,
+        questionCount: c.internalExam ? counts.get(c.internalExam.id) ?? 0 : 0,
         registrantCount: c._count.registrations,
         isRegistered: true,
         status: isOngoing ? 'ONGOING' : isUpcoming ? 'UPCOMING' : isEnded ? 'ENDED' : 'OTHER',
@@ -794,19 +780,8 @@ export class ContestsService {
     const c = await this.prisma.contest.findUnique({
       where: { id },
       include: {
-        internalExam: {
-          select: {
-            id: true,
-            timeLimitMins: true,
-            displayMode: true,
-            _count: { select: { examQuestions: true } },
-          },
-        },
-        _count: {
-          select: {
-            registrations: { where: { cancelledAt: null } },
-          },
-        },
+        internalExam: { select: { id: true, timeLimitMins: true, displayMode: true } },
+        _count: { select: { registrations: { where: { cancelledAt: null } } } },
         registrations: {
           where: { userId: user.id, cancelledAt: null },
           select: { id: true, registeredAt: true },
@@ -815,12 +790,15 @@ export class ContestsService {
       },
     });
     if (!c) throw new NotFoundException('Không tìm thấy cuộc thi');
+    const questionCount = c.internalExam
+      ? await this.examComposition.expectedQuestionCount(c.internalExam.id)
+      : 0;
     if (c.status !== ContestStatus.PUBLISHED) {
       throw new ForbiddenException('Cuộc thi chưa được mở');
     }
-    if (c.departmentIds && c.departmentIds.length > 0) {
-      if (!user.departmentId || !c.departmentIds.includes(user.departmentId)) {
-        throw new ForbiddenException('Cuộc thi không dành cho phòng ban của bạn');
+    if (c.courseIds && c.courseIds.length > 0) {
+      if (!user.courseId || !c.courseIds.includes(user.courseId)) {
+        throw new ForbiddenException('Cuộc thi không dành cho khoá học của bạn');
       }
     }
     const now = new Date();
@@ -846,7 +824,7 @@ export class ContestsService {
       announceAfterEnd: c.announceAfterEnd,
       rankCriteria: c.rankCriteria,
       timeLimitMins: c.timeLimitMins ?? c.internalExam?.timeLimitMins ?? null,
-      questionCount: c.internalExam?._count.examQuestions ?? 0,
+      questionCount,
       registrantCount: c._count.registrations,
       isRegistered: (c.registrations?.length ?? 0) > 0,
       registeredAt: c.registrations?.[0]?.registeredAt ?? null,
@@ -926,7 +904,7 @@ export class ContestsService {
             id: true,
             fullName: true,
             ...(isAdmin ? { email: true } : {}),
-            department: { select: { id: true, name: true } },
+            course: { select: { id: true, name: true } },
           },
         },
       },

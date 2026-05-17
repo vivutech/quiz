@@ -5,7 +5,9 @@ import {
   DeleteOutlined,
   EditOutlined,
   LoadingOutlined,
+  PartitionOutlined,
   PlusOutlined,
+  QuestionCircleOutlined,
   ReloadOutlined,
   TeamOutlined,
   UploadOutlined,
@@ -23,6 +25,8 @@ import {
   Table,
   Tag,
 } from 'antd';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DashboardListShell } from '@/components/DashboardListShell';
 import { DashboardActionBar } from '@/components/DashboardActionBar';
@@ -33,6 +37,9 @@ import {
   TOPIC_COVER_MAX_BYTES,
   TOPIC_COVER_MIME_ALLOWLIST,
 } from '@/lib/topic-cover';
+import { TopicIcon } from '@/components/TopicIcon';
+import { TopicIconPicker } from '@/components/TopicIconPicker';
+import { ChaptersManager } from '@/components/ChaptersManager';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import type { CategoryRow, TopicRow, TopicStatus } from '@/models';
 
@@ -43,6 +50,7 @@ const STATUS_LABELS: Record<TopicStatus, { label: string; color: string }> = {
 };
 
 export default function TopicsPage() {
+  const router = useRouter();
   const { message } = App.useApp();
   const [rows, setRows] = useState<TopicRow[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
@@ -53,6 +61,9 @@ export default function TopicsPage() {
   const [filterCategoryId, setFilterCategoryId] = useState<string | undefined>();
   const [filterStatus, setFilterStatus] = useState<TopicStatus | undefined>();
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
+
+  // Phase 3 — ChaptersManager drawer state
+  const [chaptersTarget, setChaptersTarget] = useState<TopicRow | null>(null);
 
   // Cover-image state for the edit modal — separate from form values so we
   // can keep the preview URL while the user is still editing other fields.
@@ -119,6 +130,7 @@ export default function TopicsPage() {
         slug: editing.slug ?? '',
         description: editing.description ?? '',
         status: editing.status ?? 'ACTIVE',
+        iconCode: editing.iconCode ?? undefined,
       });
       setCoverUrl(editing.imageUrl ?? null);
     } else {
@@ -211,6 +223,10 @@ export default function TopicsPage() {
       if (coverUrl !== editing.imageUrl) {
         payload.imageUrl = coverUrl ?? '';
       }
+      // iconCode: undefined → bỏ chọn → server clear (gửi "")
+      if (v.iconCode !== undefined || editing.iconCode != null) {
+        payload.iconCode = typeof v.iconCode === 'string' && v.iconCode ? v.iconCode : '';
+      }
     }
     try {
       if (editing) {
@@ -233,7 +249,7 @@ export default function TopicsPage() {
   const onDelete = (r: TopicRow) => {
     const followers = r._count?.followers ?? r.followerCount ?? 0;
     Modal.confirm({
-      title: 'Xóa chủ đề?',
+      title: 'Xóa môn học?',
       content:
         followers > 0
           ? `${r.name} — đang có ${followers} người theo dõi. Cân nhắc đặt status=ARCHIVED thay vì xoá để giữ data lịch sử.`
@@ -251,8 +267,8 @@ export default function TopicsPage() {
     <>
       <DashboardListShell
         icon={<BookOutlined />}
-        title="Chủ đề"
-        description="Chủ đề thuộc một danh mục; dùng khi soạn câu hỏi và gắn với đề thi. Học viên có thể theo dõi để cá nhân hoá nội dung."
+        title="Môn học"
+        description="Môn học thuộc lĩnh vực; dùng khi soạn câu hỏi và gắn với đề thi. Học viên có thể theo dõi để cá nhân hoá nội dung."
         headerExtra={
           <>
             <Button icon={<ReloadOutlined />} onClick={() => load()}>
@@ -260,7 +276,7 @@ export default function TopicsPage() {
             </Button>
             {canWrite ? (
               <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-                Thêm chủ đề
+                Thêm môn học
               </Button>
             ) : null}
           </>
@@ -322,7 +338,7 @@ export default function TopicsPage() {
           pagination={bindAntTablePagination(tablePg, setTablePg, {
             showSizeChanger: true,
             pageSizeOptions: ['12', '24', '48'],
-            showTotal: (total) => `${total} chủ đề`,
+            showTotal: (total) => `${total} môn học`,
           })}
           locale={{
             emptyText: (
@@ -330,8 +346,8 @@ export default function TopicsPage() {
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
                 description={
                   hasFilters
-                    ? 'Không có chủ đề khớp bộ lọc — thử xóa bộ lọc hoặc đổi từ khoá.'
-                    : 'Chưa có chủ đề — nhấn Thêm chủ đề.'
+                    ? 'Không có môn học khớp bộ lọc — thử xóa bộ lọc hoặc đổi từ khoá.'
+                    : 'Chưa có môn học — nhấn Thêm môn học.'
                 }
               />
             ),
@@ -343,6 +359,7 @@ export default function TopicsPage() {
               key: 'cover',
               width: 64,
               render: (_, r) =>
+                // Ưu tiên ảnh cover; fallback icon đại diện; cuối cùng là gạch ngang.
                 r.imageUrl ? (
                   <Avatar
                     shape="square"
@@ -350,6 +367,18 @@ export default function TopicsPage() {
                     src={r.imageUrl}
                     style={{ borderRadius: 8 }}
                   />
+                ) : r.iconCode ? (
+                  <Avatar
+                    shape="square"
+                    size={40}
+                    style={{
+                      background: 'rgba(29,143,207,0.08)',
+                      color: '#1d8fcf',
+                      borderRadius: 8,
+                    }}
+                  >
+                    <TopicIcon code={r.iconCode} size={22} color="#1d8fcf" />
+                  </Avatar>
                 ) : (
                   <Avatar
                     shape="square"
@@ -401,6 +430,47 @@ export default function TopicsPage() {
             {
               title: (
                 <span>
+                  <PartitionOutlined /> Chương
+                </span>
+              ),
+              key: 'chapters',
+              width: 110,
+              align: 'center',
+              sorter: (a, b) => (a._count?.chapters ?? 0) - (b._count?.chapters ?? 0),
+              render: (_, r) => {
+                const n = r._count?.chapters ?? 0;
+                return (
+                  <Link href={`/dashboard/topics/${r.id}`} prefetch={false}>
+                    <Button
+                      size="small"
+                      type="link"
+                      style={{ padding: 0, fontVariantNumeric: 'tabular-nums' }}
+                    >
+                      {n} chương →
+                    </Button>
+                  </Link>
+                );
+              },
+            },
+            {
+              title: (
+                <span>
+                  <QuestionCircleOutlined /> Câu hỏi
+                </span>
+              ),
+              key: 'questions',
+              width: 100,
+              align: 'right',
+              sorter: (a, b) => (a._count?.questions ?? 0) - (b._count?.questions ?? 0),
+              render: (_, r) => (
+                <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {(r._count?.questions ?? 0).toLocaleString('vi-VN')}
+                </span>
+              ),
+            },
+            {
+              title: (
+                <span>
                   <TeamOutlined /> Followers
                 </span>
               ),
@@ -419,7 +489,7 @@ export default function TopicsPage() {
                 );
               },
             },
-            ...(canWrite || canDelete
+            ...(true
               ? [
                   {
                     title: 'Thao tác',
@@ -429,6 +499,13 @@ export default function TopicsPage() {
                     render: (_: unknown, r: TopicRow) => (
                       <DashboardActionBar
                         items={[
+                          {
+                            key: 'detail',
+                            tooltip: 'Vào trang chi tiết môn (chương + câu hỏi)',
+                            icon: <PartitionOutlined style={{ fontSize: 15 }} />,
+                            onClick: () => router.push(`/dashboard/topics/${r.id}`),
+                            tone: 'emerald' as const,
+                          },
                           ...(canWrite
                             ? [
                                 {
@@ -463,7 +540,7 @@ export default function TopicsPage() {
       </DashboardListShell>
 
       <Modal
-        title={editing ? 'Sửa chủ đề' : 'Thêm chủ đề'}
+        title={editing ? 'Sửa môn học' : 'Thêm môn học'}
         open={open}
         onCancel={() => setOpen(false)}
         onOk={onSubmit}
@@ -488,13 +565,13 @@ export default function TopicsPage() {
           </Form.Item>
           <Form.Item
             name="code"
-            label="Mã chủ đề (TOPIC_CODE)"
+            label="Mã môn học (TOPIC_CODE)"
             rules={[
-              { required: true, message: 'Nhập mã chủ đề' },
+              { required: true, message: 'Nhập mã môn học' },
               {
                 validator(_: unknown, value: unknown) {
                   const s = typeof value === 'string' ? value.trim() : '';
-                  if (!s) return Promise.reject(new Error('Nhập mã chủ đề'));
+                  if (!s) return Promise.reject(new Error('Nhập mã môn học'));
                   const n = s.toUpperCase().replace(/\s+/g, '');
                   if (n.length < 2 || n.length > 32) {
                     return Promise.reject(new Error('Độ dài mã: 2–32 ký tự'));
@@ -515,8 +592,8 @@ export default function TopicsPage() {
               allowClear
             />
           </Form.Item>
-          <Form.Item name="name" label="Tên chủ đề" rules={[{ required: true, message: 'Nhập tên' }]}>
-            <Input placeholder="Tên chủ đề" />
+          <Form.Item name="name" label="Tên môn học" rules={[{ required: true, message: 'Nhập tên' }]}>
+            <Input placeholder="Tên môn học" />
           </Form.Item>
 
           {/* Phase 1+ extended fields — only meaningful on update path. */}
@@ -539,13 +616,13 @@ export default function TopicsPage() {
               <Form.Item
                 name="description"
                 label="Mô tả"
-                tooltip="Hiển thị ở picker chọn chủ đề và topic detail page."
+                tooltip="Hiển thị ở picker chọn môn học và topic detail page."
               >
                 <Input.TextArea
                   rows={3}
                   maxLength={2000}
                   showCount
-                  placeholder="Mô tả ngắn về chủ đề (1-3 câu)..."
+                  placeholder="Mô tả ngắn về môn học (1-3 câu)..."
                 />
               </Form.Item>
 
@@ -617,6 +694,14 @@ export default function TopicsPage() {
               </Form.Item>
 
               <Form.Item
+                name="iconCode"
+                label="Icon đại diện"
+                tooltip="Hiển thị inline cho topic (avatar nhỏ trong list/picker). Để trống để dùng emoji 📚 mặc định."
+              >
+                <TopicIconPicker />
+              </Form.Item>
+
+              <Form.Item
                 name="status"
                 label="Trạng thái"
                 tooltip="ACTIVE: hiển thị mọi nơi · HIDDEN: ẩn khỏi picker (deep-link vẫn hoạt động) · ARCHIVED: ẩn hoàn toàn + force-unfollow tất cả followers."
@@ -633,6 +718,16 @@ export default function TopicsPage() {
           )}
         </Form>
       </Modal>
+
+      {/* Phase 3 — Chapters drawer */}
+      {chaptersTarget && (
+        <ChaptersManager
+          open={!!chaptersTarget}
+          onClose={() => setChaptersTarget(null)}
+          subjectId={chaptersTarget.id}
+          subjectName={chaptersTarget.name}
+        />
+      )}
     </>
   );
 }

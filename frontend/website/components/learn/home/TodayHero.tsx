@@ -158,7 +158,7 @@ function pickAction(state: TodayHeroInput): ActionShape {
   return {
     eyebrow: 'GỢI Ý',
     title: 'Tạo phiên ôn 10 câu',
-    description: 'Chọn chủ đề bạn quan tâm và bắt đầu — chấm ngay từng câu, có giải thích.',
+    description: 'Chọn môn học bạn quan tâm và bắt đầu — chấm ngay từng câu, có giải thích.',
     cta: {
       label: 'Tạo phiên',
       href: '/learn/practice/setup?totalQuestions=10',

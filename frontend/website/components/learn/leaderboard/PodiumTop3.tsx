@@ -81,7 +81,7 @@ function PodiumSlot({
               {entry.fullName}
             </div>
             <div style={{ fontSize: 11, color: 'rgba(0,0,0,0.45)', marginTop: -3 }}>
-              {entry.departmentName ?? '—'}
+              {entry.courseName ?? '—'}
             </div>
             <div
               style={{

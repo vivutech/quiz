@@ -12,7 +12,7 @@ function canViewOtherProfile(viewer: AuthUser, targetUserId: string): boolean {
   return p.has('users:read') || p.has('attempts:read') || p.has('grading:read');
 }
 
-function canViewDepartmentAnalytics(viewer: AuthUser): boolean {
+function canViewCourseAnalytics(viewer: AuthUser): boolean {
   const p = new Set((viewer.permissions ?? []).map(String));
   return p.has('departments:read') || p.has('attempts:read') || p.has('users:read') || p.has('grading:read');
 }
@@ -83,17 +83,32 @@ export class LearningProfileController {
   }
 
   @Get('departments/:departmentId/overview')
-  @ApiOperation({ summary: 'Tổng quan phân tích học tập theo đơn vị (?days=7|30|90&examId=...)' })
+  @ApiOperation({ summary: 'Tổng quan phân tích học tập theo khoá học (?days=7|30|90&examId=...) — alias backward-compat' })
   getDepartmentOverview(
     @Param('departmentId', ParseUUIDPipe) departmentId: string,
     @Query('days') days: string | undefined,
     @Query('examId') examId: string | undefined,
     @CurrentUser() user: AuthUser,
   ) {
-    if (!canViewDepartmentAnalytics(user)) {
-      throw new ForbiddenException('Không có quyền xem thống kê theo đơn vị');
+    if (!canViewCourseAnalytics(user)) {
+      throw new ForbiddenException('Không có quyền xem thống kê theo khoá học');
     }
     const d = days ? Number(days) : 30;
-    return this.learning.getDepartmentOverview(departmentId, d, examId);
+    return this.learning.getCourseOverview(departmentId, d, examId);
+  }
+
+  @Get('courses/:courseId/overview')
+  @ApiOperation({ summary: 'Tổng quan phân tích học tập theo khoá học (?days=7|30|90&examId=...)' })
+  getCourseOverview(
+    @Param('courseId', ParseUUIDPipe) courseId: string,
+    @Query('days') days: string | undefined,
+    @Query('examId') examId: string | undefined,
+    @CurrentUser() user: AuthUser,
+  ) {
+    if (!canViewCourseAnalytics(user)) {
+      throw new ForbiddenException('Không có quyền xem thống kê theo khoá học');
+    }
+    const d = days ? Number(days) : 30;
+    return this.learning.getCourseOverview(courseId, d, examId);
   }
 }

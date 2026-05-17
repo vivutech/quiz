@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, TopicStatus } from '@prisma/client';
+import { Prisma, SubjectStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CompleteOnboardingDto } from './dto/complete-onboarding.dto';
 import { CreateTopicDto } from './dto/create-topic.dto';
@@ -11,27 +11,41 @@ import { findUniqueSlug } from './utils/slug';
 export class TopicsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  findAll(categoryId?: string) {
-    return this.prisma.topic.findMany({
+  /**
+   * Phase 5b helper — Subject không còn relation `questions` (drop topicId).
+   * Aggregate _count.questions trong app layer từ chapters[]._count.questions.
+   */
+  private withQuestionCount<T extends { _count: { chapters: number; followers: number } } & { chapters: Array<{ _count: { questions: number } }> }>(row: T) {
+    const qCount = row.chapters.reduce((sum, ch) => sum + (ch._count?.questions ?? 0), 0);
+    const { chapters: _chapters, ...rest } = row;
+    return { ...rest, _count: { ...row._count, questions: qCount } };
+  }
+
+  async findAll(categoryId?: string) {
+    const rows = await this.prisma.subject.findMany({
       where: categoryId ? { categoryId } : undefined,
       orderBy: { name: 'asc' },
       include: {
         category: { select: { id: true, name: true } },
-        _count: { select: { followers: true } },
+        _count: { select: { followers: true, chapters: true } },
+        chapters: { select: { _count: { select: { questions: true } } } },
       },
     });
+    return rows.map((r) => this.withQuestionCount(r));
   }
 
   async findOne(id: string) {
-    const row = await this.prisma.topic.findUnique({
+    const row = await this.prisma.subject.findUnique({
       where: { id },
+      // �� count.questions tổng hợp từ chapters[]._count.questions (app layer)
       include: {
         category: { select: { id: true, name: true } },
-        _count: { select: { followers: true } },
+        _count: { select: { followers: true, chapters: true } },
+        chapters: { select: { _count: { select: { questions: true } } } },
       },
     });
-    if (!row) throw new NotFoundException('Kh\u00f4ng t\u00ecm th\u1ea5y ch\u1ee7 \u0111\u1ec1');
-    return row;
+    if (!row) throw new NotFoundException('Kh\u00f4ng t\u00ecm th\u1ea5y m\u00f4n h\u1ecdc');
+    return this.withQuestionCount(row);
   }
 
   async create(dto: CreateTopicDto) {
@@ -42,7 +56,7 @@ export class TopicsService {
     // (the migration's backfill only handled pre-existing rows).
     const slug = await findUniqueSlug(this.prisma, name);
     try {
-      return await this.prisma.topic.create({
+      return await this.prisma.subject.create({
         data: {
           categoryId: dto.categoryId,
           name,
@@ -73,7 +87,7 @@ export class TopicsService {
 
   async update(id: string, dto: UpdateTopicDto) {
     const before = await this.findOne(id);
-    const data: Prisma.TopicUpdateInput = {};
+    const data: Prisma.SubjectUpdateInput = {};
     if (dto.name !== undefined) data.name = dto.name.trim();
     if (dto.categoryId !== undefined) data.category = { connect: { id: dto.categoryId } };
     if (dto.code !== undefined) {
@@ -125,6 +139,11 @@ export class TopicsService {
     if (dto.status !== undefined) {
       data.status = dto.status;
     }
+    if (dto.iconCode !== undefined) {
+      // Empty string "" → clear (back to emoji fallback). Trim to be safe.
+      const trimmed = (dto.iconCode || '').trim();
+      data.iconCode = trimmed === '' ? null : trimmed;
+    }
 
     // Detect ARCHIVED transition \u2014 when admin archives a topic we MUST
     // force-unfollow every existing follower (per plan \u00a7A.5 / Q4) so the
@@ -136,8 +155,8 @@ export class TopicsService {
     try {
       if (goingArchived) {
         const [, updated] = await this.prisma.$transaction([
-          this.prisma.userTopicFollow.deleteMany({ where: { topicId: id } }),
-          this.prisma.topic.update({
+          this.prisma.userSubjectFollow.deleteMany({ where: { subjectId: id } }),
+          this.prisma.subject.update({
             where: { id },
             data: { ...data, followerCount: 0 },
             include: {
@@ -148,7 +167,7 @@ export class TopicsService {
         ]);
         return updated;
       }
-      return await this.prisma.topic.update({
+      return await this.prisma.subject.update({
         where: { id },
         data,
         include: {
@@ -175,7 +194,7 @@ export class TopicsService {
 
   async remove(id: string) {
     await this.findOne(id);
-    return this.prisma.topic.delete({ where: { id } });
+    return this.prisma.subject.delete({ where: { id } });
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -195,10 +214,10 @@ export class TopicsService {
     const pageSize = query.pageSize ?? 50;
     const sort = query.sort ?? TopicSortKey.POPULAR;
 
-    const where: Prisma.TopicWhereInput = {
-      status: TopicStatus.ACTIVE,
-      // Hide topics with no questions — they have no useful content yet.
-      questions: { some: {} },
+    const where: Prisma.SubjectWhereInput = {
+      status: SubjectStatus.ACTIVE,
+      // Subject.questions back-relation removed — filter qua chapters chain
+      chapters: { some: { questions: { some: {} } } },
     };
     if (query.categoryId) where.categoryId = query.categoryId;
     if (query.q && query.q.trim() !== '') {
@@ -208,7 +227,7 @@ export class TopicsService {
       where.followers = { some: { userId } };
     }
 
-    const orderBy: Prisma.TopicOrderByWithRelationInput =
+    const orderBy: Prisma.SubjectOrderByWithRelationInput =
       sort === TopicSortKey.NAME
         ? { name: 'asc' }
         : sort === TopicSortKey.NEWEST
@@ -216,14 +235,14 @@ export class TopicsService {
           : { followerCount: 'desc' };
 
     const [items, total] = await this.prisma.$transaction([
-      this.prisma.topic.findMany({
+      this.prisma.subject.findMany({
         where,
         orderBy,
         skip: (page - 1) * pageSize,
         take: pageSize,
         select: this.publicSelect(userId),
       }),
-      this.prisma.topic.count({ where }),
+      this.prisma.subject.count({ where }),
     ]);
 
     return {
@@ -240,12 +259,12 @@ export class TopicsService {
    * even though it's hidden from public lists); ARCHIVED → 404.
    */
   async getBySlugForLearners(slug: string, userId: string | null) {
-    const t = await this.prisma.topic.findUnique({
+    const t = await this.prisma.subject.findUnique({
       where: { slug },
       select: this.publicSelect(userId),
     });
     if (!t) throw new NotFoundException('Không tìm thấy chủ đề');
-    if (t.status === TopicStatus.ARCHIVED) {
+    if (t.status === SubjectStatus.ARCHIVED) {
       throw new NotFoundException('Không tìm thấy chủ đề');
     }
     return this.shape(t, userId);
@@ -260,51 +279,51 @@ export class TopicsService {
   async resolveLearnerTopicBySlug(
     slug: string,
   ): Promise<{ id: string; name: string }> {
-    const t = await this.prisma.topic.findUnique({
+    const t = await this.prisma.subject.findUnique({
       where: { slug },
       select: { id: true, name: true, status: true },
     });
-    if (!t || t.status === TopicStatus.ARCHIVED) {
+    if (!t || t.status === SubjectStatus.ARCHIVED) {
       throw new NotFoundException('Không tìm thấy chủ đề');
     }
     return { id: t.id, name: t.name };
   }
 
   async listMyFollowed(userId: string) {
-    const rows = await this.prisma.userTopicFollow.findMany({
+    const rows = await this.prisma.userSubjectFollow.findMany({
       where: { userId },
       orderBy: { createdAt: 'asc' },
       select: {
         createdAt: true,
-        topic: { select: this.publicSelect(userId) },
+        subject: { select: this.publicSelect(userId) },
       },
     });
     return rows.map((r) => ({
-      ...this.shape(r.topic, userId),
+      ...this.shape(r.subject, userId),
       followedAt: r.createdAt,
     }));
   }
 
   /** Idempotent follow. Re-follow is a no-op (no double-counting). */
   async follow(userId: string, topicId: string) {
-    const t = await this.prisma.topic.findUnique({
+    const t = await this.prisma.subject.findUnique({
       where: { id: topicId },
       select: { id: true, status: true },
     });
     if (!t) throw new NotFoundException('Không tìm thấy chủ đề');
-    if (t.status === TopicStatus.ARCHIVED) {
+    if (t.status === SubjectStatus.ARCHIVED) {
       throw new BadRequestException('Chủ đề đã ngừng hoạt động');
     }
 
-    const existing = await this.prisma.userTopicFollow.findUnique({
-      where: { userId_topicId: { userId, topicId } },
+    const existing = await this.prisma.userSubjectFollow.findUnique({
+      where: { userId_subjectId: { userId, subjectId: topicId } },
       select: { userId: true },
     });
     if (existing) return { followed: true, alreadyFollowing: true };
 
     await this.prisma.$transaction([
-      this.prisma.userTopicFollow.create({ data: { userId, topicId } }),
-      this.prisma.topic.update({
+      this.prisma.userSubjectFollow.create({ data: { userId, subjectId: topicId } }),
+      this.prisma.subject.update({
         where: { id: topicId },
         data: { followerCount: { increment: 1 } },
       }),
@@ -314,17 +333,17 @@ export class TopicsService {
 
   /** Idempotent unfollow. Already-unfollowed is a no-op (no negative count). */
   async unfollow(userId: string, topicId: string) {
-    const existing = await this.prisma.userTopicFollow.findUnique({
-      where: { userId_topicId: { userId, topicId } },
+    const existing = await this.prisma.userSubjectFollow.findUnique({
+      where: { userId_subjectId: { userId, subjectId: topicId } },
       select: { userId: true },
     });
     if (!existing) return { followed: false, alreadyUnfollowed: true };
 
     await this.prisma.$transaction([
-      this.prisma.userTopicFollow.delete({
-        where: { userId_topicId: { userId, topicId } },
+      this.prisma.userSubjectFollow.delete({
+        where: { userId_subjectId: { userId, subjectId: topicId } },
       }),
-      this.prisma.topic.update({
+      this.prisma.subject.update({
         where: { id: topicId },
         data: { followerCount: { decrement: 1 } },
       }),
@@ -351,24 +370,24 @@ export class TopicsService {
    * leaves no inconsistent state.
    */
   async completeOnboarding(userId: string, dto: CompleteOnboardingDto) {
-    const ids = Array.from(new Set(dto.topicIds));
+    const ids = Array.from(new Set(dto.subjectIds));
     if (ids.length < 3) {
       throw new BadRequestException('Phải chọn tối thiểu 3 chủ đề');
     }
 
-    const topics = await this.prisma.topic.findMany({
-      where: { id: { in: ids }, status: TopicStatus.ACTIVE },
+    const topics = await this.prisma.subject.findMany({
+      where: { id: { in: ids }, status: SubjectStatus.ACTIVE },
       select: { id: true },
     });
     if (topics.length !== ids.length) {
       throw new BadRequestException('Một hoặc nhiều chủ đề không hợp lệ');
     }
 
-    const existing = await this.prisma.userTopicFollow.findMany({
-      where: { userId, topicId: { in: ids } },
-      select: { topicId: true },
+    const existing = await this.prisma.userSubjectFollow.findMany({
+      where: { userId, subjectId: { in: ids } },
+      select: { subjectId: true },
     });
-    const existingSet = new Set(existing.map((e) => e.topicId));
+    const existingSet = new Set(existing.map((e) => e.subjectId));
     const newIds = ids.filter((id) => !existingSet.has(id));
 
     // When re-running onboarding (existingSet covers all ids), skip the
@@ -376,14 +395,14 @@ export class TopicsService {
     const writes: Prisma.PrismaPromise<unknown>[] = [];
     if (newIds.length > 0) {
       writes.push(
-        this.prisma.userTopicFollow.createMany({
-          data: newIds.map((topicId) => ({ userId, topicId })),
+        this.prisma.userSubjectFollow.createMany({
+          data: newIds.map((id) => ({ userId, subjectId: id })),
           skipDuplicates: true,
         }),
       );
       for (const topicId of newIds) {
         writes.push(
-          this.prisma.topic.update({
+          this.prisma.subject.update({
             where: { id: topicId },
             data: { followerCount: { increment: 1 } },
           }),
@@ -419,12 +438,13 @@ export class TopicsService {
       name: true,
       description: true,
       imageUrl: true,
+      iconCode: true,
       followerCount: true,
       status: true,
       categoryId: true,
       category: { select: { id: true, name: true } },
       createdAt: true,
-    } satisfies Prisma.TopicSelect;
+    } satisfies Prisma.SubjectSelect;
     if (!userId) return base;
     return {
       ...base,
@@ -433,7 +453,7 @@ export class TopicsService {
         take: 1,
         select: { userId: true },
       },
-    } satisfies Prisma.TopicSelect;
+    } satisfies Prisma.SubjectSelect;
   }
 
   /**

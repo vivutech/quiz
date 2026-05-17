@@ -73,12 +73,12 @@ export class CreateContestDto {
   @Min(1)
   maxLevel?: number;
 
-  @ApiPropertyOptional({ type: [String], description: 'Đơn vị được phép tham gia (rỗng = tất cả)' })
+  @ApiPropertyOptional({ type: [String], description: 'Khoá học được phép tham gia (rỗng = tất cả)' })
   @IsOptional()
   @IsArray()
   @ArrayUnique()
   @IsUUID('4', { each: true })
-  departmentIds?: string[];
+  courseIds?: string[];
 
   @ApiPropertyOptional({ description: 'Số lượt tham gia tối đa / user (null = không giới hạn)' })
   @IsOptional()

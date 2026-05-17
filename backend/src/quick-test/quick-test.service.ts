@@ -201,7 +201,7 @@ export class QuickTestService {
    * Fallback nếu user chưa có lịch sử:
    *  - Random 5 câu EASY/MEDIUM từ ngân hàng câu hỏi
    */
-  private async pickQuickTestQuestions(userId: string): Promise<Question[]> {
+  private async pickQuickTestQuestions(userId: string): Promise<Array<Question & { chapter: { subjectId: string } | null }>> {
     const since = new Date(Date.now() - HISTORY_WINDOW_DAYS * 24 * 60 * 60 * 1000);
 
     // 1. Aggregate stats per topic từ practice session questions trong 30d
@@ -216,30 +216,30 @@ export class QuickTestService {
       },
     });
 
-    const topicStats = new Map<string, { total: number; correct: number }>();
+    const subjectStats = new Map<string, { total: number; correct: number }>();
     for (const psq of psqStats) {
       const snap = psq.questionSnapshot as Record<string, unknown> | null;
       const tid = snap?.topicId as string | undefined;
       if (!tid) continue;
-      const entry = topicStats.get(tid) ?? { total: 0, correct: 0 };
+      const entry = subjectStats.get(tid) ?? { total: 0, correct: 0 };
       entry.total += 1;
       if (psq.isCorrect === true) entry.correct += 1;
-      topicStats.set(tid, entry);
+      subjectStats.set(tid, entry);
     }
 
     // 2. Fallback nếu chưa có lịch sử
-    if (topicStats.size === 0) {
+    if (subjectStats.size === 0) {
       return this.fallbackPickQuestions();
     }
 
     // 3. TOP topics: sort by total desc → top 1
-    const sortedByActivity = Array.from(topicStats.entries()).sort(
+    const sortedByActivity = Array.from(subjectStats.entries()).sort(
       (a, b) => b[1].total - a[1].total,
     );
     const topTopicId = sortedByActivity[0]?.[0];
 
     // 4. WEAK topic: lowest accuracy với total >= 5, khác topTopic
-    const weakCandidates = Array.from(topicStats.entries())
+    const weakCandidates = Array.from(subjectStats.entries())
       .filter(([id, s]) => s.total >= 5 && id !== topTopicId)
       .sort((a, b) => a[1].correct / a[1].total - b[1].correct / b[1].total);
     const weakTopicId = weakCandidates[0]?.[0];
@@ -247,16 +247,21 @@ export class QuickTestService {
     // 5. FRESH topic: cùng Category với TOP, chưa làm trong 30d, có ≥1 câu hỏi
     let freshTopicId: string | undefined;
     if (topTopicId) {
-      const topTopic = await this.prisma.topic.findUnique({
+      const topTopic = await this.prisma.subject.findUnique({
         where: { id: topTopicId },
         select: { categoryId: true },
       });
       if (topTopic) {
-        const freshCandidates = await this.prisma.topic.findMany({
+        const freshCandidates = await this.prisma.subject.findMany({
           where: {
             categoryId: topTopic.categoryId,
-            id: { notIn: Array.from(topicStats.keys()) },
-            questions: { some: { correctAnswer: { not: Prisma.JsonNull } } },
+            id: { notIn: Array.from(subjectStats.keys()) },
+            // subject.questions back-relation removed; filter qua chapters chain
+            chapters: {
+              some: {
+                questions: { some: { correctAnswer: { not: Prisma.JsonNull } } },
+              },
+            },
           },
           select: { id: true },
           take: 10,
@@ -293,15 +298,16 @@ export class QuickTestService {
     }
 
     // 7. Fetch questions cho từng entry trong plan
-    const result: Question[] = [];
+    const result: Array<Question & { chapter: { subjectId: string } | null }> = [];
     const usedIds = new Set<string>();
     for (const entry of plan) {
       const pool = await this.prisma.question.findMany({
         where: {
-          topicId: entry.topicId,
+          chapter: { subjectId: entry.topicId },
           correctAnswer: { not: Prisma.JsonNull },
           NOT: { id: { in: Array.from(usedIds) } },
         },
+        include: { chapter: { select: { subjectId: true } } },
         // Ưu tiên EASY/MEDIUM cho TOP/FRESH, MEDIUM/HARD cho WEAK (rèn lại điểm yếu)
         ...(entry.label === 'WEAK'
           ? { orderBy: { difficulty: 'desc' as const } }
@@ -317,10 +323,11 @@ export class QuickTestService {
     if (result.length < QUICK_TEST_QUESTION_COUNT) {
       const more = await this.prisma.question.findMany({
         where: {
-          topicId: { in: Array.from(topicStats.keys()) },
+          chapter: { subjectId: { in: Array.from(subjectStats.keys()) } },
           correctAnswer: { not: Prisma.JsonNull },
           NOT: { id: { in: Array.from(usedIds) } },
         },
+        include: { chapter: { select: { subjectId: true } } },
         take: 30,
       });
       const filler = shuffle(more).slice(0, QUICK_TEST_QUESTION_COUNT - result.length);
@@ -334,6 +341,7 @@ export class QuickTestService {
           correctAnswer: { not: Prisma.JsonNull },
           NOT: { id: { in: Array.from(usedIds) } },
         },
+        include: { chapter: { select: { subjectId: true } } },
         take: 30,
       });
       const filler = shuffle(last).slice(0, QUICK_TEST_QUESTION_COUNT - result.length);
@@ -345,18 +353,20 @@ export class QuickTestService {
   }
 
   /** Khi user chưa có lịch sử ôn luyện — random 5 câu EASY/MEDIUM. */
-  private async fallbackPickQuestions(): Promise<Question[]> {
+  private async fallbackPickQuestions(): Promise<Array<Question & { chapter: { subjectId: string } | null }>> {
     const pool = await this.prisma.question.findMany({
       where: {
         difficulty: { in: [QuestionDifficulty.EASY, QuestionDifficulty.MEDIUM] },
         correctAnswer: { not: Prisma.JsonNull },
       },
+      include: { chapter: { select: { subjectId: true } } },
       take: 100,
     });
     if (pool.length < QUICK_TEST_QUESTION_COUNT) {
       // Cần fallback xa hơn — bỏ filter difficulty
       const wider = await this.prisma.question.findMany({
         where: { correctAnswer: { not: Prisma.JsonNull } },
+        include: { chapter: { select: { subjectId: true } } },
         take: 100,
       });
       return shuffle(wider).slice(0, QUICK_TEST_QUESTION_COUNT);

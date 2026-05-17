@@ -1,0 +1,73 @@
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { Permissions } from '../common/decorators/permissions.decorator';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { AddCourseUsersDto } from './dto/add-users.dto';
+import { CreateCourseDto } from './dto/create-course.dto';
+import { UpdateCourseDto } from './dto/update-course.dto';
+import { CoursesService } from './courses.service';
+
+/**
+ * CoursesController — đổi tên từ DepartmentsController.
+ *
+ * Permissions giữ nguyên prefix `departments:*` để tương thích RBAC dữ liệu cũ.
+ */
+@ApiTags('courses')
+@Controller('courses')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@ApiBearerAuth()
+export class CoursesController {
+  constructor(private readonly courses: CoursesService) {}
+
+  @Get()
+  @Permissions('departments:read')
+  @ApiOperation({ summary: 'Danh sách khoá học' })
+  findAll() {
+    return this.courses.findAll();
+  }
+
+  @Get(':id')
+  @Permissions('departments:read')
+  @ApiOperation({ summary: 'Chi tiết khoá học' })
+  findOne(@Param('id', ParseUUIDPipe) id: string) {
+    return this.courses.findOne(id);
+  }
+
+  @Post()
+  @Permissions('departments:write')
+  @ApiOperation({ summary: 'Tạo khoá học' })
+  create(@Body() dto: CreateCourseDto) {
+    return this.courses.create(dto);
+  }
+
+  @Patch(':id')
+  @Permissions('departments:write')
+  @ApiOperation({ summary: 'Cập nhật khoá học' })
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateCourseDto) {
+    return this.courses.update(id, dto);
+  }
+
+  @Delete(':id')
+  @Permissions('departments:delete')
+  @ApiOperation({ summary: 'Xóa khoá học' })
+  remove(@Param('id', ParseUUIDPipe) id: string) {
+    return this.courses.remove(id);
+  }
+
+  @Post(':id/users')
+  @Permissions('departments:write')
+  @ApiOperation({ summary: 'Gán user vào khoá học (set users.course_id)' })
+  addUsers(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AddCourseUsersDto) {
+    return this.courses.addUsers(id, dto.userIds);
+  }
+
+  @Delete(':id/users')
+  @Permissions('departments:write')
+  @ApiOperation({
+    summary: 'Gỡ user khỏi khoá (cascade: clear classId + ClassMember nếu thuộc khoá này)',
+  })
+  removeUsers(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AddCourseUsersDto) {
+    return this.courses.removeUsers(id, dto.userIds);
+  }
+}

@@ -48,7 +48,8 @@ type SocialLinks = { facebook?: string; linkedin?: string; zalo?: string; github
 
 type Me = {
   id: string; email: string; fullName: string; phone: string | null; role: string;
-  status: string; departmentId: string | null; department: { id: string; name: string } | null;
+  status: string; courseId: string | null; course: { id: string; name: string } | null;
+  classId?: string | null; class?: { id: string; name: string } | null;
   avatarUrl: string | null; coverUrl: string | null; bio: string | null;
   location: string | null; dateOfBirth: string | null; gender: 'MALE' | 'FEMALE' | 'OTHER' | null;
   website: string | null; socialLinks: SocialLinks | null; createdAt: string; updatedAt: string;
@@ -443,9 +444,9 @@ export default function ProfilePage() {
               </div>
 
               <div style={{ display: 'flex', gap: 14, marginTop: 6, flexWrap: 'wrap' }}>
-                {me.department && (
+                {me.course && (
                   <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                    🏢 {me.department.name}
+                    🏢 {me.course.name}
                   </Typography.Text>
                 )}
                 <Typography.Text type="secondary" style={{ fontSize: 13 }}>

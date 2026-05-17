@@ -9,6 +9,25 @@ import { App, ConfigProvider } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import React from 'react';
 
+// Suppress known harmless AntD CSS-in-JS warning (StrictMode + Turbopack dev)
+if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'production') {
+  const SUPPRESS_PATTERNS = [
+    'Ant Design CSS-in-JS] You are registering a cleanup function after unmount',
+  ];
+  const originalWarn = console.warn.bind(console);
+  const originalError = console.error.bind(console);
+  const shouldSuppress = (args: unknown[]) =>
+    args.some((a) => typeof a === 'string' && SUPPRESS_PATTERNS.some((p) => a.includes(p)));
+  console.warn = (...args: unknown[]) => {
+    if (shouldSuppress(args)) return;
+    originalWarn(...args);
+  };
+  console.error = (...args: unknown[]) => {
+    if (shouldSuppress(args)) return;
+    originalError(...args);
+  };
+}
+
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <AntdRegistry>

@@ -39,13 +39,27 @@ export class DifficultyMixDto {
 export class CreateTopicSessionDto {
   @ApiProperty({
     type: [String],
-    description: 'Danh sách Topic UUID (1–5 chủ đề)',
+    description: 'Danh sách Subject UUID (1–5 môn học)',
   })
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(5)
   @IsUUID('4', { each: true })
-  topicIds!: string[];
+  subjectIds!: string[];
+
+  /**
+   * (Tuỳ chọn) Danh sách Chapter UUID. Nếu có giá trị, override `subjectIds` —
+   * pool câu hỏi sẽ chỉ lấy từ các chapter này (DEC-13).
+   */
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Danh sách Chapter UUID (tuỳ chọn). Nếu có, override subjectIds.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsUUID('4', { each: true })
+  chapterIds?: string[];
 
   @ApiProperty({
     minimum: 5,

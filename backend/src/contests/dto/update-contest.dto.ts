@@ -77,7 +77,7 @@ export class UpdateContestDto {
   @IsArray()
   @ArrayUnique()
   @IsUUID('4', { each: true })
-  departmentIds?: string[];
+  courseIds?: string[];
 
   @ApiPropertyOptional()
   @IsOptional()

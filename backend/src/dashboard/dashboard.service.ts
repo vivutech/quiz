@@ -86,7 +86,7 @@ export class DashboardService {
       hardAnswer,
     ] = await Promise.all([
       this.prisma.category.count(),
-      this.prisma.topic.count(),
+      this.prisma.subject.count(),
       this.prisma.question.count(),
       this.prisma.exam.count(),
       this.prisma.exam.groupBy({ by: ['status'], _count: { _all: true } }),

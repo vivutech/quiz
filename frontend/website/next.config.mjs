@@ -47,7 +47,7 @@ const nextConfig = {
   async rewrites() {
     const base =
       process.env.API_INTERNAL_BASE?.replace(/\/+$/, '') ||
-      `http://127.0.0.1:${process.env.API_INTERNAL_PORT || '3000'}`;
+      `http://127.0.0.1:${process.env.API_INTERNAL_PORT || '4000'}`;
     return [{ source: '/api/:path*', destination: `${base}/api/:path*` }];
   },
 

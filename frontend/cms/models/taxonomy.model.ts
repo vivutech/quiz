@@ -1,4 +1,4 @@
-/** Danh mục / chủ đề (CMS list) */
+/** Lĩnh vực / môn học (CMS list) */
 
 export type CategoryRow = { id: string; name: string };
 
@@ -15,9 +15,11 @@ export type TopicRow = {
   slug?: string | null;
   description?: string | null;
   imageUrl?: string | null;
+  /** Phase X — mã icon từ catalog `lib/topic-icons.ts` (vd "BookOutlined"). */
+  iconCode?: string | null;
   followerCount?: number;
   status?: TopicStatus;
   /** From `_count: { followers: true }` on the BE include — mirror of
    *  followerCount but always live (not the cached column). */
-  _count?: { followers: number };
+  _count?: { followers: number; chapters?: number; questions?: number };
 };

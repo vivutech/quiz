@@ -259,7 +259,7 @@ export default function CreateExamPage() {
             <Space wrap style={{ width: '100%' }}>
               <Select
                 mode="multiple"
-                placeholder="Lọc theo chủ đề"
+                placeholder="Lọc theo môn học"
                 options={topicOptions}
                 value={filterTopicIds}
                 onChange={(v) => { setFilterTopicIds(v); setPage(1); }}

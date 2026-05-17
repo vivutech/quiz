@@ -54,7 +54,7 @@ type Registrant = {
     id: string;
     fullName: string;
     email?: string;
-    department?: { id: string; name: string } | null;
+    course?: { id: string; name: string } | null;
   };
 };
 
@@ -729,7 +729,7 @@ function RegistrantsTab({ showRegistrants, regs }: { showRegistrants: boolean; r
               }
               description={
                 <span style={{ color: MUTED, fontSize: 12 }}>
-                  {r.user.department?.name ? `${r.user.department.name} · ` : ''}
+                  {r.user.course?.name ? `${r.user.course.name} · ` : ''}
                   Ghi danh {fmtDateOnly(r.registeredAt)}
                 </span>
               }

@@ -1,5 +1,5 @@
 import { ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { TopicStatus } from '@prisma/client';
+import { SubjectStatus } from '@prisma/client';
 import {
   IsEnum,
   IsOptional,
@@ -64,5 +64,19 @@ export class UpdateTopicDto extends PartialType(CreateTopicDto) {
   })
   @IsOptional()
   @IsEnum(['ACTIVE', 'HIDDEN', 'ARCHIVED'] as const)
-  status?: TopicStatus;
+  status?: SubjectStatus;
+
+  /**
+   * Mã icon từ catalog `topic-icons.ts` ở FE (ví dụ "BookOutlined").
+   * Gửi chuỗi rỗng "" để xoá (service set null → fallback emoji).
+   */
+  @ApiPropertyOptional({
+    description: 'Mã icon từ catalog @ant-design/icons (vd "BookOutlined"). Empty string để clear.',
+    example: 'BookOutlined',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^([A-Za-z0-9]+)?$/, { message: 'iconCode chỉ chứa A-Z, a-z, 0-9 (hoặc rỗng)' })
+  iconCode?: string;
 }

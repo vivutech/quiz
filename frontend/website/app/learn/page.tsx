@@ -25,6 +25,7 @@ import { pad2 } from '@/lib/quiz';
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
 import { TodayHero } from '@/components/learn/home/TodayHero';
 import { DailyActionsRow } from '@/components/learn/home/DailyActionsRow';
+import { MyClassStrip } from '@/components/learn/home/MyClassStrip';
 import { PageShell } from '@/components/learn/shell';
 
 /* ── Types ──────────────────────────────────────────────── */
@@ -39,7 +40,7 @@ type ExamBrief = {
   maxAttemptsPerUser?: number | null;
   availableFrom?: string | null;
   availableUntil?: string | null;
-  examDepartments?: { department: { id: string; name: string } }[];
+  examCourses?: { course: { id: string; name: string } }[];
   isBookmarked?: boolean;
 };
 
@@ -56,7 +57,7 @@ type UserProfile = {
   id: string;
   fullName?: string;
   email?: string;
-  departments?: { department: { id: string; name: string } }[];
+  courses?: { course: { id: string; name: string } }[];
 };
 
 type ContestBrief = {
@@ -375,7 +376,7 @@ type RecommendedTopic = {
   hasActivity?: boolean;
 };
 
-/** Lightweight shape for "Chủ đề tôi follow" tab on home — comes from
+/** Lightweight shape for "Môn học tôi follow" tab on home — comes from
  *  /topics/feed/me/followed which returns full topic rows; we only use
  *  enough fields to mount inside <bentoTopicCard>. */
 type FollowedTopic = {
@@ -392,7 +393,7 @@ type LeaderboardEntry = {
   rank: number;
   userId: string;
   fullName: string;
-  departmentName: string | null;
+  courseName: string | null;
   score: number;
   isMe: boolean;
 };
@@ -427,7 +428,7 @@ export default function LearnDashboardPage() {
     | null
   >(null);
 
-  // Recommended topics for "Chủ đề bạn nên ôn tiếp" tile (real data, 30d history).
+  // Recommended topics for "Môn học bạn nên ôn tiếp" tile (real data, 30d history).
   const [recommendedTopics, setRecommendedTopics] = useState<RecommendedTopic[]>([]);
 
   // Phase 4 — Topic follow personalization on home.
@@ -523,7 +524,7 @@ export default function LearnDashboardPage() {
   /**
    * Auto-prioritise followed-topic exams: when followedTopics arrives non-empty
    * and the user hasn't manually toggled the filter yet, default the
-   * "Đề thi nổi bật" tile to "Theo chủ đề tôi theo dõi". Mirrors the topics
+   * "Đề thi nổi bật" tile to "Theo môn học tôi theo dõi". Mirrors the topics
    * tile which already defaults to the followed tab in the same condition.
    * One-shot — won't re-flip if the user has explicitly chosen "Tất cả".
    */
@@ -540,7 +541,7 @@ export default function LearnDashboardPage() {
   }, []);
 
   // Reset exam page when the filter/tab changes so users don't end up on a
-  // now-empty page after switching "Tất cả" ↔ "Theo chủ đề tôi follow".
+  // now-empty page after switching "Tất cả" ↔ "Theo môn học tôi follow".
   useEffect(() => { setExamsPage(0); }, [activeTab, selectedDept, examsFollowedOnly]);
   // Reset topics page when the user switches between "Tôi follow" and "Gợi ý".
   useEffect(() => { setTopicsPage(0); }, [topicsTab]);
@@ -602,13 +603,13 @@ export default function LearnDashboardPage() {
   const deptOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const e of exams) {
-      for (const d of e.examDepartments ?? []) map.set(d.department.id, d.department.name);
+      for (const d of e.examCourses ?? []) map.set(d.course.id, d.course.name);
     }
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
   }, [exams]);
 
   const filteredExams = useMemo(() => {
-    // Phase 4 — when "Theo chủ đề tôi follow" is on, swap the source list
+    // Phase 4 — when "Theo môn học tôi follow" is on, swap the source list
     // for the BE-filtered one. While that fetch is in flight (null) we
     // optimistically show empty rather than the unfiltered list, so the
     // user never sees a flash of "all exams" appearing under the
@@ -624,7 +625,7 @@ export default function LearnDashboardPage() {
         if (!inProg) return false;
       }
       if (selectedDept !== 'ALL') {
-        const inDept = e.examDepartments?.some(d => d.department.id === selectedDept);
+        const inDept = e.examCourses?.some(d => d.course.id === selectedDept);
         if (!inDept) return false;
       }
       return true;
@@ -834,6 +835,11 @@ export default function LearnDashboardPage() {
           />
         </div>
 
+        {/* ─── TIER 1.2 — My class context (chỉ render nếu user có lớp/bài giao) ─── */}
+        <div style={{ gridColumn: 'span 12' }}>
+          <MyClassStrip />
+        </div>
+
         {/* ─── TIER 1.5 — Practice 10 shortcut + Tiến độ tổng quan ─── */}
         <div style={{ gridColumn: 'span 12' }}>
           <DailyActionsRow
@@ -848,7 +854,7 @@ export default function LearnDashboardPage() {
         {/* ─── FILTER PILLS (span 12, standalone row) ─── */}
         <div className="bentoFilterBar" role="tablist" aria-label="Bộ lọc">
           {([
-            { key: 'topic',      icon: <AppstoreOutlined />,   label: 'Theo chủ đề' },
+            { key: 'topic',      icon: <AppstoreOutlined />,   label: 'Theo môn học' },
             { key: 'exam',       icon: <FileTextOutlined />,   label: 'Thi thử'     },
             { key: 'suggested',  icon: <BulbOutlined />,       label: 'Đề gợi ý'    },
             { key: 'inprogress', icon: <PlayCircleOutlined />, label: 'Làm dở'      },
@@ -871,7 +877,7 @@ export default function LearnDashboardPage() {
 
         {/* ─── DEPT CHIPS (span 12, standalone row) ─── */}
         {(activeTab === 'topic' || activeTab === 'exam') && deptOptions.length > 0 && (
-          <div className="bentoChipBar" aria-label="Lọc theo khoa">
+          <div className="bentoChipBar" aria-label="Lọc theo khoá học">
             <button
               type="button"
               className={`bentoChip${selectedDept === 'ALL' ? ' bentoChipActive' : ''}`}
@@ -905,12 +911,12 @@ export default function LearnDashboardPage() {
             <div className="bentoExamsHeadRight">
               {/* Phase 4 — segmented filter: followed topics vs all. Hidden
                   when user follows 0 topic (avoids a tab that would always
-                  return empty). "Theo chủ đề tôi theo dõi" comes first because
+                  return empty). "Theo môn học tôi theo dõi" comes first because
                   it is now the auto-default for users with ≥1 followed topic. */}
               {followedTopics.length > 0 && (
                 <div
                   role="tablist"
-                  aria-label="Lọc theo chủ đề tôi theo dõi"
+                  aria-label="Lọc theo môn học tôi theo dõi"
                   style={{
                     display: 'inline-flex',
                     background: 'rgba(15,23,42,0.04)',
@@ -936,7 +942,7 @@ export default function LearnDashboardPage() {
                       transition: 'all 140ms ease',
                     }}
                   >
-                    Chủ đề tôi theo dõi
+                    Môn học tôi theo dõi
                   </button>
                   <button
                     type="button"
@@ -994,10 +1000,10 @@ export default function LearnDashboardPage() {
                   }}
                 >
                   <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink-800)', marginBottom: 6 }}>
-                    Chưa có đề thi cho chủ đề bạn theo dõi
+                    Chưa có đề thi cho môn học bạn theo dõi
                   </div>
                   <div style={{ fontSize: 13, color: 'var(--ink-500)', marginBottom: 14 }}>
-                    Hãy thử xem các đề khác hoặc theo dõi thêm chủ đề mới.
+                    Hãy thử xem các đề khác hoặc theo dõi thêm môn học mới.
                   </div>
                   <div style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                     <Button
@@ -1009,7 +1015,7 @@ export default function LearnDashboardPage() {
                       Xem tất cả đề thi
                     </Button>
                     <Link href="/learn/topics">
-                      <Button size="small">Theo dõi chủ đề mới</Button>
+                      <Button size="small">Theo dõi môn học mới</Button>
                     </Link>
                   </div>
                 </div>
@@ -1022,7 +1028,7 @@ export default function LearnDashboardPage() {
               const icon      = examIcon(e.id);
               const isTimed   = e.timeLimitMins != null && e.timeLimitMins > 0;
               const modeLabel = DISPLAY_MODE_LABELS[e.displayMode] ?? e.displayMode;
-              const dept      = e.examDepartments?.[0]?.department?.name;
+              const dept      = e.examCourses?.[0]?.course?.name;
               return (
                 <div key={e.id} className="bentoExamCard" style={{ position: 'relative' }}>
                   <BookmarkButton
@@ -1278,11 +1284,11 @@ export default function LearnDashboardPage() {
             Phase 4: 2 tabs ("Tôi follow" / "Tất cả") so users see their own
             curated topics first. Default tab is "followed" when followedTopics
             is non-empty, else falls back to "all" (current recommended algo). */}
-        <section className="bentoTile bentoTopics" aria-label="Chủ đề gợi ý">
+        <section className="bentoTile bentoTopics" aria-label="Môn học gợi ý">
           <div className="bentoTileTitle bentoTileTitleRow">
             <span>
               <BulbOutlined />
-              <span>{topicsTab === 'followed' ? 'Chủ đề tôi theo dõi' : 'Chủ đề bạn nên ôn tiếp'}</span>
+              <span>{topicsTab === 'followed' ? 'Môn học tôi theo dõi' : 'Môn học bạn nên ôn tiếp'}</span>
             </span>
             <div className="bentoExamsHeadRight">
               {/* Tabs: only render when user has at least 1 followed topic.
@@ -1290,7 +1296,7 @@ export default function LearnDashboardPage() {
               {followedTopics.length > 0 && (
                 <div
                   role="tablist"
-                  aria-label="Lọc chủ đề"
+                  aria-label="Lọc môn học"
                   style={{
                     display: 'inline-flex',
                     background: 'rgba(15,23,42,0.04)',
@@ -1357,8 +1363,8 @@ export default function LearnDashboardPage() {
                   description={
                     <Typography.Text type="secondary" style={{ fontSize: 13 }}>
                       {useFollowed
-                        ? 'Bạn chưa theo dõi chủ đề nào'
-                        : 'Chưa có dữ liệu — hãy ôn vài câu để hệ thống gợi ý chủ đề phù hợp'}
+                        ? 'Bạn chưa theo dõi môn học nào'
+                        : 'Chưa có dữ liệu — hãy ôn vài câu để hệ thống gợi ý môn học phù hợp'}
                     </Typography.Text>
                   }
                   style={{ padding: '12px 0' }}

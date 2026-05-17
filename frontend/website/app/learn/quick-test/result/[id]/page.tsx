@@ -30,7 +30,7 @@ const { Text } = Typography;
 type QuestionSnapshot = {
   type: string;
   content: string;
-  options?: string[] | { key: string; label: string }[] | null;
+  options?: string[] | { key: string; label: string }[] | { id: string; text: string }[] | null;
   correctAnswer?: unknown;
   explanation?: string | null;
 };

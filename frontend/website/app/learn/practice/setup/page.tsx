@@ -1,9 +1,9 @@
 'use client';
 
 /**
- * Setup phiên ôn luyện theo chủ đề.
+ * Setup phiên ôn luyện theo môn học.
  * Học viên chọn:
- *   - 1–5 chủ đề
+ *   - 1–5 môn học
  *   - Số câu (5–100, slider/select)
  *   - Phân bổ độ khó (slider EASY/MEDIUM/HARD, sum=100%)
  *   - Timer optional
@@ -60,6 +60,16 @@ type Category = {
   topics: Topic[];
 };
 
+// Phase 3 — Chapter (Chương) trong 1 Subject (Môn học)
+type ChapterOption = {
+  id: string;
+  code: string;
+  name: string;
+  isDefault: boolean;
+  questionCount: number;
+  status: 'ACTIVE' | 'HIDDEN' | 'ARCHIVED';
+};
+
 export default function PracticeSetupPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -74,9 +84,9 @@ export default function PracticeSetupPage() {
     return Math.min(100, Math.max(5, Math.round(n)));
   })();
 
-  // Preset từ trang chi tiết chủ đề — khi user bấm "tạo phiên ôn luyện" ở
-  // /learn/topics/[slug], topicId được truyền vào để chọn sẵn chủ đề.
-  // VD: /learn/practice/setup?topicId=uuid → chủ đề được chọn tự động.
+  // Preset từ trang chi tiết môn học — khi user bấm "tạo phiên ôn luyện" ở
+  // /learn/topics/[slug], topicId được truyền vào để chọn sẵn môn học.
+  // VD: /learn/practice/setup?topicId=uuid → môn học được chọn tự động.
   const presetTopicId = searchParams.get('topicId') ?? null;
 
   const [categories, setCategories] = useState<Category[]>([]);
@@ -86,6 +96,10 @@ export default function PracticeSetupPage() {
 
   const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
   const [showAllTopics, setShowAllTopics] = useState(false);
+  // Phase 3 — chapter selection (optional, override subject when present)
+  const [chaptersBySubject, setChaptersBySubject] = useState<Record<string, ChapterOption[]>>({});
+  const [selectedChapters, setSelectedChapters] = useState<string[]>([]);
+  const [chaptersLoading, setChaptersLoading] = useState(false);
   const [totalQuestions, setTotalQuestions] = useState(presetTotal ?? 10);
   const [difficultyMix, setDifficultyMix] = useState({ EASY: 30, MEDIUM: 50, HARD: 20 });
   const [hasTimer, setHasTimer] = useState(false);
@@ -134,7 +148,65 @@ export default function PracticeSetupPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Toggle "Chọn tất cả chủ đề" — when turning OFF, drop selections not in followed list
+  // Phase 3 — fetch chapters cho subjects MỚI được chọn.
+  // CRITICAL: KHÔNG bỏ chaptersBySubject vào deps (gây infinite loop vì effect set nó).
+  // Dùng functional setState để đọc current state mà không cần deps.
+  useEffect(() => {
+    if (selectedTopics.length === 0) {
+      setChaptersBySubject({});
+      setSelectedChapters([]);
+      return;
+    }
+    let cancelled = false;
+    setChaptersBySubject((current) => {
+      const needsFetch = selectedTopics.filter((sid) => !current[sid]);
+      if (needsFetch.length === 0) return current; // nothing to do
+
+      // Trigger fetch in background — setState async won't loop because we
+      // only run setChaptersBySubject(updater) once selectedTopics changes.
+      setChaptersLoading(true);
+      void (async () => {
+        try {
+          const results = await Promise.all(
+            needsFetch.map((sid) =>
+              apiFetch<{ items: ChapterOption[] }>(`/chapters?subjectId=${sid}&status=ACTIVE`)
+                .then((r) => [sid, r.items] as const)
+                .catch(() => [sid, [] as ChapterOption[]] as const),
+            ),
+          );
+          if (cancelled) return;
+          setChaptersBySubject((prev) => {
+            const next = { ...prev };
+            for (const [sid, chs] of results) next[sid] = chs;
+            return next;
+          });
+        } finally {
+          if (!cancelled) setChaptersLoading(false);
+        }
+      })();
+      return current;
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTopics]);
+
+  // Tách effect: trim selectedChapters khi user bỏ chọn 1 môn (chapter của môn đó không còn valid).
+  useEffect(() => {
+    setSelectedChapters((prev) => {
+      if (prev.length === 0) return prev;
+      const validChapterIds = new Set(
+        Object.entries(chaptersBySubject)
+          .filter(([sid]) => selectedTopics.includes(sid))
+          .flatMap(([, chs]) => chs.map((c) => c.id)),
+      );
+      const filtered = prev.filter((id) => validChapterIds.has(id));
+      return filtered.length === prev.length ? prev : filtered;
+    });
+  }, [selectedTopics, chaptersBySubject]);
+
+  // Toggle "Chọn tất cả môn học" — when turning OFF, drop selections not in followed list
   const handleToggleAllTopics = useCallback((checked: boolean) => {
     setShowAllTopics(checked);
     if (!checked) {
@@ -168,7 +240,8 @@ export default function PracticeSetupPage() {
       const session = await apiFetch<{ id: string }>('/practice/sessions/by-topic', {
         method: 'POST',
         body: JSON.stringify({
-          topicIds: selectedTopics,
+          subjectIds: selectedTopics,
+          chapterIds: selectedChapters.length > 0 ? selectedChapters : undefined,
           totalQuestions,
           difficultyMix,
           timeLimitMins: hasTimer ? timeLimitMins : undefined,
@@ -217,25 +290,25 @@ export default function PracticeSetupPage() {
         icon={<PlayCircleOutlined />}
         eyebrow="TẠO PHIÊN"
         title="Tạo phiên ôn luyện"
-        subtitle="Chọn chủ đề và cấu hình phiên. Hệ thống sẽ chấm ngay từng câu và hiện giải thích."
+        subtitle="Chọn môn học và cấu hình phiên. Hệ thống sẽ chấm ngay từng câu và hiện giải thích."
       />
 
       {err && <Alert type="error" showIcon message={err} closable onClose={() => setErr(null)} style={{ marginBottom: 16 }} />}
 
-      {/* Step 1: Chủ đề */}
+      {/* Step 1: Môn học */}
       <Card
-        title="1. Chọn chủ đề (1–5)"
+        title="1. Chọn môn học (1–5)"
         extra={
           <Tooltip
             title={
               showAllTopics
-                ? 'Đang hiển thị tất cả chủ đề — tắt để chỉ thấy chủ đề bạn đang theo dõi'
-                : 'Bật để chọn từ toàn bộ chủ đề trong hệ thống'
+                ? 'Đang hiển thị tất cả môn học — tắt để chỉ thấy môn học bạn đang theo dõi'
+                : 'Bật để chọn từ toàn bộ môn học trong hệ thống'
             }
           >
             <Space size={8}>
               <Text style={{ fontSize: 13, color: 'var(--ink-500)' }}>
-                Chọn tất cả chủ đề
+                Chọn tất cả môn học
               </Text>
               <Switch
                 size="small"
@@ -252,14 +325,14 @@ export default function PracticeSetupPage() {
           <Alert
             type="info"
             showIcon
-            message="Bạn chưa theo dõi chủ đề nào"
+            message="Bạn chưa theo dõi môn học nào"
             description={
               <span>
                 Bật{' '}
-                <Text strong style={{ color: ACCENT }}>Chọn tất cả chủ đề</Text>{' '}
+                <Text strong style={{ color: ACCENT }}>Chọn tất cả môn học</Text>{' '}
                 ở trên, hoặc{' '}
                 <Link href="/learn/topics" style={{ color: ACCENT }}>
-                  khám phá và theo dõi chủ đề
+                  khám phá và theo dõi môn học
                 </Link>{' '}
                 trước để hệ thống gợi ý tốt hơn.
               </span>
@@ -272,8 +345,8 @@ export default function PracticeSetupPage() {
               mode="multiple"
               placeholder={
                 showAllTopics
-                  ? 'Tìm và chọn chủ đề (tất cả)...'
-                  : 'Tìm trong chủ đề bạn theo dõi...'
+                  ? 'Tìm và chọn môn học (tất cả)...'
+                  : 'Tìm trong môn học bạn theo dõi...'
               }
               value={selectedTopics}
               onChange={(v) => setSelectedTopics(v.slice(0, 5))}
@@ -300,13 +373,87 @@ export default function PracticeSetupPage() {
               </Text>
               {!showAllTopics && (
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  Hiển thị {topicOptions.length} chủ đề đang theo dõi
+                  Hiển thị {topicOptions.length} môn học đang theo dõi
                 </Text>
               )}
             </div>
           </>
         )}
       </Card>
+
+      {/* Step 1.5 — Phase 3: Chapter override (tuỳ chọn) */}
+      {selectedTopics.length > 0 && (
+        <Card
+          title={
+            <Space size={8}>
+              <span>Chọn chương cụ thể (tuỳ chọn)</span>
+              {selectedChapters.length > 0 && (
+                <Tag color="blue">{selectedChapters.length} chương được chọn</Tag>
+              )}
+            </Space>
+          }
+          extra={
+            selectedChapters.length > 0 && (
+              <Button size="small" type="link" onClick={() => setSelectedChapters([])}>
+                Bỏ chọn tất cả
+              </Button>
+            )
+          }
+          style={{ borderRadius: 16, marginBottom: 16 }}
+        >
+          <Text type="secondary" style={{ fontSize: 13, display: 'block', marginBottom: 12 }}>
+            Để trống = ôn cả môn. Tick chương cụ thể để chỉ ôn phạm vi đó.
+          </Text>
+          {chaptersLoading && <Spin size="small" />}
+          {selectedTopics.map((sid) => {
+            const subject = categories
+              .flatMap((c) => c.topics)
+              .find((t) => t.id === sid);
+            const chaps = chaptersBySubject[sid] ?? [];
+            if (!subject || chaps.length === 0) return null;
+            return (
+              <div key={sid} style={{ marginBottom: 12 }}>
+                <Text strong style={{ display: 'block', marginBottom: 6, fontSize: 13 }}>
+                  {subject.name}
+                </Text>
+                <Checkbox.Group
+                  value={selectedChapters}
+                  onChange={(v) => setSelectedChapters(v as string[])}
+                >
+                  <Row gutter={[8, 8]}>
+                    {chaps.map((ch) => (
+                      <Col xs={24} sm={12} key={ch.id}>
+                        <Checkbox value={ch.id} disabled={ch.questionCount === 0}>
+                          <span style={{ fontSize: 13 }}>
+                            <code style={{ fontSize: 11, opacity: 0.7 }}>{ch.code}</code>{' '}
+                            {ch.name}
+                            {ch.questionCount > 0 ? (
+                              <Text type="secondary" style={{ fontSize: 12, marginLeft: 4 }}>
+                                ({ch.questionCount} câu)
+                              </Text>
+                            ) : (
+                              <Tag style={{ marginLeft: 4 }}>Chưa có câu</Tag>
+                            )}
+                          </span>
+                        </Checkbox>
+                      </Col>
+                    ))}
+                  </Row>
+                </Checkbox.Group>
+              </div>
+            );
+          })}
+          {!chaptersLoading &&
+            selectedTopics.length > 0 &&
+            selectedTopics.every((sid) => (chaptersBySubject[sid]?.length ?? 0) === 0) && (
+              <Alert
+                type="info"
+                message="Các môn đã chọn chưa có chương — sẽ ôn từ ngân hàng câu của cả môn."
+                style={{ borderRadius: 8 }}
+              />
+            )}
+        </Card>
+      )}
 
       {/* Step 2: Số câu */}
       <Card title="2. Số câu trong phiên" style={{ borderRadius: 16, marginBottom: 16 }}>
@@ -439,7 +586,7 @@ export default function PracticeSetupPage() {
           showIcon
           icon={<ThunderboltOutlined />}
           message={
-            selectedTopics.length === 0 ? 'Hãy chọn ít nhất 1 chủ đề' :
+            selectedTopics.length === 0 ? 'Hãy chọn ít nhất 1 môn học' :
             sumPct !== 100 ? `Phân bổ độ khó hiện đang ${sumPct}% — phải bằng 100%` :
             'Cần ít nhất 5 câu'
           }

@@ -350,7 +350,7 @@ export default function ImportPage() {
         return;
       }
       if (!values.topicId) {
-        message.error('Vui lòng chọn chủ đề mặc định cho Excel import.');
+        message.error('Vui lòng chọn môn học mặc định cho Excel import.');
         setCreating(false);
         return;
       }
@@ -546,11 +546,11 @@ export default function ImportPage() {
                       placeholder="https://example.com/questions.json"
                     />
                   </Form.Item>
-                  <Form.Item label="Chủ đề mặc định (nếu câu không có topicId)" name="topicId">
+                  <Form.Item label="Môn học mặc định (nếu câu không có topicId)" name="topicId">
                     <Select
                       showSearch
                       allowClear
-                      placeholder="Chọn chủ đề…"
+                      placeholder="Chọn môn học…"
                       optionFilterProp="label"
                       options={topics}
                     />
@@ -573,13 +573,13 @@ export default function ImportPage() {
               ) : (
                 <>
                   <Form.Item
-                    label="Chủ đề mặc định"
+                    label="Môn học mặc định"
                     name="topicId"
-                    rules={[{ required: true, message: 'Chọn chủ đề' }]}
+                    rules={[{ required: true, message: 'Chọn môn học' }]}
                   >
                     <Select
                       showSearch
-                      placeholder="Chọn chủ đề cho toàn bộ câu trong file…"
+                      placeholder="Chọn môn học cho toàn bộ câu trong file…"
                       optionFilterProp="label"
                       options={topics}
                     />

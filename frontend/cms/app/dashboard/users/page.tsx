@@ -47,7 +47,7 @@ import { apiFetch } from '@/lib/api';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import { roleLabel, userStatusLabel, userStatusSelectOptions } from '@/lib/dashboard-labels';
-import type { RoleRow, UserDept, UserRow } from '@/models';
+import type { RoleRow, UserCourse, UserRow } from '@/models';
 
 // ── Stat cell ─────────────────────────────────────────────────────────────────
 
@@ -137,7 +137,7 @@ export default function UsersPage() {
   const [rows, setRows] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
-  const [departments, setDepartments] = useState<UserDept[]>([]);
+  const [courses, setCourses] = useState<UserCourse[]>([]);
   const [roles, setRoles] = useState<RoleRow[]>([]);
   const { hasPerms } = useSessionPermissions();
   const canWrite = hasPerms(['users:write']);
@@ -147,16 +147,16 @@ export default function UsersPage() {
   const [searchText, setSearchText] = useState('');
   const [filterRole, setFilterRole] = useState<string | undefined>(undefined);
   const [filterStatus, setFilterStatus] = useState<string | undefined>(undefined);
-  const [filterDept, setFilterDept] = useState<string | undefined>(undefined);
+  const [filterCourse, setFilterCourse] = useState<string | undefined>(undefined);
   const [filterOpen, setFilterOpen] = useState(false);
 
-  const activeFilterCount = [filterRole, filterStatus, filterDept].filter(Boolean).length;
+  const activeFilterCount = [filterRole, filterStatus, filterCourse].filter(Boolean).length;
 
   const resetFilters = () => {
     setSearchText('');
     setFilterRole(undefined);
     setFilterStatus(undefined);
-    setFilterDept(undefined);
+    setFilterCourse(undefined);
   };
 
   // ── Modal / Drawer state ──────────────────────────────────────────────────
@@ -189,13 +189,11 @@ export default function UsersPage() {
       id: string;
       title: string;
       timeLimitMins: number | null;
-      isDynamic: boolean;
     }>;
     suggestedExamsByTag?: Array<{
       id: string;
       title: string;
       timeLimitMins: number | null;
-      isDynamic: boolean;
     }>;
     note?: string | null;
   } | null>(null);
@@ -210,7 +208,7 @@ export default function UsersPage() {
     role: string;
     roleIds?: string[];
     status: string;
-    departmentId?: string | null;
+    courseId?: string | null;
   }>();
 
   // ── Data loading ──────────────────────────────────────────────────────────
@@ -226,12 +224,12 @@ export default function UsersPage() {
     }
   }, [message]);
 
-  const loadDeps = useCallback(async () => {
+  const loadCourses = useCallback(async () => {
     try {
-      const deps = await apiFetch<UserDept[]>('/departments');
-      setDepartments(deps);
+      const data = await apiFetch<UserCourse[]>('/courses');
+      setCourses(data);
     } catch {
-      setDepartments([]);
+      setCourses([]);
     }
   }, []);
 
@@ -245,7 +243,7 @@ export default function UsersPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { loadDeps(); }, [loadDeps]);
+  useEffect(() => { loadCourses(); }, [loadCourses]);
   useEffect(() => { loadRoles(); }, [loadRoles]);
 
   useEffect(() => {
@@ -258,7 +256,7 @@ export default function UsersPage() {
         role: editing.role,
         roleIds: (editing.userRoles ?? []).map((x) => x.role.id),
         status: editing.status,
-        departmentId: editing.departmentId ?? null,
+        courseId: editing.courseId ?? null,
       });
     } else {
       form.resetFields();
@@ -266,7 +264,7 @@ export default function UsersPage() {
         role: 'STUDENT',
         roleIds: roles[0]?.id ? [roles[0].id] : [],
         status: 'ACTIVE',
-        departmentId: null,
+        courseId: null,
       });
     }
   }, [open, editing, roles, form]);
@@ -301,9 +299,9 @@ export default function UsersPage() {
       );
     }
     if (filterStatus) result = result.filter((r) => r.status === filterStatus);
-    if (filterDept) result = result.filter((r) => r.departmentId === filterDept);
+    if (filterCourse) result = result.filter((r) => r.courseId === filterCourse);
     return result;
-  }, [rows, searchText, filterRole, filterStatus, filterDept]);
+  }, [rows, searchText, filterRole, filterStatus, filterCourse]);
 
   // ── Handlers ──────────────────────────────────────────────────────────────
   const ROLE_COLOR: Record<string, string> = {
@@ -347,7 +345,6 @@ export default function UsersPage() {
         id: string;
         title: string;
         timeLimitMins: number | null;
-        isDynamic: boolean;
       }>;
       note?: string | null;
     };
@@ -429,7 +426,7 @@ export default function UsersPage() {
             role: v.role,
             roleIds: v.roleIds ?? [],
             status: v.status,
-            departmentId: v.departmentId ?? null,
+            courseId: v.courseId ?? null,
           }),
         });
         const np = (v.newPassword ?? '').trim();
@@ -450,7 +447,7 @@ export default function UsersPage() {
             role: v.role,
             roleIds: v.roleIds ?? [],
             status: v.status,
-            departmentId: v.departmentId ?? null,
+            courseId: v.courseId ?? null,
           }),
         });
         message.success('Đã tạo');
@@ -564,14 +561,14 @@ export default function UsersPage() {
             </Col>
             <Col xs={24} sm={8} md={8}>
               <Select
-                placeholder="Đơn vị"
+                placeholder="Khoá học"
                 allowClear
                 showSearch
                 optionFilterProp="label"
                 style={{ width: '100%' }}
-                value={filterDept}
-                onChange={setFilterDept}
-                options={departments.map((d) => ({ value: d.id, label: d.name }))}
+                value={filterCourse}
+                onChange={setFilterCourse}
+                options={courses.map((d) => ({ value: d.id, label: d.name }))}
               />
             </Col>
             {activeFilterCount > 0 && (
@@ -593,7 +590,7 @@ export default function UsersPage() {
       <DashboardListShell
         icon={<UserOutlined />}
         title="Người dùng"
-        description="Thêm mới, xem chi tiết, cập nhật vai trò/trạng thái/đơn vị và xóa tài khoản."
+        description="Thêm mới, xem chi tiết, cập nhật vai trò/trạng thái/khoá học và xóa tài khoản."
         headerExtra={
           <Space wrap>
             <Button icon={<ReloadOutlined />} onClick={() => load()}>
@@ -664,10 +661,10 @@ export default function UsersPage() {
               ),
             },
             {
-              title: 'Đơn vị',
+              title: 'Khoá học',
               width: 200,
               ellipsis: true,
-              render: (_, r) => r.department?.name || <Tag>—</Tag>,
+              render: (_, r) => r.course?.name || <Tag>—</Tag>,
             },
             {
               title: 'Thao tác',
@@ -810,11 +807,11 @@ export default function UsersPage() {
               </Form.Item>
             </>
           )}
-          <Form.Item name="departmentId" label="Đơn vị">
+          <Form.Item name="courseId" label="Khoá học">
             <Select
               allowClear
-              placeholder="Không gắn đơn vị"
-              options={departments.map((d) => ({ value: d.id, label: d.name }))}
+              placeholder="Không gắn khoá học"
+              options={courses.map((d) => ({ value: d.id, label: d.name }))}
             />
           </Form.Item>
           <Space style={{ display: 'flex' }} size={12} align="start">
@@ -875,7 +872,7 @@ export default function UsersPage() {
               )}
             </Descriptions.Item>
             <Descriptions.Item label="Trạng thái">{userStatusLabel(detail.status)}</Descriptions.Item>
-            <Descriptions.Item label="Đơn vị">{detail.department?.name ?? '—'}</Descriptions.Item>
+            <Descriptions.Item label="Khoá học">{detail.course?.name ?? '—'}</Descriptions.Item>
             <Descriptions.Item label="Điện thoại">{detail.phone ?? '—'}</Descriptions.Item>
             <Descriptions.Item label="Tạo lúc">{detail.createdAt ?? '—'}</Descriptions.Item>
             <Descriptions.Item label="Cập nhật">{detail.updatedAt ?? '—'}</Descriptions.Item>
@@ -1030,7 +1027,7 @@ export default function UsersPage() {
                       </Card>
                     </Col>
                     <Col xs={24} lg={12}>
-                      <Card size="small" style={{ borderRadius: 14 }} title="Mạnh / Yếu theo Chủ đề (MC)">
+                      <Card size="small" style={{ borderRadius: 14 }} title="Mạnh / Yếu theo Môn học (MC)">
                         <Space direction="vertical" size={10} style={{ width: '100%' }}>
                           <div>
                             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -1104,7 +1101,7 @@ export default function UsersPage() {
                         },
                         {
                           key: 'topic',
-                          label: 'Theo Chủ đề',
+                          label: 'Theo Môn học',
                           children: (
                             <Table
                               size="small"
@@ -1112,7 +1109,7 @@ export default function UsersPage() {
                               rowKey="topicId"
                               dataSource={byTopic}
                               columns={[
-                                { title: 'Chủ đề', dataIndex: 'topicName' },
+                                { title: 'Môn học', dataIndex: 'topicName' },
                                 { title: 'Danh mục', dataIndex: 'categoryName', width: 200 },
                                 { title: 'Tỷ lệ MC', width: 110, render: (_: unknown, r: any) => pct(r?.autoCorrectRate) },
                                 { title: 'Điểm/max', width: 110, render: (_: unknown, r: any) => (r?.scoredWithMax ? pct(r?.scoreVsMaxRate) : '—') },
@@ -1222,7 +1219,7 @@ export default function UsersPage() {
                                   </Tag>
                                 ) : null}
                                 <Link href={`/dashboard/questions?topicId=${encodeURIComponent(block.topicId)}`}>
-                                  Mở kho câu (lọc chủ đề)
+                                  Mở kho câu (lọc môn học)
                                 </Link>
                               </Space>
                             ),
@@ -1264,7 +1261,7 @@ export default function UsersPage() {
                           columns={[
                             { title: 'Tên đề', dataIndex: 'title' },
                             { title: 'Phút', dataIndex: 'timeLimitMins', width: 80, render: (v: number | null) => v ?? '—' },
-                            { title: 'Loại', width: 100, render: (_: unknown, r: { isDynamic: boolean }) => (r.isDynamic ? 'Động' : 'Cố định') },
+                            // Phase X — column "Loại" (Động/Cố định) retired with isDynamic.
                             { title: 'Mở', key: 'go2', width: 100, render: (_: unknown, r: any) => <Link href={`/dashboard/exams/${r.id}`}>Chi tiết đề</Link> },
                           ]}
                         />
@@ -1276,12 +1273,12 @@ export default function UsersPage() {
                           size="small"
                           rowKey="id"
                           pagination={false}
-                          title={() => 'Đề thi gợi ý (liên quan Chủ đề)'}
+                          title={() => 'Đề thi gợi ý (liên quan Môn học)'}
                           dataSource={lpRec.suggestedExams ?? []}
                           columns={[
                             { title: 'Tên đề', dataIndex: 'title' },
                             { title: 'Phút', dataIndex: 'timeLimitMins', width: 80, render: (v: number | null) => v ?? '—' },
-                            { title: 'Loại', width: 100, render: (_: unknown, r: { isDynamic: boolean }) => (r.isDynamic ? 'Động' : 'Cố định') },
+                            // Phase X — column "Loại" (Động/Cố định) retired with isDynamic.
                             { title: 'Mở', key: 'go', width: 100, render: (_: unknown, r: any) => <Link href={`/dashboard/exams/${r.id}`}>Chi tiết đề</Link> },
                           ]}
                         />

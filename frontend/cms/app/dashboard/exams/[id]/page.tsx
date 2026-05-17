@@ -1,28 +1,26 @@
 'use client';
 
 import {
+  AimOutlined,
   ArrowLeftOutlined,
-  AppstoreTwoTone,
   AppstoreOutlined,
   CalendarTwoTone,
-  CopyOutlined,
-  DatabaseTwoTone,
   DeleteOutlined,
   EditOutlined,
   EyeOutlined,
   EyeInvisibleOutlined,
-  FileTextTwoTone,
   FileTextOutlined,
   HistoryOutlined,
   InfoCircleOutlined,
   NumberOutlined,
   PlusOutlined,
+  RobotOutlined,
   RocketOutlined,
   SaveOutlined,
   SettingTwoTone,
   TagsTwoTone,
   TeamOutlined,
-  FormOutlined,
+  ThunderboltOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
@@ -33,18 +31,20 @@ import {
   App,
   Button,
   Card,
+  Checkbox,
   Col,
   Collapse,
   DatePicker,
+  Divider,
   Empty,
   Form,
   Input,
   InputNumber,
   Modal,
-  Popover,
   Row,
   Select,
   Space,
+  Spin,
   Switch,
   Table,
   Tabs,
@@ -56,28 +56,29 @@ import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { topicSelectOptions, topicsInCategory } from '@/lib/topic-select-options';
-import { bindAntTablePagination, createSttColumn, createSttColumnStatic } from '@/lib/table-stt';
+import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import type { CategoryRow, TopicOption } from '@/models';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import { attemptStatusLabel, examStatusLabel, examStatusSelectOptions } from '@/lib/dashboard-labels';
+import { THEME_PRESETS } from '@/lib/exam-theme-presets';
+import { useExamThemes } from '@/lib/public-config';
 
 const C = {
   primary: '#1d8fcf',
   ink: 'rgba(0, 0, 0, 0.88)',
 };
 
+// Phase X — Legacy matrix/groups UI fully removed; section modes are the only flow.
+
+// BTN — pure layout overrides. Color/background giờ handled bởi globals.css
+// (.ant-btn-primary:not(...:not(...:disabled)) → handle solid/ghost/disabled
+// đúng cách). Bỏ inline gradient để disabled state không bị phủ làm chìm chữ.
 const BTN = {
   radius: 10,
-  primary: {
-    borderRadius: 10,
-    fontWeight: 700,
-    background: 'linear-gradient(135deg, #1d8fcf 0%, #2eabe2 100%)',
-    border: 'none',
-    boxShadow: '0 6px 18px rgba(29, 143, 207, 0.28)',
-  } as const,
+  primary: { borderRadius: 10, fontWeight: 600 } as const,
   normal: { borderRadius: 10, fontWeight: 600 } as const,
 };
 
@@ -108,22 +109,45 @@ function toUiErrorMessage(err: unknown): string | null {
   return text;
 }
 
-type PoolGroup = {
-  id: string;
-  code: string;
-  pickCount: number;
-  members: { question: { id: string; content: string; type: string } }[];
-};
+type SectionMode = 'STATIC' | 'RANDOM_SUBJECT' | 'RANDOM_CHAPTER' | 'RANDOM_CURATED';
+
+type DifficultyMix = { EASY?: number; MEDIUM?: number; HARD?: number };
 
 type ExamSection = {
   id: string;
   orderIndex: number;
   code: string;
   title: string;
-  examQuestionGroups?: PoolGroup[];
+  // Phase X — examQuestionGroups removed (pool model retired).
+  mode: SectionMode;
+  pickCount: number | null;
+  shuffleOrder: boolean;
+  randomSubjectId: string | null;
+  /** RANDOM_CHAPTER — chapter cụ thể được random */
+  randomChapterId: string | null;
+  randomType: string | null;
+  randomCount: number | null;
+  difficultyMix: DifficultyMix | null;
+  randomTopic?: { id: string; name: string } | null;
+  randomChapter?: { id: string; name: string; code: string; subjectId: string } | null;
 };
 
-type Dept = { id: string; name: string };
+type Course = { id: string; name: string };
+
+/**
+ * Phase 5 — Quy trình duyệt đề. Tách khỏi exam.status:
+ *   status      → vận hành (DRAFT/PUBLISHED/ARCHIVED)
+ *   reviewState → kiểm duyệt (DRAFT/IN_REVIEW/APPROVED/REJECTED)
+ * Đề chỉ publish được khi reviewState = APPROVED.
+ */
+type ReviewState = 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'REJECTED';
+
+const REVIEW_STATE_BADGE: Record<ReviewState, { label: string; color: string }> = {
+  DRAFT: { label: 'Chưa gửi duyệt', color: 'default' },
+  IN_REVIEW: { label: 'Đang chờ duyệt', color: 'processing' },
+  APPROVED: { label: 'Đã duyệt', color: 'success' },
+  REJECTED: { label: 'Bị reject', color: 'error' },
+};
 
 type ExamDetail = {
   id: string;
@@ -132,18 +156,24 @@ type ExamDetail = {
   status: string;
   timeLimitMins: number | null;
   displayMode: string;
-  isDynamic?: boolean;
-  matrixConfig?: {
-    rows?: { topicId: string; count: number; points?: number; difficulty?: string }[];
-  };
+  // Phase X — isDynamic + matrixConfig retired.
   maxAttemptsPerUser?: number | null;
   availableFrom?: string | null;
   availableUntil?: string | null;
   revealAnswersAfterSubmit?: boolean;
   revealAnswersAt?: string | null;
-  /** Phase B — chủ đề "nhà chính" của đề; null = đề tổng hợp / để hệ thống tự chọn. */
+  /** AI tự động chấm câu tự luận sau khi nộp (yêu cầu cấu hình AI grading). */
+  aiAutoGradeEssay?: boolean;
+  /** Theme preset cho màn làm bài (slate | ocean | forest | sunset | royal | ruby | emerald | mono). */
+  themePreset?: string | null;
+  /** Phase B — môn học "nhà chính" của đề; null = đề tổng hợp / để hệ thống tự chọn. */
   primaryTopicId?: string | null;
-  examDepartments?: { department: Dept }[];
+  /** Phase 5 — quy trình duyệt đề. */
+  reviewState?: ReviewState;
+  reviewedById?: string | null;
+  reviewedAt?: string | null;
+  reviewComment?: string | null;
+  examCourses?: { course: Course }[];
   sections: ExamSection[];
   examQuestions: {
     id: string;
@@ -158,7 +188,7 @@ type ExamDetail = {
 };
 
 /**
- * Phase B — phân bổ chủ đề được cache ở backend (`exam_topic_stats`).
+ * Phase B — phân bổ môn học được cache ở backend (`exam_topic_stats`).
  * Endpoint: GET /exams/:id/topic-stats. Mỗi mutation thay đổi câu hỏi
  * sẽ trigger recompute → page reload sau save sẽ thấy số liệu mới.
  */
@@ -180,11 +210,11 @@ type TopicDistribution = {
 };
 
 /**
- * Phase B — Widget hiển thị phân bổ chủ đề + dropdown chọn primary topic.
+ * Phase B — Widget hiển thị phân bổ môn học + dropdown chọn primary topic.
  *
  * Hai phần:
  *   1. Stacked bar + chip per topic — quick scan độ tập trung của đề.
- *   2. Dropdown "Chủ đề chính" — admin override hoặc để hệ thống tự chọn.
+ *   2. Dropdown "Môn học chính" — admin override hoặc để hệ thống tự chọn.
  *
  * Quy tắc cảnh báo (không block):
  *   - Đề chưa có câu hỏi → không hiển thị bar (Empty state).
@@ -281,15 +311,15 @@ function TopicDistributionCard({
         <Space size={10} align="center">
           <TagsTwoTone twoToneColor="#1d8fcf" />
           <div>
-            <Typography.Text strong>Chủ đề & phân bổ câu hỏi</Typography.Text>
+            <Typography.Text strong>Môn học & phân bổ câu hỏi</Typography.Text>
             <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
-              Topic được tính tự động từ câu hỏi của đề. Đặt &ldquo;chủ đề chính&rdquo; để đề xuất hiện ở trang chủ đề tương ứng.
+              Topic được tính tự động từ câu hỏi của đề. Đặt &ldquo;môn học chính&rdquo; để đề xuất hiện ở trang môn học tương ứng.
             </Typography.Text>
           </div>
         </Space>
         {dist?.totalQuestions ? (
           <Tag color="blue" style={{ borderRadius: 999, fontWeight: 700 }}>
-            {dist.totalQuestions} câu · {items.length} chủ đề
+            {dist.totalQuestions} câu · {items.length} môn học
           </Tag>
         ) : null}
       </Space>
@@ -299,7 +329,7 @@ function TopicDistributionCard({
           image={Empty.PRESENTED_IMAGE_SIMPLE}
           description={
             <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-              Đề chưa có câu hỏi nào — phân bổ sẽ hiện sau khi thêm slot/pool.
+              Đề chưa có câu hỏi nào — phân bổ sẽ hiện sau khi thêm câu vào phần thi.
             </Typography.Text>
           }
           style={{ margin: '14px 0' }}
@@ -309,7 +339,7 @@ function TopicDistributionCard({
           {/* Stacked bar — bề ngang full, màu theo topic */}
           <div
             role="img"
-            aria-label="Phân bổ câu hỏi theo chủ đề"
+            aria-label="Phân bổ câu hỏi theo môn học"
             style={{
               height: 14,
               borderRadius: 999,
@@ -375,8 +405,8 @@ function TopicDistributionCard({
           }}
         >
           <TagsTwoTone twoToneColor="#1d8fcf" />
-          <span>Chủ đề chính của đề</span>
-          <Tooltip title='Đề sẽ xuất hiện ở mục "Đề chính" của chủ đề được chọn. Để Auto = hệ thống chọn topic chiếm ≥ 40% (nếu có), không thì xếp vào "Đề tổng hợp".'>
+          <span>Môn học chính của đề</span>
+          <Tooltip title='Đề sẽ xuất hiện ở mục "Đề chính" của môn học được chọn. Để Auto = hệ thống chọn topic chiếm ≥ 40% (nếu có), không thì xếp vào "Đề tổng hợp".'>
             <InfoCircleOutlined style={{ color: 'rgba(0,0,0,0.45)' }} />
           </Tooltip>
         </label>
@@ -401,8 +431,8 @@ function TopicDistributionCard({
           message={
             <Typography.Text style={{ fontSize: 13 }}>
               <strong>{primaryItem.name}</strong> chỉ chiếm{' '}
-              <strong>{primaryShare.toFixed(1)}%</strong> số câu — đề sẽ trông kỳ trên trang chủ đề
-              này. Cân nhắc chuyển sang &ldquo;Hệ thống tự chọn&rdquo; hoặc thêm câu thuộc chủ đề này.
+              <strong>{primaryShare.toFixed(1)}%</strong> số câu — đề sẽ trông kỳ trên trang môn học
+              này. Cân nhắc chuyển sang &ldquo;Hệ thống tự chọn&rdquo; hoặc thêm câu thuộc môn học này.
             </Typography.Text>
           }
         />
@@ -417,13 +447,13 @@ function TopicDistributionCard({
               {items[0] && items[0].sharePct >= PRIMARY_AUTO_PICK_THRESHOLD_PCT ? (
                 <>
                   Đang ở chế độ <strong>Auto</strong>. Khi xuất bản, hệ thống sẽ chọn{' '}
-                  <strong>{items[0].name}</strong> ({items[0].sharePct.toFixed(1)}%) làm chủ đề chính.
+                  <strong>{items[0].name}</strong> ({items[0].sharePct.toFixed(1)}%) làm môn học chính.
                 </>
               ) : (
                 <>
-                  Đang ở chế độ <strong>Auto</strong>. Không có chủ đề nào chiếm ≥{' '}
+                  Đang ở chế độ <strong>Auto</strong>. Không có môn học nào chiếm ≥{' '}
                   {PRIMARY_AUTO_PICK_THRESHOLD_PCT}% — đề sẽ được xếp vào mục{' '}
-                  <strong>&ldquo;Đề tổng hợp&rdquo;</strong>, hiển thị ở các trang chủ đề liên quan.
+                  <strong>&ldquo;Đề tổng hợp&rdquo;</strong>, hiển thị ở các trang môn học liên quan.
                 </>
               )}
             </Typography.Text>
@@ -464,6 +494,375 @@ function DraggableRow(props: React.HTMLAttributes<HTMLTableRowElement> & { 'data
 }
 
 type ExamQuestionSlot = NonNullable<ExamDetail['examQuestions']>[number];
+
+/**
+ * Sortable wrapper around each section's Collapse panel.
+ *
+ * Drag handle is exposed inline in `SectionPanel` header (for accessibility);
+ * we attach `listeners` to the dedicated handle, not to the whole panel,
+ * so users can click into Collapse without accidentally dragging.
+ */
+function SortableSectionItem({
+  id,
+  children,
+  canDrag,
+}: {
+  id: string;
+  children: React.ReactNode;
+  canDrag: boolean;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id, disabled: !canDrag });
+
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    ...(isDragging ? { opacity: 0.6, zIndex: 10 } : null),
+  };
+
+  return (
+    <div ref={setNodeRef} style={style} data-section-id={id}>
+      {/* Inject drag attrs/listeners into the first child via context-free wrapper.
+          Children render the visible drag handle and call dragHandleProps={...attributes ...listeners}. */}
+      <SectionDragContext.Provider value={canDrag ? { ...attributes, ...listeners } : null}>
+        {children}
+      </SectionDragContext.Provider>
+    </div>
+  );
+}
+
+/** Context to pass dnd-kit handle props from SortableSectionItem to inner header. */
+const SectionDragContext = createContext<Record<string, unknown> | null>(null);
+
+/**
+ * One collapsible card per exam section.
+ *
+ * Collapsed view (always visible):
+ *   [drag] [TT] [code] [title + mode badge] [stats] [edit] [delete]
+ *
+ * Expanded view (Collapse panel):
+ *   - STATIC: numbered list of questions with title + meta tags
+ *   - RANDOM_SUBJECT: read-only config card (topic, count, difficulty mix)
+ *   - RANDOM_CURATED: numbered list of pool candidates + pickCount info
+ */
+function SectionPanel({
+  section,
+  examQuestions,
+  canWrite,
+  canDelete,
+  editLocked,
+  topicLabelById,
+  onEdit,
+  onDelete,
+}: {
+  section: ExamSection;
+  examQuestions: ExamQuestionSlot[];
+  canWrite: boolean;
+  canDelete: boolean;
+  editLocked: boolean;
+  topicLabelById: Map<string, string>;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const dragHandleProps = useContext(SectionDragContext);
+  const badge = SECTION_MODE_BADGE[section.mode];
+  const qCount = examQuestions.length;
+
+  // Stats line shown next to title in collapsed header
+  const statsLine = (() => {
+    if (section.mode === 'STATIC') {
+      return (
+        <>
+          <span style={{ marginRight: 10 }}>
+            📝 {qCount === 0 ? 'Chưa có câu nào' : `${qCount} câu`}
+          </span>
+          {section.shuffleOrder ? <span>🔀 Trộn thứ tự</span> : null}
+        </>
+      );
+    }
+    if (section.mode === 'RANDOM_SUBJECT') {
+      return (
+        <>
+          <span style={{ marginRight: 10 }}>
+            📚 {section.randomTopic?.name ??
+              topicLabelById.get(section.randomSubjectId ?? '') ??
+              '— chưa chọn'}
+          </span>
+          <span>🔢 {section.randomCount ?? '—'} câu</span>
+        </>
+      );
+    }
+    if (section.mode === 'RANDOM_CHAPTER') {
+      return (
+        <>
+          <span style={{ marginRight: 10 }}>
+            📖 Chương: {section.randomChapter?.name ?? '— chưa chọn'}
+          </span>
+          <span>🔢 {section.randomCount ?? '—'} câu</span>
+        </>
+      );
+    }
+    return (
+      <>
+        <span style={{ marginRight: 10 }}>
+          🎯 Pool {qCount} / lấy {section.pickCount ?? '—'}
+        </span>
+        {qCount > 0 && section.pickCount && qCount < section.pickCount ? (
+          <Tag color="error" style={{ margin: 0, fontSize: 10 }}>
+            Pool thiếu
+          </Tag>
+        ) : null}
+      </>
+    );
+  })();
+
+  // Header rendered inside Collapse label
+  const header = (
+    <div
+      style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%' }}
+      onClick={(e) => {
+        // Don't toggle Collapse when clicking action buttons
+        const target = e.target as HTMLElement;
+        if (target.closest('[data-section-action]')) e.stopPropagation();
+      }}
+    >
+      {dragHandleProps && (
+        <span
+          {...(dragHandleProps as Record<string, unknown>)}
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            cursor: 'grab',
+            color: 'rgba(0,0,0,0.35)',
+            fontSize: 16,
+            userSelect: 'none',
+            padding: '0 4px',
+          }}
+          aria-label="Kéo để sắp xếp"
+          title="Kéo để sắp xếp"
+        >
+          ⋮⋮
+        </span>
+      )}
+      <div
+        style={{
+          minWidth: 32,
+          height: 22,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: '#e6f4ff',
+          color: '#1677ff',
+          borderRadius: 4,
+          fontSize: 11,
+          fontWeight: 700,
+          flexShrink: 0,
+        }}
+      >
+        #{section.orderIndex + 1}
+      </div>
+      {section.code && (
+        <Typography.Text
+          code
+          style={{ fontSize: 11, flexShrink: 0 }}
+        >
+          {section.code}
+        </Typography.Text>
+      )}
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <Space size={6} wrap style={{ marginBottom: 2 }}>
+          <Typography.Text strong style={{ fontSize: 14 }}>
+            {section.title}
+          </Typography.Text>
+          <Tag color={badge.color} style={{ margin: 0, fontSize: 10 }}>
+            {badge.label}
+          </Tag>
+        </Space>
+        <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+          {statsLine}
+        </Typography.Text>
+      </div>
+      <Space size={4} data-section-action>
+        <Tooltip title="Sửa phần thi">
+          <Button
+            size="small"
+            type="primary"
+            ghost
+            icon={<EditOutlined />}
+            disabled={!canWrite || editLocked}
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit();
+            }}
+          >
+            Sửa
+          </Button>
+        </Tooltip>
+        <Tooltip title="Xóa phần thi">
+          <Button
+            size="small"
+            danger
+            icon={<DeleteOutlined />}
+            disabled={!canDelete || editLocked}
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete();
+            }}
+            aria-label="Xóa phần thi"
+          />
+        </Tooltip>
+      </Space>
+    </div>
+  );
+
+  // Detail rendered inside Collapse panel children
+  const detail = (() => {
+    if (section.mode === 'RANDOM_SUBJECT') {
+      return (
+        <Space direction="vertical" size={8} style={{ width: '100%', fontSize: 13 }}>
+          <Typography.Text>
+            📚 <strong>Môn học:</strong>{' '}
+            {section.randomTopic?.name ??
+              topicLabelById.get(section.randomSubjectId ?? '') ??
+              <em style={{ color: '#dc2626' }}>chưa chọn</em>}
+          </Typography.Text>
+          <Typography.Text>
+            🔢 <strong>Số câu lấy mỗi lượt:</strong> {section.randomCount ?? '—'}
+          </Typography.Text>
+          {section.randomType && (
+            <Typography.Text>
+              🏷️ <strong>Lọc loại câu:</strong> {questionTypeLabel(section.randomType)}
+            </Typography.Text>
+          )}
+          {section.difficultyMix ? (
+            <Typography.Text>
+              📊 <strong>Phân bổ độ khó:</strong>{' '}
+              {section.difficultyMix.EASY ?? 0} Dễ ·{' '}
+              {section.difficultyMix.MEDIUM ?? 0} Trung bình ·{' '}
+              {section.difficultyMix.HARD ?? 0} Khó
+            </Typography.Text>
+          ) : (
+            <Typography.Text type="secondary">
+              📊 Không phân bổ độ khó (lấy random toàn bộ)
+            </Typography.Text>
+          )}
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginTop: 4 }}
+            message="Mode RANDOM_SUBJECT: học viên A và B có thể thi câu khác nhau."
+          />
+        </Space>
+      );
+    }
+
+    // STATIC + RANDOM_CURATED: show questions list
+    if (qCount === 0) {
+      return (
+        <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+          Phần này chưa có câu hỏi nào. Bấm <strong>Sửa</strong> ở header để thêm câu.
+        </Typography.Text>
+      );
+    }
+
+    return (
+      <div>
+        {section.mode === 'RANDOM_CURATED' && (
+          <Typography.Paragraph
+            type="secondary"
+            style={{ fontSize: 12, marginBottom: 8 }}
+          >
+            Hệ thống bốc ngẫu nhiên <strong>{section.pickCount ?? '?'}</strong> câu
+            từ pool dưới đây mỗi lượt thi.
+            {section.difficultyMix && (
+              <>
+                {' '}
+                Phân bổ: {section.difficultyMix.EASY ?? 0} Dễ ·{' '}
+                {section.difficultyMix.MEDIUM ?? 0} TB ·{' '}
+                {section.difficultyMix.HARD ?? 0} Khó.
+              </>
+            )}
+          </Typography.Paragraph>
+        )}
+        <div
+          style={{
+            background: '#fafafa',
+            border: '1px solid #f0f0f0',
+            borderRadius: 8,
+            maxHeight: 400,
+            overflowY: 'auto',
+          }}
+        >
+          {examQuestions.map((eq, idx) => {
+            const q = eq.question;
+            return (
+              <div
+                key={eq.id}
+                style={{
+                  padding: '8px 12px',
+                  borderBottom:
+                    idx < examQuestions.length - 1 ? '1px solid #f0f0f0' : undefined,
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 10,
+                  background: idx % 2 === 0 ? '#fff' : '#fafafa',
+                }}
+              >
+                <div
+                  style={{
+                    minWidth: 24,
+                    height: 22,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: '#e6f4ff',
+                    color: '#1677ff',
+                    borderRadius: 4,
+                    fontSize: 11,
+                    fontWeight: 600,
+                    flexShrink: 0,
+                  }}
+                >
+                  {idx + 1}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <Typography.Text
+                    style={{ display: 'block', fontSize: 13, lineHeight: 1.4 }}
+                    ellipsis={{ tooltip: q?.content ?? '' }}
+                  >
+                    {q?.content ?? <em style={{ color: '#dc2626' }}>(câu hỏi đã bị xóa)</em>}
+                  </Typography.Text>
+                  {q && (
+                    <Space size={6} wrap style={{ marginTop: 3 }}>
+                      <Tag style={{ fontSize: 10, margin: 0 }}>
+                        {questionTypeLabel(q.type)}
+                      </Tag>
+                      <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                        {Number(eq.points).toFixed(2)} điểm
+                      </Typography.Text>
+                    </Space>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  })();
+
+  return (
+    <Collapse
+      style={{ borderRadius: 10, background: '#fff' }}
+      items={[
+        {
+          key: section.id,
+          label: header,
+          children: detail,
+        },
+      ]}
+    />
+  );
+}
 type AttemptRow = {
   id: string;
   status: string;
@@ -472,7 +871,7 @@ type AttemptRow = {
   endTime?: string | null;
   // Prisma Decimal có thể serialize thành string/number tuỳ runtime, nên để rộng kiểu.
   totalScore?: unknown;
-  departmentAtAttempt?: Dept | null;
+  courseAtAttempt?: Course | null;
   // Thống kê nhanh (computed ở backend)
   usageCount?: number;
   gradedCount?: number;
@@ -484,7 +883,6 @@ type QuestionDifficulty = 'EASY' | 'MEDIUM' | 'HARD';
 const MATRIX_DIFFICULTIES = new Set<QuestionDifficulty>(['EASY', 'MEDIUM', 'HARD']);
 
 type QOpt = { id: string; content: string; type: string; topicId: string; difficulty?: string };
-type MatrixRow = { topicId: string; count: number; points: number; difficulty?: QuestionDifficulty };
 
 const ATTEMPT_STATUS_COLOR: Record<string, string> = {
   IN_PROGRESS: 'processing',
@@ -493,20 +891,6 @@ const ATTEMPT_STATUS_COLOR: Record<string, string> = {
   COMPLETED: 'success',
   EXPIRED: 'error',
 };
-
-function matrixSegmentKey(topicId: string, difficulty?: QuestionDifficulty): string {
-  return `${topicId}|${difficulty ?? 'ALL'}`;
-}
-
-function parseMatrixSegmentKey(key: string): { topicId: string; difficulty?: QuestionDifficulty } {
-  const i = key.indexOf('|');
-  if (i < 0) return { topicId: key };
-  const topicId = key.slice(0, i);
-  const rest = key.slice(i + 1);
-  if (rest === 'ALL') return { topicId };
-  if (MATRIX_DIFFICULTIES.has(rest as QuestionDifficulty)) return { topicId, difficulty: rest as QuestionDifficulty };
-  return { topicId };
-}
 
 const DIFFICULTY_LABELS: Record<QuestionDifficulty, string> = {
   EASY: 'Dễ',
@@ -536,27 +920,1156 @@ function questionMatchesPickerDifficulty(q: QOpt, filter: string | undefined): b
   return d === filter;
 }
 
-function normalizeMatrixRows(raw: unknown): MatrixRow[] {
-  if (!raw || typeof raw !== 'object') return [];
-  const rows = (raw as { rows?: unknown }).rows;
-  if (!Array.isArray(rows)) return [];
-  const out: MatrixRow[] = [];
-  for (const r of rows) {
-    if (!r || typeof r !== 'object') continue;
-    const o = r as Record<string, unknown>;
-    const topicId = typeof o.topicId === 'string' ? o.topicId : '';
-    const count = Math.max(0, Math.floor(Number(o.count) || 0));
-    const pointsRaw = o.points != null ? Number(o.points) : 1;
-    const points = Number.isFinite(pointsRaw) && pointsRaw >= 0 ? pointsRaw : 1;
-    const diffRaw = o.difficulty;
-    let difficulty: QuestionDifficulty | undefined;
-    if (typeof diffRaw === 'string' && MATRIX_DIFFICULTIES.has(diffRaw as QuestionDifficulty)) {
-      difficulty = diffRaw as QuestionDifficulty;
+// ====================================================================
+// Phase 3 — Section Mode UI helpers + components
+// ====================================================================
+
+/** Color/label cho mode badge — cùng config dùng cho card + form. */
+const SECTION_MODE_BADGE: Record<SectionMode, { label: string; color: string; description: string }> = {
+  STATIC: {
+    label: 'Câu cố định',
+    color: 'default',
+    description: 'Pick từng câu trong ngân hàng — đề chuẩn, có thứ tự',
+  },
+  RANDOM_SUBJECT: {
+    label: 'Random theo môn học',
+    color: 'blue',
+    description: 'Hệ thống tự bốc câu trong môn học — đề thay đổi mỗi lượt',
+  },
+  RANDOM_CHAPTER: {
+    label: 'Random theo chương',
+    color: 'cyan',
+    description: 'Bốc câu chỉ trong 1 chương cụ thể — phù hợp kiểm tra chuyên đề',
+  },
+  RANDOM_CURATED: {
+    label: 'Pool bốc thăm',
+    color: 'orange',
+    description: 'Tôi chọn pool, hệ thống bốc N câu — fair play',
+  },
+};
+
+/** Label cho từng mode card trong picker modal. */
+const SECTION_MODE_CARDS: Array<{
+  mode: SectionMode;
+  title: string;
+  Icon: React.ComponentType<{ style?: React.CSSProperties }>;
+}> = [
+  { mode: 'STATIC', title: 'Tự chọn câu hỏi', Icon: FileTextOutlined },
+  { mode: 'RANDOM_SUBJECT', title: 'Random từ môn học', Icon: ThunderboltOutlined },
+  { mode: 'RANDOM_CHAPTER', title: 'Random từ chương', Icon: ThunderboltOutlined },
+  { mode: 'RANDOM_CURATED', title: 'Pool bốc thăm', Icon: AimOutlined },
+];
+
+/** Default split 30/50/20 cho difficulty mix khi admin lần đầu bật toggle. */
+function defaultDifficultyMix(total: number): DifficultyMix {
+  const t = Math.max(0, Math.floor(total) || 0);
+  if (t <= 0) return { EASY: 0, MEDIUM: 0, HARD: 0 };
+  const easy = Math.round(t * 0.3);
+  const hard = Math.round(t * 0.2);
+  const medium = Math.max(0, t - easy - hard);
+  return { EASY: easy, MEDIUM: medium, HARD: hard };
+}
+
+function sumMix(m: DifficultyMix | null | undefined): number {
+  if (!m) return 0;
+  return (m.EASY ?? 0) + (m.MEDIUM ?? 0) + (m.HARD ?? 0);
+}
+
+/**
+ * DifficultyMixInput — toggle "phân bổ theo độ khó" + 3 input E/M/H.
+ *
+ * `value = null` ⇒ toggle off (random toàn pool, không phân bổ).
+ * `value != null` ⇒ toggle on; sum phải khớp `total` để publish pass.
+ */
+/**
+ * Question picker — server-paginated, infinite scroll.
+ *
+ * Architecture (post-perf-fix):
+ * - Picker no longer receives a pre-loaded `options: QOpt[]` from parent.
+ *   At ~1M questions, holding all in memory + filtering client-side froze
+ *   the dropdown.
+ * - Calls `GET /questions/picker` with cursor + filters; server returns 30
+ *   items per page. User scrolls → next page lazy-loaded.
+ * - Search debounced 300ms → server-side ILIKE on `content`.
+ * - Selected questions resolved via `selectedIds` query param (server returns
+ *   their full info even if outside current pagination/filters).
+ *
+ * State machine:
+ * - `items`: current page rows (accumulated across scroll)
+ * - `nextCursor`: cursor to fetch next page; null = no more
+ * - `loading`: fetch in flight (covers initial + scroll-to-load)
+ * - `searchInput`: raw input value (controlled)
+ * - `searchTerm`: debounced version (drives the API call)
+ * - `selectedDetails`: server-resolved info for selectedIds
+ *
+ * Filters (categoryId/topicId/type/difficulty) are passed via props from
+ * parent — when they change, items + cursor reset.
+ */
+function QuestionPickerList({
+  selectedIds,
+  onChange,
+  filters,
+  excludeIds,
+  topicLabelById,
+  pickCount,
+  placeholder = 'Tìm và thêm câu hỏi…',
+  fillHeight = false,
+}: {
+  selectedIds: string[];
+  onChange: (next: string[]) => void;
+  /** Server-side filters; when these change, the dropdown refetches from cursor=null. */
+  filters: {
+    categoryId?: string;
+    topicId?: string;
+    type?: string;
+    difficulty?: string;
+  };
+  /** IDs to exclude from dropdown (e.g., questions used in other sections of this exam). */
+  excludeIds?: string[];
+  topicLabelById: Map<string, string>;
+  pickCount?: number;
+  placeholder?: string;
+  fillHeight?: boolean;
+}) {
+  const [items, setItems] = useState<QOpt[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const [searchInput, setSearchInput] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [totalCount, setTotalCount] = useState<number | null>(null);
+  /**
+   * Server-resolved details for selectedIds — kept separate from `items` so
+   * scrolling/searching never wipes our knowledge of currently-selected questions.
+   * Map keyed by id for O(1) lookup during render.
+   */
+  const [selectedDetails, setSelectedDetails] = useState<Map<string, QOpt>>(new Map());
+  const [open, setOpen] = useState(false);
+
+  // Debounce search input → searchTerm (300ms)
+  useEffect(() => {
+    const handle = setTimeout(() => setSearchTerm(searchInput.trim()), 300);
+    return () => clearTimeout(handle);
+  }, [searchInput]);
+
+  // Stable JSON keys so we don't refetch when filter object identity changes but values don't
+  const filtersKey = JSON.stringify(filters);
+  const excludeKey = (excludeIds ?? []).join(',');
+  const selectedKey = selectedIds.join(',');
+
+  // Fetch first page when filters/search change
+  useEffect(() => {
+    let cancelled = false;
+    const fetchFirst = async () => {
+      setLoading(true);
+      try {
+        const params = new URLSearchParams();
+        params.set('limit', '30');
+        if (searchTerm) params.set('search', searchTerm);
+        if (filters.categoryId) params.set('categoryId', filters.categoryId);
+        if (filters.topicId) params.set('topicId', filters.topicId);
+        if (filters.type) params.set('type', filters.type);
+        if (filters.difficulty) params.set('difficulty', filters.difficulty);
+        if (excludeIds?.length) params.set('excludeIds', excludeIds.join(','));
+        // Resolve selected only on first fetch / when selection changes
+        if (selectedIds.length) params.set('selectedIds', selectedIds.join(','));
+
+        const res = await apiFetch<{
+          items: QOpt[];
+          nextCursor: string | null;
+          hasMore: boolean;
+          total: number | null;
+          selected: QOpt[];
+        }>(`/questions/picker?${params.toString()}`);
+
+        if (cancelled) return;
+        setItems(res.items);
+        setNextCursor(res.nextCursor);
+        setHasMore(res.hasMore);
+        setTotalCount(res.total);
+        // Merge server-resolved selected into our map (keep prior entries to
+        // avoid flicker if a stale fetch resolves later).
+        if (res.selected?.length) {
+          setSelectedDetails((prev) => {
+            const next = new Map(prev);
+            for (const q of res.selected) next.set(q.id, q);
+            return next;
+          });
+        }
+      } catch {
+        if (!cancelled) {
+          setItems([]);
+          setNextCursor(null);
+          setHasMore(false);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    fetchFirst();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchTerm, filtersKey, excludeKey, selectedKey]);
+
+  // Load next page (called from onPopupScroll near bottom)
+  const loadMore = useCallback(async () => {
+    if (loading || !hasMore || !nextCursor) return;
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      params.set('limit', '30');
+      params.set('cursor', nextCursor);
+      if (searchTerm) params.set('search', searchTerm);
+      if (filters.categoryId) params.set('categoryId', filters.categoryId);
+      if (filters.topicId) params.set('topicId', filters.topicId);
+      if (filters.type) params.set('type', filters.type);
+      if (filters.difficulty) params.set('difficulty', filters.difficulty);
+      if (excludeIds?.length) params.set('excludeIds', excludeIds.join(','));
+
+      const res = await apiFetch<{
+        items: QOpt[];
+        nextCursor: string | null;
+        hasMore: boolean;
+      }>(`/questions/picker?${params.toString()}`);
+
+      setItems((prev) => [...prev, ...res.items]);
+      setNextCursor(res.nextCursor);
+      setHasMore(res.hasMore);
+    } catch {
+      setHasMore(false);
+    } finally {
+      setLoading(false);
     }
-    if (!topicId || count <= 0) continue;
-    out.push(difficulty ? { topicId, count, points, difficulty } : { topicId, count, points });
+  }, [loading, hasMore, nextCursor, searchTerm, filters, excludeIds]);
+
+  const removeOne = (id: string) => onChange(selectedIds.filter((x) => x !== id));
+
+  // Selected list resolved from cache: prefer freshly-fetched data, fall back to
+  // anything we already had (covers race when user adds before next page arrives).
+  const selectedQuestions = selectedIds
+    .map((id) => selectedDetails.get(id) ?? items.find((q) => q.id === id))
+    .filter((q): q is QOpt => q != null);
+
+  // Pool readiness color (for RANDOM_CURATED mode)
+  const poolHint = (() => {
+    if (pickCount == null) return null;
+    const ratio = selectedIds.length / pickCount;
+    if (selectedIds.length < pickCount) {
+      return { color: '#dc2626', text: ` — chưa đủ (cần ≥ ${pickCount})` };
+    }
+    if (ratio < 1.5) {
+      return { color: '#d97706', text: ' — pool mỏng, học viên dễ trùng câu' };
+    }
+    return { color: '#16a34a', text: ' ✓' };
+  })();
+
+  // Format dropdown label inline (avoid prop drilling)
+  const formatItemLabel = (q: QOpt) => {
+    const tp = topicLabelById.get(q.topicId) ?? '—';
+    const diff =
+      q.difficulty && MATRIX_DIFFICULTIES.has(q.difficulty as QuestionDifficulty)
+        ? DIFFICULTY_LABELS[q.difficulty as QuestionDifficulty]
+        : q.difficulty
+          ? String(q.difficulty)
+          : '';
+    const meta = diff
+      ? `${tp} · ${questionTypeLabel(q.type)} · ${diff}`
+      : `${tp} · ${questionTypeLabel(q.type)}`;
+    return `${meta} — ${q.content.slice(0, 100)}${q.content.length > 100 ? '…' : ''}`;
+  };
+
+  // Filter selected from dropdown options (don't show already-picked)
+  const selectedSet = new Set(selectedIds);
+  const dropdownItems = items.filter((q) => !selectedSet.has(q.id));
+
+  return (
+    <div
+      style={
+        fillHeight
+          ? {
+              display: 'flex',
+              flexDirection: 'column',
+              height: '100%',
+              width: '100%',
+              minHeight: 0,
+            }
+          : undefined
+      }
+    >
+      {/* Server-paginated search dropdown.
+          - filterOption=false → don't filter client-side; rely on server search
+          - onSearch sets controlled `searchInput` → debounced via useEffect
+          - onPopupScroll detects bottom → loadMore() */}
+      <Select
+        showSearch
+        allowClear
+        value={null}
+        filterOption={false}
+        searchValue={searchInput}
+        onSearch={(v) => setSearchInput(v)}
+        open={open}
+        onDropdownVisibleChange={setOpen}
+        placeholder={placeholder}
+        style={{ width: '100%', flex: '0 0 auto' }}
+        onChange={(v) => {
+          if (v) {
+            onChange([...selectedIds, v as string]);
+            // Clear search after pick so user can keep adding
+            setSearchInput('');
+          }
+        }}
+        onPopupScroll={(e) => {
+          const target = e.target as HTMLDivElement;
+          // Trigger when within 80px of bottom — gives a smoother infinite-scroll feel
+          if (
+            target.scrollHeight - target.scrollTop - target.clientHeight < 80 &&
+            hasMore &&
+            !loading
+          ) {
+            loadMore();
+          }
+        }}
+        options={dropdownItems.map((q) => ({
+          value: q.id,
+          label: formatItemLabel(q),
+        }))}
+        notFoundContent={
+          loading ? (
+            <div style={{ textAlign: 'center', padding: '8px 0' }}>
+              <Spin size="small" /> Đang tải…
+            </div>
+          ) : items.length === 0 ? (
+            'Không có câu phù hợp bộ lọc'
+          ) : (
+            'Tất cả câu phù hợp đã được chọn'
+          )
+        }
+        dropdownRender={(menu) => (
+          <div>
+            {menu}
+            {loading && items.length > 0 && (
+              <div
+                style={{
+                  textAlign: 'center',
+                  padding: '6px 0',
+                  fontSize: 12,
+                  color: 'rgba(0,0,0,0.45)',
+                  borderTop: '1px solid #f0f0f0',
+                }}
+              >
+                <Spin size="small" /> Đang tải thêm…
+              </div>
+            )}
+            {!hasMore && items.length > 0 && (
+              <div
+                style={{
+                  textAlign: 'center',
+                  padding: '6px 0',
+                  fontSize: 11,
+                  color: 'rgba(0,0,0,0.35)',
+                  borderTop: '1px solid #f0f0f0',
+                }}
+              >
+                Đã hết câu hỏi
+              </div>
+            )}
+          </div>
+        )}
+      />
+
+      {/* Filter status hint */}
+      {totalCount != null && !searchTerm && (
+        <Typography.Text
+          type="secondary"
+          style={{ fontSize: 11, marginTop: 4, display: 'block', flex: '0 0 auto' }}
+        >
+          {totalCount.toLocaleString('vi-VN')} câu phù hợp bộ lọc
+        </Typography.Text>
+      )}
+
+      {/* Selected questions — full-width list */}
+      <div
+        style={{
+          marginTop: 12,
+          background: '#fafafa',
+          border: '1px solid #f0f0f0',
+          borderRadius: 8,
+          ...(fillHeight
+            ? { flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }
+            : { maxHeight: 360, overflowY: 'auto', minHeight: 56 }),
+        }}
+      >
+        {selectedQuestions.length === 0 ? (
+          <div
+            style={{
+              padding: '20px 16px',
+              textAlign: 'center',
+              color: 'rgba(0,0,0,0.45)',
+              fontSize: 13,
+            }}
+          >
+            Chưa chọn câu hỏi nào — dùng ô tìm kiếm bên trên
+          </div>
+        ) : (
+          selectedQuestions.map((q, idx) => {
+            const tp = topicLabelById.get(q.topicId) ?? '—';
+            const diff =
+              q.difficulty && MATRIX_DIFFICULTIES.has(q.difficulty as QuestionDifficulty)
+                ? DIFFICULTY_LABELS[q.difficulty as QuestionDifficulty]
+                : q.difficulty
+                  ? String(q.difficulty)
+                  : null;
+            return (
+              <div
+                key={q.id}
+                style={{
+                  padding: '10px 12px',
+                  borderBottom:
+                    idx < selectedQuestions.length - 1 ? '1px solid #f0f0f0' : undefined,
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 10,
+                  background: idx % 2 === 0 ? '#fff' : '#fafafa',
+                }}
+              >
+                <div
+                  style={{
+                    minWidth: 28,
+                    height: 24,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: '#e6f4ff',
+                    color: '#1677ff',
+                    borderRadius: 4,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    flexShrink: 0,
+                  }}
+                >
+                  {idx + 1}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <Typography.Text
+                    strong
+                    style={{ display: 'block', fontSize: 13, lineHeight: 1.4 }}
+                    ellipsis={{ tooltip: q.content }}
+                  >
+                    {q.content}
+                  </Typography.Text>
+                  <Space size={6} wrap style={{ marginTop: 4 }}>
+                    <Tag color="blue" style={{ fontSize: 10, margin: 0 }}>
+                      {tp}
+                    </Tag>
+                    <Tag style={{ fontSize: 10, margin: 0 }}>
+                      {questionTypeLabel(q.type)}
+                    </Tag>
+                    {diff && (
+                      <Tag color="orange" style={{ fontSize: 10, margin: 0 }}>
+                        {diff}
+                      </Tag>
+                    )}
+                  </Space>
+                </div>
+                <Button
+                  size="small"
+                  type="text"
+                  danger
+                  icon={<DeleteOutlined />}
+                  onClick={() => removeOne(q.id)}
+                  aria-label="Bỏ câu này"
+                />
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Footer hint */}
+      <div
+        style={{
+          marginTop: 8,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flex: '0 0 auto',
+        }}
+      >
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          Đã chọn: <strong>{selectedQuestions.length}</strong> câu
+          {pickCount != null && ` / lấy ${pickCount} mỗi lượt`}
+        </Typography.Text>
+        {poolHint && (
+          <Typography.Text style={{ fontSize: 12, color: poolHint.color, fontWeight: 500 }}>
+            {poolHint.text}
+          </Typography.Text>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function DifficultyMixInput({
+  total,
+  value,
+  onChange,
+  disabled,
+}: {
+  total: number;
+  value: DifficultyMix | null;
+  onChange: (next: DifficultyMix | null) => void;
+  disabled?: boolean;
+}) {
+  const enabled = value != null;
+  const sum = sumMix(value);
+  const matches = enabled && sum === total;
+
+  return (
+    <div>
+      <Checkbox
+        checked={enabled}
+        disabled={disabled}
+        onChange={(e) => {
+          if (e.target.checked) onChange(defaultDifficultyMix(total));
+          else onChange(null);
+        }}
+      >
+        Phân bổ theo độ khó
+      </Checkbox>
+      {enabled && value ? (
+        <div style={{ marginTop: 10, paddingLeft: 24 }}>
+          <Row gutter={[12, 8]} align="middle">
+            <Col xs={8}>
+              <Typography.Text>Dễ</Typography.Text>
+              <InputNumber
+                min={0}
+                max={total}
+                value={value.EASY ?? 0}
+                disabled={disabled}
+                style={{ width: '100%', marginTop: 4 }}
+                onChange={(v) => onChange({ ...value, EASY: Math.max(0, Math.floor(Number(v) || 0)) })}
+              />
+            </Col>
+            <Col xs={8}>
+              <Typography.Text>Trung bình</Typography.Text>
+              <InputNumber
+                min={0}
+                max={total}
+                value={value.MEDIUM ?? 0}
+                disabled={disabled}
+                style={{ width: '100%', marginTop: 4 }}
+                onChange={(v) => onChange({ ...value, MEDIUM: Math.max(0, Math.floor(Number(v) || 0)) })}
+              />
+            </Col>
+            <Col xs={8}>
+              <Typography.Text>Khó</Typography.Text>
+              <InputNumber
+                min={0}
+                max={total}
+                value={value.HARD ?? 0}
+                disabled={disabled}
+                style={{ width: '100%', marginTop: 4 }}
+                onChange={(v) => onChange({ ...value, HARD: Math.max(0, Math.floor(Number(v) || 0)) })}
+              />
+            </Col>
+          </Row>
+          <Typography.Text
+            style={{
+              display: 'block',
+              marginTop: 8,
+              fontWeight: 600,
+              color: matches ? '#16a34a' : '#dc2626',
+            }}
+          >
+            Tổng = {sum} / {total}
+            {matches ? ' ✓' : ' (chưa khớp)'}
+          </Typography.Text>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Form state cho cả 3 mode — fields thừa được ignore trong payload theo mode.
+ */
+type SectionModeFormState = {
+  code: string;
+  title: string;
+  instruction: string;
+  // STATIC + CURATED
+  shuffleOrder: boolean;
+  // CURATED
+  pickCount: number;
+  // RANDOM_SUBJECT
+  randomSubjectId: string | null;
+  // RANDOM_CHAPTER
+  randomChapterId: string | null;
+  randomType: string | null;
+  randomCount: number;
+  // both random modes
+  difficultyMix: DifficultyMix | null;
+  /** Phase X — Inline question picker. Áp dụng cho STATIC + RANDOM_CURATED. */
+  questionIds: string[];
+  /** Điểm mặc định cho mỗi câu trong picker (default 1). */
+  pointsPerQuestion: number;
+};
+
+function emptySectionModeForm(): SectionModeFormState {
+  return {
+    code: '',
+    title: '',
+    instruction: '',
+    shuffleOrder: false,
+    pickCount: 5,
+    randomSubjectId: null,
+    randomChapterId: null,
+    randomType: null,
+    randomCount: 5,
+    difficultyMix: null,
+    questionIds: [],
+    pointsPerQuestion: 1,
+  };
+}
+
+/** Build payload to POST /exams/:id/sections or PATCH /exams/sections/:id, scoped to mode. */
+function buildSectionPayload(mode: SectionMode, s: SectionModeFormState): Record<string, unknown> {
+  const base = {
+    // Phase X — `code` optional. Trim + gửi `null` (không gửi key) khi trống
+    // để backend auto-gen từ title (vd "Phần I — Đọc hiểu" → "PI"…).
+    code: s.code.trim() || undefined,
+    title: s.title.trim(),
+    instruction: s.instruction.trim() || undefined,
+    mode,
+  };
+  if (mode === 'STATIC') {
+    return {
+      ...base,
+      shuffleOrder: !!s.shuffleOrder,
+      pickCount: null,
+      randomSubjectId: null,
+      randomType: null,
+      randomCount: null,
+      difficultyMix: null,
+      // Phase X — inline picker. Backend tạo/diff ExamQuestion rows.
+      questionIds: s.questionIds,
+      pointsPerQuestion: s.pointsPerQuestion,
+    };
   }
-  return out;
+  if (mode === 'RANDOM_SUBJECT') {
+    return {
+      ...base,
+      shuffleOrder: false,
+      pickCount: null,
+      randomSubjectId: s.randomSubjectId,
+      randomChapterId: null,
+      randomType: s.randomType,
+      randomCount: Math.max(1, Math.floor(s.randomCount) || 1),
+      difficultyMix: s.difficultyMix,
+      // RANDOM_SUBJECT sample tại runtime → không gửi questionIds.
+    };
+  }
+  if (mode === 'RANDOM_CHAPTER') {
+    return {
+      ...base,
+      shuffleOrder: false,
+      pickCount: null,
+      randomSubjectId: null,
+      randomChapterId: s.randomChapterId,
+      randomType: s.randomType,
+      randomCount: Math.max(1, Math.floor(s.randomCount) || 1),
+      difficultyMix: s.difficultyMix,
+    };
+  }
+  // RANDOM_CURATED
+  return {
+    ...base,
+    shuffleOrder: true,
+    pickCount: Math.max(1, Math.floor(s.pickCount) || 1),
+    randomSubjectId: null,
+    randomType: null,
+    randomCount: null,
+    difficultyMix: s.difficultyMix,
+    questionIds: s.questionIds,
+    pointsPerQuestion: s.pointsPerQuestion,
+  };
+}
+
+/**
+ * Compact, collapsible pre-publish readiness banner.
+ *
+ * UX goals:
+ * - When ok=true + 0 warnings → collapsed slim banner (~30px), gives full vertical
+ *   space to "Cấu trúc đề thi" section. User can expand for audit log.
+ * - When errors → auto-expanded; user MUST see what's wrong to act.
+ * - When only warnings → collapsed by default but a small badge shows count.
+ *
+ * Design: replaces antd Alert (which is always-expanded) with custom flex banner
+ * for finer control over collapsed height + animation.
+ */
+function PublishReadinessBanner({
+  publishReadiness,
+  sectionCount,
+  reviewState,
+}: {
+  publishReadiness: { ok: boolean; errors: string[]; warnings: string[] };
+  sectionCount: number;
+  reviewState: ReviewState;
+}) {
+  const hasErrors = publishReadiness.errors.length > 0 || sectionCount === 0;
+  const hasWarnings = publishReadiness.warnings.length > 0;
+  const reviewOk = reviewState === 'APPROVED';
+  // Default expanded only when user must act (errors). Warnings keep collapsed
+  // so green status is the steady state — user can still expand on demand.
+  const [expanded, setExpanded] = useState<boolean>(hasErrors);
+
+  // Auto-expand when status changes from ok to errors (e.g., after deleting a section)
+  useEffect(() => {
+    if (hasErrors) setExpanded(true);
+  }, [hasErrors]);
+
+  const status: 'success' | 'warning' | 'error' = hasErrors
+    ? 'error'
+    : hasWarnings || !reviewOk
+      ? 'warning'
+      : 'success';
+
+  const palette = {
+    success: { bg: '#f6ffed', border: '#b7eb8f', icon: '#16a34a', accent: '#16a34a' },
+    warning: { bg: '#fffbe6', border: '#ffe58f', icon: '#d97706', accent: '#92400e' },
+    error: { bg: '#fff2f0', border: '#ffccc7', icon: '#dc2626', accent: '#dc2626' },
+  }[status];
+
+  const titleText = hasErrors
+    ? `Còn ${publishReadiness.errors.length + (sectionCount === 0 ? 1 : 0)} việc cần làm trước khi xuất bản`
+    : hasWarnings
+      ? `Đề sẵn sàng — có ${publishReadiness.warnings.length} cảnh báo`
+      : !reviewOk
+        ? 'Đề chưa được duyệt — chưa thể xuất bản'
+        : 'Đề đã sẵn sàng xuất bản';
+
+  return (
+    <div
+      style={{
+        marginBottom: 12,
+        background: palette.bg,
+        border: `1px solid ${palette.border}`,
+        borderRadius: 10,
+        overflow: 'hidden',
+        transition: 'box-shadow 200ms ease',
+      }}
+    >
+      {/* Header — always visible, click to toggle */}
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        aria-label={expanded ? 'Thu gọn checklist' : 'Mở rộng checklist'}
+        style={{
+          width: '100%',
+          padding: '8px 12px',
+          background: 'transparent',
+          border: 'none',
+          cursor: 'pointer',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+          textAlign: 'left',
+          fontSize: 13,
+          color: palette.accent,
+          fontWeight: 500,
+          minHeight: 36,
+        }}
+      >
+        <span style={{ fontSize: 16, color: palette.icon, flexShrink: 0 }}>
+          {status === 'success' ? '✓' : status === 'warning' ? '⚠' : '✗'}
+        </span>
+        <span style={{ flex: 1, minWidth: 0 }}>{titleText}</span>
+        {hasWarnings && !expanded && (
+          <Tag color="orange" style={{ margin: 0, fontSize: 10 }}>
+            {publishReadiness.warnings.length} cảnh báo
+          </Tag>
+        )}
+        <span
+          style={{
+            fontSize: 11,
+            color: palette.accent,
+            opacity: 0.7,
+            transform: expanded ? 'rotate(90deg)' : 'rotate(0deg)',
+            transition: 'transform 180ms ease',
+            display: 'inline-block',
+          }}
+        >
+          ▶
+        </span>
+      </button>
+
+      {/* Body — only when expanded */}
+      {expanded && (
+        <div
+          style={{
+            padding: '4px 12px 12px 38px',
+            borderTop: `1px solid ${palette.border}`,
+            fontSize: 13,
+          }}
+        >
+          <ul style={{ paddingLeft: 0, margin: '8px 0 0', listStyle: 'none' }}>
+            {/* Section count check */}
+            <li
+              style={{
+                color: sectionCount > 0 ? '#16a34a' : '#dc2626',
+                marginBottom: 4,
+                lineHeight: 1.5,
+              }}
+            >
+              {sectionCount > 0 ? '✓ ' : '✗ '}
+              Có ít nhất 1 phần thi
+              {sectionCount === 0 && ' — hãy bấm "Thêm phần thi"'}
+            </li>
+            {/* Section validity errors */}
+            {publishReadiness.errors
+              .filter((e) => e.includes('Phần ') || e.includes('chưa có'))
+              .map((err, i) => (
+                <li
+                  key={`err-${i}`}
+                  style={{ color: '#dc2626', marginBottom: 4, lineHeight: 1.5 }}
+                >
+                  ✗ {err}
+                </li>
+              ))}
+            {publishReadiness.errors
+              .filter((e) => !e.includes('Phần ') && !e.includes('chưa có'))
+              .map((err, i) => (
+                <li
+                  key={`oerr-${i}`}
+                  style={{ color: '#dc2626', marginBottom: 4, lineHeight: 1.5 }}
+                >
+                  ✗ {err}
+                </li>
+              ))}
+            {/* Review state */}
+            <li
+              style={{
+                color: reviewOk ? '#16a34a' : '#92400e',
+                marginBottom: 4,
+                lineHeight: 1.5,
+              }}
+            >
+              {reviewOk ? '✓ ' : '○ '}
+              {reviewOk
+                ? 'Đã được duyệt'
+                : reviewState === 'IN_REVIEW'
+                  ? 'Đang chờ duyệt — cần reviewer "Duyệt đề"'
+                  : reviewState === 'REJECTED'
+                    ? 'Đề bị reject — sửa xong bấm "Gửi lại"'
+                    : 'Chưa gửi duyệt — bấm "Gửi duyệt"'}
+            </li>
+          </ul>
+
+          {hasWarnings && (
+            <div
+              style={{
+                marginTop: 10,
+                paddingTop: 10,
+                borderTop: `1px dashed ${palette.border}`,
+                fontSize: 12,
+              }}
+            >
+              <strong style={{ color: '#92400e', fontSize: 12 }}>
+                ⚠ Cảnh báo (không chặn xuất bản):
+              </strong>
+              <ul style={{ paddingLeft: 18, margin: '4px 0 0', color: '#92400e' }}>
+                {publishReadiness.warnings.map((w, i) => (
+                  <li key={`w-${i}`} style={{ marginBottom: 2, lineHeight: 1.5 }}>
+                    {w}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Theme preset picker for the exam taking screen.
+ *
+ * Renders 8 visual swatches in a responsive grid. Click a swatch → emit the key
+ * via Form value (so antd Form handles save). Selected swatch gets a strong
+ * outline + checkmark.
+ *
+ * Designed to be used INSIDE a `<Form.Item name="themePreset">` so antd
+ * passes `value` and `onChange` automatically.
+ */
+function ThemePresetPicker({
+  value,
+  onChange,
+}: {
+  value?: string;
+  onChange?: (val: string) => void;
+}) {
+  const current = value || 'slate';
+  // Fetch themes from /public/config so admin custom themes show up here.
+  // Hardcoded THEME_PRESETS dùng làm fallback khi backend chưa response.
+  const { themes: fetchedThemes } = useExamThemes();
+  const themes = fetchedThemes.length ? fetchedThemes : THEME_PRESETS;
+  return (
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
+        gap: 10,
+      }}
+    >
+      {themes.map((preset) => {
+        const selected = current === preset.key;
+        return (
+          <button
+            key={preset.key}
+            type="button"
+            onClick={() => onChange?.(preset.key)}
+            aria-label={`Chọn theme ${preset.label}`}
+            aria-pressed={selected}
+            style={{
+              cursor: 'pointer',
+              padding: 0,
+              border: selected ? '2px solid #1d8fcf' : '2px solid transparent',
+              borderRadius: 12,
+              background: 'transparent',
+              transition: 'border-color 160ms ease, transform 160ms ease',
+              transform: selected ? 'scale(1.02)' : 'scale(1)',
+            }}
+          >
+            <div
+              style={{
+                height: 64,
+                borderRadius: 10,
+                background: preset.gradient,
+                position: 'relative',
+                boxShadow: '0 2px 6px rgba(15,23,42,0.08)',
+              }}
+            >
+              {selected && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 6,
+                    right: 6,
+                    width: 22,
+                    height: 22,
+                    borderRadius: 999,
+                    background: '#fff',
+                    color: '#1d8fcf',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 14,
+                    fontWeight: 700,
+                  }}
+                >
+                  ✓
+                </div>
+              )}
+            </div>
+            <div
+              style={{
+                padding: '6px 8px 4px',
+                textAlign: 'left',
+                background: '#fff',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: selected ? '#1d8fcf' : '#0f172a',
+                }}
+              >
+                {preset.label}
+              </div>
+              <div
+                style={{
+                  fontSize: 10,
+                  color: '#64748b',
+                  marginTop: 2,
+                  lineHeight: 1.4,
+                  display: '-webkit-box',
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: 'vertical',
+                  overflow: 'hidden',
+                }}
+              >
+                {preset.description}
+              </div>
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * Pre-flight readiness panel for AI auto-grading.
+ *
+ * Calls GET /ai-grading/exam-readiness/:examId and renders:
+ * - Loading skeleton while fetching
+ * - Success alert if all essay questions have adequate rubric
+ * - Warning alert listing questions that need attention (with click-to-edit links)
+ * - Info alert if exam has no essay questions yet
+ *
+ * Auto-refetches when examId changes; user can manually refresh too.
+ */
+function AiReadinessPanel({ examId }: { examId: string }) {
+  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<{
+    ready: boolean;
+    totalEssays: number;
+    invalidQuestions: Array<{ questionId: string; content: string; reason: string }>;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchReadiness = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{
+        ready: boolean;
+        totalEssays: number;
+        invalidQuestions: Array<{ questionId: string; content: string; reason: string }>;
+      }>(`/ai-grading/exam-readiness/${examId}`);
+      setData(res);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không kiểm tra được');
+    } finally {
+      setLoading(false);
+    }
+  }, [examId]);
+
+  useEffect(() => {
+    fetchReadiness();
+  }, [fetchReadiness]);
+
+  if (loading) {
+    return (
+      <Alert
+        type="info"
+        showIcon
+        message="Đang kiểm tra rubric của các câu tự luận..."
+        style={{ marginTop: 8 }}
+      />
+    );
+  }
+
+  if (error) {
+    return (
+      <Alert
+        type="error"
+        showIcon
+        message={`Lỗi kiểm tra: ${error}`}
+        action={<Button size="small" onClick={fetchReadiness}>Thử lại</Button>}
+        style={{ marginTop: 8 }}
+      />
+    );
+  }
+
+  if (!data) return null;
+
+  if (data.totalEssays === 0) {
+    return (
+      <Alert
+        type="info"
+        showIcon
+        message="Đề chưa có câu tự luận"
+        description="Tính năng AI auto-grade chỉ áp dụng cho câu tự luận. Khi đề có câu tự luận, hệ thống sẽ tự kiểm tra rubric."
+        style={{ marginTop: 8 }}
+      />
+    );
+  }
+
+  if (data.ready) {
+    return (
+      <Alert
+        type="success"
+        showIcon
+        message={`✓ Sẵn sàng AI chấm tự động — Tất cả ${data.totalEssays} câu tự luận đã có rubric đầy đủ`}
+        style={{ marginTop: 8 }}
+        action={
+          <Button size="small" type="link" onClick={fetchReadiness}>
+            Kiểm tra lại
+          </Button>
+        }
+      />
+    );
+  }
+
+  // Warning state: some questions lack rubric
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      style={{ marginTop: 8 }}
+      message={
+        <Space>
+          <span>
+            ⚠️ {data.invalidQuestions.length}/{data.totalEssays} câu tự luận chưa đủ rubric cho AI chấm
+          </span>
+          <Button size="small" type="link" onClick={fetchReadiness}>
+            Kiểm tra lại
+          </Button>
+        </Space>
+      }
+      description={
+        <div>
+          <Typography.Paragraph style={{ marginBottom: 8, fontSize: 13 }}>
+            Các câu sau sẽ <strong>không được AI chấm tự động</strong> mà chuyển sang chờ giáo viên chấm tay:
+          </Typography.Paragraph>
+          <div
+            style={{
+              maxHeight: 240,
+              overflow: 'auto',
+              background: '#fff7e6',
+              border: '1px solid #ffd591',
+              borderRadius: 6,
+              padding: '6px 0',
+            }}
+          >
+            {data.invalidQuestions.map((q) => (
+              <div
+                key={q.questionId}
+                style={{
+                  padding: '6px 12px',
+                  borderBottom: '1px solid #ffe7ba',
+                  fontSize: 12,
+                }}
+              >
+                <a
+                  href={`/dashboard/questions?edit=${q.questionId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ fontWeight: 500 }}
+                >
+                  {q.content}
+                  {q.content.length >= 120 ? '…' : ''}
+                </a>
+                <div style={{ color: '#d46b08', marginTop: 2 }}>
+                  ⚠️ {q.reason}
+                </div>
+              </div>
+            ))}
+          </div>
+          <Typography.Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0, fontSize: 12 }}>
+            💡 Bạn vẫn có thể bật AI auto-grade — các câu đủ rubric vẫn được chấm tự động.
+            Câu thiếu rubric sẽ chờ chấm tay.
+          </Typography.Paragraph>
+        </div>
+      }
+    />
+  );
 }
 
 export default function ExamDetailPage() {
@@ -565,49 +2078,78 @@ export default function ExamDetailPage() {
   const router = useRouter();
   const { message, modal } = App.useApp();
   const [exam, setExam] = useState<ExamDetail | null>(null);
-  const [questions, setQuestions] = useState<QOpt[]>([]);
+  // Removed page-level `questions` state — was loading ALL questions on mount which
+  // froze the page at 1M+ rows. Picker now fetches paginated server-side.
   const [topics, setTopics] = useState<TopicOption[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [attempts, setAttempts] = useState<AttemptRow[]>([]);
-  /** Phase B — phân bổ chủ đề (cache từ exam_topic_stats). null = chưa tải. */
+  /** Phase B — phân bổ môn học (cache từ exam_topic_stats). null = chưa tải. */
   const [topicDist, setTopicDist] = useState<TopicDistribution | null>(null);
+  /**
+   * Phase X — Pre-publish readiness check.
+   * null = chưa fetch; { ok, errors, warnings } = đã có kết quả validate.
+   * Auto-refresh khi sections / status đổi để admin thấy ngay đề đã sẵn sàng publish chưa.
+   */
+  const [publishReadiness, setPublishReadiness] = useState<{
+    ok: boolean;
+    errors: string[];
+    warnings: string[];
+  } | null>(null);
   const [loading, setLoading] = useState(true);
-  const [savingDynamic, setSavingDynamic] = useState(false);
   const [savingStatus, setSavingStatus] = useState(false);
-  const [dynamicEnabled, setDynamicEnabled] = useState(false);
-  const [dynamicDirty, setDynamicDirty] = useState(false);
-  const [matrixRows, setMatrixRows] = useState<MatrixRow[]>([]);
   const [secOpen, setSecOpen] = useState(false);
-  const [slotOpen, setSlotOpen] = useState(false);
-  const [secForm] = Form.useForm<{ code: string; title: string; instruction?: string }>();
-  const [slotForm] = Form.useForm<{ sectionId: string; points: number; questionIds: string[] }>();
-  const [groupForm] = Form.useForm<{ code: string; pickCount: number; questionIds?: string[] }>();
-  const [editGroupForm] = Form.useForm<{ pickCount: number }>();
-  const [memberForm] = Form.useForm<{ questionIds: string[] }>();
-  const [poolSlotForm] = Form.useForm<{ sectionId: string; points: number; groupId: string }>();
+  // Phase X — slot/pool/matrix legacy state retired (inline section editor only).
+
+  // Phase 3 (taxonomy) — Chapter options cho RANDOM_CHAPTER picker
+  const [randomChapterOptions, setRandomChapterOptions] = useState<
+    { value: string; label: string }[]
+  >([]);
+
+  // Phase 3 — section mode picker state
+  /** null = đang ở bước chọn mode card; set = đã chọn mode, hiển thị form. */
+  const [pickedMode, setPickedMode] = useState<SectionMode | null>(null);
+  const [modeFormState, setModeFormState] = useState<SectionModeFormState>(emptySectionModeForm());
+
+  // Phase 3 — Auto-fetch chapters khi RANDOM_CHAPTER mode + subject thay đổi
+  useEffect(() => {
+    if (pickedMode !== 'RANDOM_CHAPTER' || !modeFormState.randomSubjectId) {
+      setRandomChapterOptions([]);
+      return;
+    }
+    apiFetch<{ items: { id: string; code: string; name: string; isDefault: boolean }[] }>(
+      `/chapters?subjectId=${modeFormState.randomSubjectId}&status=ACTIVE`,
+    )
+      .then((res) => {
+        setRandomChapterOptions(
+          res.items.map((c) => ({
+            value: c.id,
+            label: `${c.code} — ${c.name}${c.isDefault ? ' (mặc định)' : ''}`,
+          })),
+        );
+      })
+      .catch(() => setRandomChapterOptions([]));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedMode, modeFormState.randomSubjectId]);
+  const [modeSubmitting, setModeSubmitting] = useState(false);
+  /** Khi != null đang edit section đó; null = create new. */
+  const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
   const [basicForm] = Form.useForm<{ title: string; instruction?: string | null; displayMode: string }>();
   const [settingsForm] = Form.useForm<{
-    departmentIds?: string[];
+    courseIds?: string[];
     maxAttemptsPerUser?: number | null;
     availability?: [Dayjs, Dayjs] | null;
     revealAnswersAfterSubmit?: boolean;
     revealAnswersAt?: Dayjs | null;
+    aiAutoGradeEssay?: boolean;
+    themePreset?: string;
   }>();
-  const [departments, setDepartments] = useState<Dept[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingBasic, setSavingBasic] = useState(false);
-  const [groupOpen, setGroupOpen] = useState(false);
-  const [poolSectionId, setPoolSectionId] = useState<string | null>(null);
-  const [memberOpen, setMemberOpen] = useState(false);
-  const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
-  const [editGroupOpen, setEditGroupOpen] = useState(false);
-  const [editingGroup, setEditingGroup] = useState<PoolGroup | null>(null);
-  const [poolSlotOpen, setPoolSlotOpen] = useState(false);
   const [qPickerCategoryId, setQPickerCategoryId] = useState<string | undefined>();
   const [qPickerTopic, setQPickerTopic] = useState<string | undefined>();
   const [qPickerType, setQPickerType] = useState<string | undefined>();
   const [qPickerDifficulty, setQPickerDifficulty] = useState<string | undefined>();
-  const [slotTablePg, setSlotTablePg] = useState({ current: 1, pageSize: 15 });
   const [attemptsTablePg, setAttemptsTablePg] = useState({ current: 1, pageSize: 8 });
 
   const [attemptDetailOpen, setAttemptDetailOpen] = useState(false);
@@ -649,60 +2191,16 @@ export default function ExamDetailPage() {
   }, [attempts]);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
-  const [slotOrderBySection, setSlotOrderBySection] = useState<Record<string, string[]>>({});
-  const [savingSlotOrder, setSavingSlotOrder] = useState(false);
+  // Phase X — slot order DnD đã xoá cùng panel "Câu hỏi trong đề". Section
+  // editor là single source-of-truth cho thứ tự câu (preserve user-pick order
+  // khi append; backend không reorder).
   const [sectionOrder, setSectionOrder] = useState<string[]>([]);
   const [savingSectionOrder, setSavingSectionOrder] = useState(false);
-
-  const poolSlotSectionId = Form.useWatch('sectionId', poolSlotForm);
-
-  const nextOrderIndexBySectionId = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const slot of exam?.examQuestions || []) {
-      const secId = slot.section?.id;
-      if (!secId) continue;
-      const cur = m.get(secId) ?? -1;
-      m.set(secId, Math.max(cur, Number(slot.orderIndex) || 0));
-    }
-    for (const s of exam?.sections || []) {
-      if (!m.has(s.id)) m.set(s.id, -1);
-    }
-    // next = max + 1
-    const out = new Map<string, number>();
-    for (const [k, v] of m.entries()) out.set(k, v + 1);
-    return out;
-  }, [exam]);
-
-  useEffect(() => {
-    const sections = exam?.sections || [];
-    const slots = exam?.examQuestions || [];
-    const m: Record<string, string[]> = {};
-    for (const s of sections) m[s.id] = [];
-    for (const slot of slots) {
-      const secId = slot.section?.id;
-      if (!secId) continue;
-      if (!m[secId]) m[secId] = [];
-      m[secId].push(slot.id);
-    }
-    for (const secId of Object.keys(m)) {
-      m[secId].sort((a, b) => {
-        const sa = slots.find((x) => x.id === a);
-        const sb = slots.find((x) => x.id === b);
-        return (sa?.orderIndex ?? 0) - (sb?.orderIndex ?? 0);
-      });
-    }
-    setSlotOrderBySection(m);
-  }, [exam?.id, exam?.sections, exam?.examQuestions]);
 
   useEffect(() => {
     const sections = (exam?.sections || []).slice().sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
     setSectionOrder(sections.map((s) => s.id));
   }, [exam?.id, exam?.sections]);
-
-  useEffect(() => {
-    // Khi đổi phần thi thì reset pool để tránh chọn nhầm pool ở phần khác.
-    poolSlotForm.setFieldsValue({ groupId: undefined as unknown as string });
-  }, [poolSlotSectionId, poolSlotForm]);
 
   const topicLabelById = useMemo(() => {
     const m = new Map<string, string>();
@@ -728,115 +2226,59 @@ export default function ExamDetailPage() {
     [topics, qPickerCategoryId],
   );
 
-  /** Chủ đề mặc định khi thêm dòng ma trận (ưu tiên danh mục đầu tiên). */
-  const defaultMatrixTopicId = useMemo(() => {
-    if (!topics.length) return '';
-    const firstCat = categories[0]?.id;
-    if (firstCat) {
-      const t = topicsInCategory(topics, firstCat)[0];
-      if (t) return t.id;
-    }
-    return topics[0].id;
-  }, [topics, categories]);
-
-  /** Số câu trong kho theo segment: `topicId|ALL` (mọi độ khó) hoặc `topicId|EASY|MEDIUM|HARD`. */
-  const availableCountBySegment = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const q of questions) {
-      const allKey = matrixSegmentKey(q.topicId, undefined);
-      m.set(allKey, (m.get(allKey) ?? 0) + 1);
-      const d = q.difficulty;
-      if (typeof d === 'string' && MATRIX_DIFFICULTIES.has(d as QuestionDifficulty)) {
-        const dk = matrixSegmentKey(q.topicId, d as QuestionDifficulty);
-        m.set(dk, (m.get(dk) ?? 0) + 1);
-      }
-    }
-    return m;
-  }, [questions]);
-
-  const requiredCountBySegment = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const r of matrixRows) {
-      if (!r.topicId) continue;
-      const key = matrixSegmentKey(r.topicId, r.difficulty);
-      m.set(key, (m.get(key) ?? 0) + (Number.isFinite(r.count) ? r.count : 0));
-    }
-    return m;
-  }, [matrixRows]);
-
-  /** Mọi câu đã gắn vào đề: slot cố định + mọi câu trong pool (không cho trùng trong cùng một đề). */
+  /** Mọi câu đã gắn vào đề (slot questionId). Phase X — pool group retired. */
   const usedQuestionIdsInExam = useMemo(() => {
     const ids = new Set<string>();
     for (const slot of exam?.examQuestions || []) {
       if (slot.questionId) ids.add(slot.questionId);
     }
-    for (const sec of exam?.sections || []) {
-      for (const g of sec.examQuestionGroups || []) {
-        for (const m of g.members || []) ids.add(m.question.id);
-      }
-    }
     return ids;
   }, [exam]);
 
-  const questionTypeSelectOptions = useMemo(() => {
-    const s = new Set<string>();
-    for (const q of questions) s.add(q.type);
-    return Array.from(s)
-      .sort()
-      .map((t) => ({ value: t, label: questionTypeLabel(t) }));
-  }, [questions]);
+  // Static — types are bounded by the QuestionType enum. Avoids loading all
+  // questions just to extract distinct types (was a perf hazard at 1M+ rows).
+  const questionTypeSelectOptions = useMemo(
+    () =>
+      Object.entries(QUESTION_TYPE_LABELS)
+        .map(([value, label]) => ({ value, label }))
+        .sort((a, b) => a.value.localeCompare(b.value)),
+    [],
+  );
 
-  /** Câu chưa gắn đề, sau khi lọc chủ đề / loại / độ khó (dùng trong modal gắn câu). */
-  const filteredQuestionsForPicker = useMemo(() => {
-    return questions.filter((q) => {
-      if (usedQuestionIdsInExam.has(q.id)) return false;
-      if (qPickerTopic) {
-        if (q.topicId !== qPickerTopic) return false;
-      } else if (qPickerCategoryId) {
-        const t = topicById.get(q.topicId);
-        if (t?.category?.id !== qPickerCategoryId) return false;
-      }
-      if (qPickerType && q.type !== qPickerType) return false;
-      return questionMatchesPickerDifficulty(q, qPickerDifficulty);
-    });
-  }, [
-    questions,
-    usedQuestionIdsInExam,
-    qPickerTopic,
-    qPickerCategoryId,
-    qPickerType,
-    qPickerDifficulty,
-    topicById,
-  ]);
+  // Picker filter state (categoryId/topicId/type/difficulty) is owned here at the page
+  // level so it persists across modal opens. The picker fetches its own paginated data
+  // server-side using these as filter params — see QuestionPickerList.
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       // Phase B — load distribution song song với exam detail. Endpoint
       // tự refresh cache nếu phát hiện stale, nên luôn trả số liệu mới nhất.
-      const [e, q, att, dist] = await Promise.all([
+      // NOTE: Câu hỏi KHÔNG còn được preload ở đây — section editor's
+      // QuestionPickerList tự fetch theo cursor pagination (xem
+      // GET /questions/picker), tránh treo page khi DB có 100k+ câu.
+      const [e, att, dist, readiness] = await Promise.all([
         apiFetch<ExamDetail>(`/exams/${id}`),
-        apiFetch<QOpt[]>('/questions'),
         apiFetch<AttemptRow[]>(`/exams/${id}/attempts`),
         apiFetch<TopicDistribution>(`/exams/${id}/topic-stats`).catch(
           () => null,
         ),
+        // Phase X — fetch readiness song song. Silent catch (chỉ fail mềm,
+        // không phá load main exam data).
+        apiFetch<{ ok: boolean; errors: string[]; warnings: string[] }>(
+          `/exams/${id}/validate-publish`,
+        ).catch(() => null),
       ]);
       setExam(e);
-      setQuestions(q);
       setAttempts(att);
       setTopicDist(dist);
-      // Nếu user vừa bật/tắt switch nhưng chưa bấm "Lưu cấu hình", không tự reset theo server khi load lại (vd: sau khi submit popup).
-      if (!dynamicDirty) {
-        setDynamicEnabled(Boolean(e.isDynamic));
-      }
-      setMatrixRows(normalizeMatrixRows(e.matrixConfig));
+      setPublishReadiness(readiness);
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Không tải được đề');
     } finally {
       setLoading(false);
     }
-  }, [id, dynamicDirty, message]);
+  }, [id, message]);
 
   const loadTopics = useCallback(async () => {
     try {
@@ -856,12 +2298,12 @@ export default function ExamDetailPage() {
     }
   }, []);
 
-  const loadDepartments = useCallback(async () => {
+  const loadCourses = useCallback(async () => {
     try {
-      const d = await apiFetch<Dept[]>('/departments');
-      setDepartments(d);
+      const d = await apiFetch<Course[]>('/courses');
+      setCourses(d);
     } catch {
-      setDepartments([]);
+      setCourses([]);
     }
   }, []);
 
@@ -869,70 +2311,66 @@ export default function ExamDetailPage() {
     load();
     loadTopics();
     loadCategories();
-    loadDepartments();
-  }, [load, loadTopics, loadCategories, loadDepartments]);
+    loadCourses();
+  }, [load, loadTopics, loadCategories, loadCourses]);
 
-  /** Khi chọn chủ đề trong modal gắn câu, đồng bộ danh mục. */
+  /** Khi chọn môn học trong modal gắn câu, đồng bộ danh mục. */
   useEffect(() => {
     if (!qPickerTopic || !topics.length) return;
     const cat = topics.find((t) => t.id === qPickerTopic)?.category?.id;
     if (cat) setQPickerCategoryId(cat);
   }, [qPickerTopic, topics]);
 
-  useEffect(() => {
-    if (!exam) return;
-    if (!canWrite) return;
-    basicForm.setFieldsValue({
-      title: exam.title,
-      instruction: exam.instruction ?? undefined,
-      displayMode: exam.displayMode,
-    });
+  /**
+   * Pre-compute initialValues for both forms.
+   *
+   * Why initialValues instead of imperative setFieldsValue:
+   * - setFieldsValue triggers `warningUnhooked()` which fires "not connected"
+   *   warning if Form's mount effect hasn't completed (StrictMode double-effect
+   *   makes this race even worse).
+   * - initialValues is consumed at Form mount-time by antd internally — no
+   *   external method call → no warning.
+   *
+   * Forms are re-keyed on `exam?.id` so when data loads, Form unmount+remount
+   * picks up fresh initialValues. This is the antd-recommended pattern for
+   * "show data after async load".
+   */
+  const basicInitialValues = useMemo(
+    () =>
+      exam
+        ? {
+            title: exam.title,
+            instruction: exam.instruction ?? undefined,
+            displayMode: exam.displayMode,
+          }
+        : { displayMode: 'ONE_BY_ONE' },
+    [exam],
+  );
+
+  const settingsInitialValues = useMemo(() => {
+    if (!exam) {
+      return {
+        revealAnswersAfterSubmit: true,
+        aiAutoGradeEssay: false,
+        themePreset: 'slate',
+      };
+    }
     const range: [Dayjs, Dayjs] | undefined =
       exam.availableFrom && exam.availableUntil
         ? [dayjs(exam.availableFrom), dayjs(exam.availableUntil)]
         : undefined;
-    settingsForm.setFieldsValue({
-      departmentIds: exam.examDepartments?.map((x) => x.department.id) ?? [],
+    return {
+      courseIds: exam.examCourses?.map((x) => x.course.id) ?? [],
       maxAttemptsPerUser: exam.maxAttemptsPerUser ?? undefined,
       availability: range,
       revealAnswersAfterSubmit: exam.revealAnswersAfterSubmit ?? true,
       revealAnswersAt: exam.revealAnswersAt ? dayjs(exam.revealAnswersAt) : null,
-    });
-  }, [exam, canWrite, settingsForm, basicForm]);
+      aiAutoGradeEssay: exam.aiAutoGradeEssay ?? false,
+      themePreset: exam.themePreset ?? 'slate',
+    };
+  }, [exam]);
 
-  const resetQuestionPickerFilters = useCallback(() => {
-    setQPickerCategoryId(undefined);
-    setQPickerTopic(undefined);
-    setQPickerType(undefined);
-    setQPickerDifficulty(undefined);
-  }, []);
-
-  useEffect(() => {
-    if (!groupOpen) return;
-    const cur = groupForm.getFieldValue('questionIds');
-    if (!Array.isArray(cur) || !cur.length) return;
-    const allowed = new Set(filteredQuestionsForPicker.map((q) => q.id));
-    const next = cur.filter((id: string) => allowed.has(id));
-    if (next.length !== cur.length) groupForm.setFieldsValue({ questionIds: next });
-  }, [filteredQuestionsForPicker, groupOpen, groupForm]);
-
-  useEffect(() => {
-    if (!memberOpen) return;
-    const qids = memberForm.getFieldValue('questionIds');
-    if (!Array.isArray(qids) || !qids.length) return;
-    const allowed = new Set(filteredQuestionsForPicker.map((q) => q.id));
-    const next = qids.filter((id: string) => allowed.has(id));
-    if (next.length !== qids.length) memberForm.setFieldsValue({ questionIds: next });
-  }, [filteredQuestionsForPicker, memberOpen, memberForm]);
-
-  useEffect(() => {
-    if (!slotOpen) return;
-    const qids = slotForm.getFieldValue('questionIds');
-    if (!Array.isArray(qids) || !qids.length) return;
-    const allowed = new Set(filteredQuestionsForPicker.map((q) => q.id));
-    const next = qids.filter((id: string) => allowed.has(id));
-    if (next.length !== qids.length) slotForm.setFieldsValue({ questionIds: next });
-  }, [filteredQuestionsForPicker, slotOpen, slotForm]);
+  // Phase X — legacy group/member/slot filter-sync useEffects retired.
 
   const saveExamBasic = async () => {
     if (!canWrite) return;
@@ -959,7 +2397,7 @@ export default function ExamDetailPage() {
   };
 
   /**
-   * Phase B — lưu chủ đề chính của đề (primaryTopicId).
+   * Phase B — lưu môn học chính của đề (primaryTopicId).
    * `null` = "Hệ thống tự chọn"; backend sẽ recompute và auto-pick (hoặc giữ
    * NULL nếu không có topic ≥ 40%). UUID = admin override; backend respect.
    */
@@ -978,12 +2416,12 @@ export default function ExamDetailPage() {
       });
       message.success(
         next
-          ? 'Đã đặt chủ đề chính của đề'
+          ? 'Đã đặt môn học chính của đề'
           : 'Đã chuyển sang "Hệ thống tự chọn" — hệ thống sẽ pick lại từ phân bổ',
       );
       await load();
     } catch (e) {
-      message.error(e instanceof Error ? e.message : 'Không lưu được chủ đề chính');
+      message.error(e instanceof Error ? e.message : 'Không lưu được môn học chính');
     } finally {
       setSavingPrimaryTopic(false);
     }
@@ -991,32 +2429,52 @@ export default function ExamDetailPage() {
 
   const publish = async () => {
     try {
-      // Pre-check để tránh 400 từ backend và hướng dẫn rõ luồng xuất bản.
-      const slotCount = (exam?.examQuestions || []).length;
+      // Phase X — Pre-check legacy retired. Validate-publish (backend) is source-
+      // of-truth: section-aware, hiểu RANDOM_SUBJECT (0 slot mà vẫn valid) +
+      // RANDOM_CURATED (đếm pool đúng cách).
 
-      if (dynamicEnabled) {
-        if (!matrixRows.length) {
-          message.error('Đề động cần ít nhất 1 dòng cấu hình ma trận. Hãy cấu hình và lưu trước khi xuất bản.');
-          return;
+      // Phase 6 — Kiểm tra warnings trước khi publish. Errors đã block ở
+      // backend nhưng warnings (vd pool nông) chỉ là soft signal — admin
+      // phải confirm có muốn tiếp không.
+      try {
+        const validation = await apiFetch<{
+          ok: boolean;
+          errors: string[];
+          warnings: string[];
+        }>(`/exams/${id}/validate-publish`);
+        if (validation.ok && validation.warnings.length > 0) {
+          // Có warnings → confirm trước khi publish
+          const confirmed = await new Promise<boolean>((resolve) => {
+            Modal.confirm({
+              title: 'Cảnh báo trước khi xuất bản',
+              width: 640,
+              content: (
+                <div>
+                  <Typography.Paragraph style={{ marginBottom: 8 }}>
+                    Đề đáp ứng đủ điều kiện publish, nhưng có cảnh báo:
+                  </Typography.Paragraph>
+                  <ul style={{ paddingLeft: 18, marginBottom: 8 }}>
+                    {validation.warnings.map((w, i) => (
+                      <li key={i} style={{ fontSize: 13, color: '#92400e' }}>
+                        {w}
+                      </li>
+                    ))}
+                  </ul>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    Tiếp tục publish hay quay lại sửa?
+                  </Typography.Text>
+                </div>
+              ),
+              okText: 'Vẫn publish',
+              cancelText: 'Quay lại sửa',
+              onOk: () => resolve(true),
+              onCancel: () => resolve(false),
+            });
+          });
+          if (!confirmed) return;
         }
-        if (matrixRows.some((r) => !r.topicId || r.count <= 0 || r.points < 0)) {
-          message.error('Ma trận chưa hợp lệ: thiếu chủ đề hoặc số câu/điểm không hợp lệ.');
-          return;
-        }
-
-        // Đề động: auto-save matrix_config trước khi publish để tránh trường hợp bật đề động nhưng chưa bấm "Lưu cấu hình".
-        await apiFetch(`/exams/${id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            isDynamic: true,
-            matrixConfig: { rows: matrixRows },
-          }),
-        });
-      } else {
-        if (!slotCount) {
-          message.error('Cần ít nhất một slot câu trong đề (hoặc bật đề động và cấu hình ma trận) trước khi xuất bản.');
-          return;
-        }
+      } catch {
+        // Validate endpoint lỗi — vẫn cho thử publish, backend sẽ block nếu cần
       }
 
       await apiFetch(`/exams/${id}/publish`, { method: 'POST' });
@@ -1025,6 +2483,65 @@ export default function ExamDetailPage() {
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Không xuất bản được');
     }
+  };
+
+  // ── Phase 5 — Quy trình duyệt đề ───────────────────────────────────────
+  const submitExamForReview = async () => {
+    try {
+      await apiFetch(`/exams/${id}/submit-review`, { method: 'POST' });
+      message.success('Đã gửi đề để duyệt — chờ tổ trưởng/phòng đào tạo review.');
+      load();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không gửi được');
+    }
+  };
+  const approveExamReview = async () => {
+    try {
+      await apiFetch(`/exams/${id}/approve-review`, { method: 'POST' });
+      message.success('Đã duyệt đề — sẵn sàng publish.');
+      load();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không duyệt được');
+    }
+  };
+  const rejectExamReview = async () => {
+    Modal.confirm({
+      title: 'Reject đề',
+      content: (
+        <div>
+          <Typography.Paragraph style={{ marginBottom: 8 }}>
+            Lý do reject (≥ 5 ký tự, sẽ hiển thị cho author để sửa):
+          </Typography.Paragraph>
+          <Input.TextArea
+            id="reject-comment"
+            rows={3}
+            placeholder="VD: Câu 3 sai đáp án; câu 7 trùng với đề cuối kỳ tháng trước..."
+          />
+        </div>
+      ),
+      okText: 'Reject',
+      okButtonProps: { danger: true },
+      cancelText: 'Huỷ',
+      onOk: async () => {
+        const ta = document.getElementById('reject-comment') as HTMLTextAreaElement | null;
+        const comment = ta?.value?.trim() ?? '';
+        if (comment.length < 5) {
+          message.error('Comment phải ≥ 5 ký tự');
+          return Promise.reject(new Error('comment too short'));
+        }
+        try {
+          await apiFetch(`/exams/${id}/reject-review`, {
+            method: 'POST',
+            body: JSON.stringify({ comment }),
+          });
+          message.success('Đã reject đề + ghi comment cho author.');
+          load();
+        } catch (e) {
+          message.error(e instanceof Error ? e.message : 'Không reject được');
+          return Promise.reject(e);
+        }
+      },
+    });
   };
 
   const updateStatus = async (nextStatus: string) => {
@@ -1052,16 +2569,18 @@ export default function ExamDetailPage() {
       await apiFetch(`/exams/${id}`, {
         method: 'PATCH',
         body: JSON.stringify({
-          departmentIds: v.departmentIds ?? [],
+          courseIds: v.courseIds ?? [],
           maxAttemptsPerUser:
             v.maxAttemptsPerUser === undefined || v.maxAttemptsPerUser === null ? null : v.maxAttemptsPerUser,
           availableFrom: range?.[0] ? range[0].toISOString() : null,
           availableUntil: range?.[1] ? range[1].toISOString() : null,
           revealAnswersAfterSubmit: v.revealAnswersAfterSubmit ?? true,
           revealAnswersAt: v.revealAnswersAt ? v.revealAnswersAt.toISOString() : null,
+          aiAutoGradeEssay: v.aiAutoGradeEssay ?? false,
+          themePreset: v.themePreset ?? 'slate',
         }),
       });
-      message.success('Đã lưu phạm vi đơn vị & lượt thi');
+      message.success('Đã lưu phạm vi khoá học & lượt thi');
       load();
     } catch (e) {
       if (e && typeof e === 'object' && 'errorFields' in (e as object)) return;
@@ -1071,23 +2590,118 @@ export default function ExamDetailPage() {
     }
   };
 
-  const addSection = async () => {
+  /** Reset modal state khi đóng — gọi cả khi cancel + sau submit. */
+  const resetSectionModeModal = () => {
+    setPickedMode(null);
+    setModeFormState(emptySectionModeForm());
+    setEditingSectionId(null);
+    setModeSubmitting(false);
+  };
+
+  /** Validate form theo mode trước khi gửi backend — báo lỗi inline. */
+  const validateSectionModeForm = (mode: SectionMode, s: SectionModeFormState): string | null => {
+    // Phase X — `code` optional (backend auto-gen từ title nếu trống).
+    if (!s.title.trim()) return 'Nhập Tên phần';
+    if (mode === 'RANDOM_SUBJECT') {
+      if (!s.randomSubjectId) return 'Chọn môn học cho random';
+      if (!Number.isFinite(s.randomCount) || s.randomCount < 1) return 'Số câu phải ≥ 1';
+    }
+    if (mode === 'RANDOM_CHAPTER') {
+      if (!s.randomSubjectId) return 'Chọn môn học trước';
+      if (!s.randomChapterId) return 'Chọn chương cho random';
+      if (!Number.isFinite(s.randomCount) || s.randomCount < 1) return 'Số câu phải ≥ 1';
+    }
+    if (mode === 'RANDOM_CURATED') {
+      if (!Number.isFinite(s.pickCount) || s.pickCount < 1) return 'Số câu lấy ra phải ≥ 1';
+    }
+    if (s.difficultyMix) {
+      const total = mode === 'RANDOM_SUBJECT' ? s.randomCount : s.pickCount;
+      if (sumMix(s.difficultyMix) !== total) {
+        return `Tổng phân bổ độ khó (${sumMix(s.difficultyMix)}) phải bằng số câu (${total}).`;
+      }
+    }
+    // Phase X — inline picker validation
+    if (mode === 'STATIC' && s.questionIds.length === 0) {
+      return 'Hãy chọn ít nhất 1 câu hỏi cho phần thi (mode Câu cố định).';
+    }
+    if (mode === 'RANDOM_CURATED') {
+      if (s.questionIds.length < s.pickCount) {
+        return `Pool cần ≥ ${s.pickCount} câu (đang chọn ${s.questionIds.length}).`;
+      }
+    }
+    return null;
+  };
+
+  /** Submit form mode — POST khi tạo mới, PATCH khi đổi mode existing section. */
+  const submitSectionModeForm = async () => {
     if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
+    if (!pickedMode) return;
+    const err = validateSectionModeForm(pickedMode, modeFormState);
+    if (err) {
+      message.error(err);
+      return;
+    }
+    const payload = buildSectionPayload(pickedMode, modeFormState);
+    setModeSubmitting(true);
     try {
-      const v = await secForm.validateFields();
-      const nextOrderIndex = Math.max(-1, ...(exam?.sections || []).map((s) => Number(s.orderIndex) || 0)) + 1;
-      await apiFetch(`/exams/${id}/sections`, {
-        method: 'POST',
-        body: JSON.stringify({ ...v, orderIndex: nextOrderIndex }),
-      });
-      message.success('Đã thêm phần');
+      if (editingSectionId) {
+        await apiFetch(`/exams/sections/${editingSectionId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+        message.success('Đã cập nhật phần thi');
+      } else {
+        const nextOrderIndex =
+          Math.max(-1, ...(exam?.sections || []).map((s) => Number(s.orderIndex) || 0)) + 1;
+        await apiFetch(`/exams/${id}/sections`, {
+          method: 'POST',
+          body: JSON.stringify({ ...payload, orderIndex: nextOrderIndex }),
+        });
+        message.success('Đã thêm phần thi');
+      }
       setSecOpen(false);
-      secForm.resetFields();
+      resetSectionModeModal();
       load();
     } catch (e) {
-      if (e && typeof e === 'object' && 'errorFields' in (e as object)) return;
-      message.error(e instanceof Error ? e.message : 'Lỗi');
+      message.error(toUiErrorMessage(e) ?? 'Không lưu được phần thi');
+    } finally {
+      setModeSubmitting(false);
     }
+  };
+
+  /**
+   * Mở modal "Sửa phần thi" cho 1 section đã tồn tại.
+   * Phase X — không còn wipe-confirm khi mở: backend chỉ wipe nếu mode THỰC SỰ
+   * thay đổi (xử lý bởi `updateSectionMode`). Confirm wipe được hiển thị inline
+   * khi user click "Đổi cách chọn câu" trong modal.
+   * Preload questionIds từ examQuestions hiện có để picker đầy đủ.
+   */
+  const openEditSection = (sec: ExamSection) => {
+    if (editLocked) {
+      message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
+      return;
+    }
+    // Lấy questionIds đang có ở section — chỉ slot có questionId (bỏ slot pool legacy)
+    const existingQuestionIds = (exam?.examQuestions || [])
+      .filter((eq) => eq.section?.id === sec.id && eq.question?.id)
+      .map((eq) => eq.question!.id);
+    setEditingSectionId(sec.id);
+    setPickedMode(sec.mode);
+    setModeFormState({
+      code: sec.code ?? '',
+      title: sec.title ?? '',
+      instruction: '',
+      shuffleOrder: !!sec.shuffleOrder,
+      pickCount: sec.pickCount ?? 5,
+      randomSubjectId: sec.randomSubjectId ?? null,
+      randomChapterId: sec.randomChapterId ?? null,
+      randomType: sec.randomType ?? null,
+      randomCount: sec.randomCount ?? 5,
+      difficultyMix: sec.difficultyMix ?? null,
+      questionIds: existingQuestionIds,
+      pointsPerQuestion: 1,
+    });
+    setSecOpen(true);
   };
 
   const saveSectionOrder = async (orderedIds: string[]) => {
@@ -1109,271 +2723,12 @@ export default function ExamDetailPage() {
     }
   };
 
-  const addSlot = async () => {
-    if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
-    try {
-      const v = await slotForm.validateFields();
-      const picked = Array.from(new Set((v.questionIds || []).filter(Boolean)));
-      if (!picked.length) return message.error('Chọn ít nhất 1 câu hỏi.');
-      const dup = picked.find((qid) => usedQuestionIdsInExam.has(qid));
-      if (dup) return message.error('Có câu đã có trong đề (slot cố định hoặc pool). Bỏ chọn câu trùng.');
+  // Phase X — addSlot/removeSlot đã xoá. Inline section editor là single
+  // source-of-truth: questionIds diff trong updateSection (backend xử lý add/
+  // remove). Nếu cần xoá nhanh 1 câu khỏi section, mở section editor và bỏ
+  // chọn câu đó trong picker.
 
-      let orderIndex = nextOrderIndexBySectionId.get(v.sectionId) ?? 0;
-      for (const questionId of picked) {
-        await apiFetch(`/exams/${id}/exam-questions`, {
-          method: 'POST',
-          body: JSON.stringify({
-            sectionId: v.sectionId,
-            orderIndex,
-            points: v.points,
-            questionId,
-          }),
-        });
-        orderIndex += 1;
-      }
-      message.success(`Đã thêm ${picked.length} câu vào đề`);
-      setSlotOpen(false);
-      slotForm.resetFields();
-      load();
-    } catch (e) {
-      if (e && typeof e === 'object' && 'errorFields' in (e as object)) return;
-      message.error(e instanceof Error ? e.message : 'Lỗi');
-    }
-  };
-
-  const removeSlot = async (slotId: string) => {
-    if (editLocked) return message.warning('Đề đã xuất bản — không thể xóa slot.');
-    try {
-      await apiFetch(`/exams/exam-questions/${slotId}`, { method: 'DELETE' });
-      message.success('Đã xóa slot');
-      load();
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : 'Lỗi');
-    }
-  };
-
-  const addPoolGroup = async () => {
-    if (!poolSectionId) return;
-    if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
-    try {
-      const v = await groupForm.validateFields();
-      const questionIds = (v.questionIds || []).filter(Boolean);
-      if (questionIds.some((qid) => usedQuestionIdsInExam.has(qid))) {
-        return message.error('Một hoặc nhiều câu đã có trong đề. Bỏ chọn câu trùng.');
-      }
-      const pickCount = Math.max(1, Math.floor(Number(v.pickCount) || 1));
-      if (questionIds.length > 0 && pickCount > questionIds.length) {
-        return message.error(`pickCount (${pickCount}) không được lớn hơn số câu trong pool (${questionIds.length}).`);
-      }
-      const created = await apiFetch<{ id: string }>(`/exams/sections/${poolSectionId}/groups`, {
-        method: 'POST',
-        body: JSON.stringify({ code: v.code, pickCount }),
-      });
-      if (questionIds.length) {
-        for (const questionId of questionIds) {
-          await apiFetch(`/exams/groups/${created.id}/members`, {
-            method: 'POST',
-            body: JSON.stringify({ questionId }),
-          });
-        }
-      }
-      message.success('Đã tạo pool');
-      setGroupOpen(false);
-      setPoolSectionId(null);
-      groupForm.resetFields();
-      load();
-    } catch (e) {
-      if (e && typeof e === 'object' && 'errorFields' in (e as object)) return;
-      message.error(e instanceof Error ? e.message : 'Lỗi');
-    }
-  };
-
-  const addPoolMember = async () => {
-    if (!activeGroupId) return;
-    if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
-    try {
-      const v = await memberForm.validateFields();
-      const picked = Array.from(new Set((v.questionIds || []).filter(Boolean)));
-      if (!picked.length) return message.error('Chọn ít nhất 1 câu hỏi.');
-      if (picked.some((qid) => usedQuestionIdsInExam.has(qid))) {
-        return message.error('Một hoặc nhiều câu đã có trong đề (slot cố định hoặc pool khác). Bỏ chọn câu trùng.');
-      }
-      for (const questionId of picked) {
-        await apiFetch(`/exams/groups/${activeGroupId}/members`, {
-          method: 'POST',
-          body: JSON.stringify({ questionId }),
-        });
-      }
-
-      message.success(`Đã thêm ${picked.length} câu vào pool`);
-      setMemberOpen(false);
-      setActiveGroupId(null);
-      memberForm.resetFields();
-      load();
-    } catch (e) {
-      if (e && typeof e === 'object' && 'errorFields' in (e as object)) return;
-      message.error(e instanceof Error ? e.message : 'Lỗi');
-    }
-  };
-
-  const removePoolMember = async (groupId: string, questionId: string) => {
-    if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
-    try {
-      const curGroup = (exam?.sections || []).flatMap((s) => s.examQuestionGroups || []).find((g) => g.id === groupId);
-      const curMembers = curGroup?.members?.length ?? 0;
-      const curPickCount = curGroup?.pickCount ?? 1;
-      const remaining = curMembers - 1;
-      if (remaining > 0 && curPickCount > remaining) {
-        return message.error(`Không thể gỡ: pickCount (${curPickCount}) đang lớn hơn số câu còn lại (${remaining}). Hãy giảm pickCount trước.`);
-      }
-      if (remaining <= 0) {
-        return message.error('Không thể gỡ câu cuối cùng khỏi pool. Hãy xóa pool nếu không dùng nữa.');
-      }
-      await apiFetch(`/exams/groups/${groupId}/members/${questionId}`, { method: 'DELETE' });
-
-      message.success('Đã gỡ câu khỏi pool');
-      load();
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : 'Lỗi');
-    }
-  };
-
-  const addPoolSlot = async () => {
-    if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
-    try {
-      const v = await poolSlotForm.validateFields();
-      const orderIndex = nextOrderIndexBySectionId.get(v.sectionId) ?? 0;
-      await apiFetch(`/exams/${id}/exam-questions`, {
-        method: 'POST',
-        body: JSON.stringify({
-          sectionId: v.sectionId,
-          orderIndex,
-          points: v.points,
-          groupId: v.groupId,
-        }),
-      });
-      message.success('Đã thêm slot lấy ngẫu nhiên từ pool');
-      setPoolSlotOpen(false);
-      poolSlotForm.resetFields();
-      load();
-    } catch (e) {
-      if (e && typeof e === 'object' && 'errorFields' in (e as object)) return;
-      message.error(e instanceof Error ? e.message : 'Lỗi');
-    }
-  };
-
-  const saveSlotOrder = async (sectionId: string, orderedIds: string[]) => {
-    if (editLocked || !canWrite) return;
-    const key = `save-slot-order-${sectionId}`;
-    setSavingSlotOrder(true);
-    message.loading({ content: 'Đang lưu thứ tự…', key, duration: 0 });
-    try {
-      for (let i = 0; i < orderedIds.length; i++) {
-        const slotId = orderedIds[i];
-        await apiFetch(`/exams/exam-questions/${slotId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ orderIndex: i }),
-        });
-      }
-      message.success({ content: 'Đã lưu thứ tự', key, duration: 1.2 });
-      // Không gọi load() để tránh giật màn hình; state đã được reorder optimistically.
-    } catch (e) {
-      message.error({ content: e instanceof Error ? e.message : 'Không lưu được thứ tự', key, duration: 2 });
-      load(); // chỉ reload khi lỗi để sync lại
-    } finally {
-      setSavingSlotOrder(false);
-    }
-  };
-
-  const saveDynamicConfig = async () => {
-    if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
-    setSavingDynamic(true);
-    try {
-      if (dynamicEnabled) {
-        if (!matrixRows.length) {
-          message.error('Đề động cần ít nhất 1 dòng cấu hình ma trận');
-          return;
-        }
-        if (matrixRows.some((r) => !r.topicId || r.count <= 0 || r.points < 0)) {
-          message.error('Ma trận chưa hợp lệ: thiếu chủ đề hoặc số câu/điểm không hợp lệ');
-          return;
-        }
-        // Validate: tổng số câu cần theo từng topic không được vượt quá số câu có trong ngân hàng.
-        const shortages: string[] = [];
-        for (const [key, need] of requiredCountBySegment.entries()) {
-          const have = availableCountBySegment.get(key) ?? 0;
-          if (need > have) {
-            const { topicId, difficulty } = parseMatrixSegmentKey(key);
-            const topicPart = topicLabelById.get(topicId) ?? topicId;
-            const diffPart = difficulty ? ` — ${DIFFICULTY_LABELS[difficulty]}` : ' (mọi độ khó)';
-            shortages.push(`${topicPart}${diffPart} (cần ${need}, có ${have})`);
-          }
-        }
-        if (shortages.length) {
-          message.error(`Thiếu câu trong kho cho ma trận: ${shortages.join('; ')}`);
-          return;
-        }
-        if ((exam?.examQuestions || []).length > 0) {
-          message.warning('Đề đang có slot câu/pool. Với đề động, cần xóa hết slot thì khi Start mới random theo ma trận.');
-        }
-      }
-
-      await apiFetch(`/exams/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          isDynamic: dynamicEnabled,
-          matrixConfig: dynamicEnabled ? { rows: matrixRows } : null,
-        }),
-      });
-      message.success('Đã lưu cấu hình đề động');
-      setDynamicDirty(false);
-      load();
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : 'Không lưu được');
-    } finally {
-      setSavingDynamic(false);
-    }
-  };
-
-  const toggleDynamic = async (next: boolean) => {
-    if (editLocked) {
-      message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
-      return;
-    }
-    // Rule: Đề động XOR Slot. Nếu đang có slot thì không cho bật (UI cũng disable, nhưng chặn thêm cho chắc).
-    const hasSlots = (exam?.examQuestions || []).length > 0;
-    const sectionCount = (exam?.sections || []).length;
-    if (next && hasSlots) {
-      message.error('Đang có slot câu/pool trong đề. Hãy xóa hết slot thì mới bật đề động.');
-      return;
-    }
-    if (next && sectionCount > 0) {
-      message.error('Đề đã có phần thi. Xóa hết phần thi (và pool/slot liên quan) trước khi bật đề động.');
-      return;
-    }
-    if (!next && matrixRows.length > 0) {
-      message.error('Xóa hết dòng ma trận (chủ đề) trước khi tắt đề động.');
-      return;
-    }
-    setDynamicEnabled(next);
-    setDynamicDirty(true);
-    try {
-      await apiFetch(`/exams/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify(
-          next
-            ? { isDynamic: true }
-            : { isDynamic: false, matrixConfig: { rows: matrixRows } },
-        ),
-      });
-      setDynamicDirty(false);
-      load();
-    } catch (e) {
-      // Rollback UI nếu save fail
-      setDynamicEnabled(!next);
-      message.error(e instanceof Error ? e.message : 'Không lưu được');
-    }
-  };
+  // Phase X — Pool group / pool slot / dynamic-matrix legacy actions retired.
 
   const removeExamSection = (sectionId: string) => {
     if (editLocked) return;
@@ -1392,50 +2747,6 @@ export default function ExamDetailPage() {
         }
       },
     });
-  };
-
-  const removePoolGroupById = (groupId: string) => {
-    if (editLocked) return;
-    modal.confirm({
-      title: 'Xóa pool?',
-      content: 'Các slot trỏ tới pool này cũng sẽ bị xóa.',
-      okText: 'Xóa',
-      okType: 'danger',
-      onOk: async () => {
-        try {
-          await apiFetch(`/exams/groups/${groupId}`, { method: 'DELETE' });
-          message.success('Đã xóa pool');
-          load();
-        } catch (e) {
-          message.error(toUiErrorMessage(e) ?? 'Không xóa được');
-        }
-      },
-    });
-  };
-
-  const updatePoolGroup = async () => {
-    if (!editingGroup) return;
-    if (editLocked) return message.warning('Đề đã xuất bản — hãy đổi trạng thái khác để chỉnh sửa.');
-    try {
-      const v = await editGroupForm.validateFields();
-      const membersCount = (editingGroup.members || []).length;
-      const pickCount = Math.max(1, Math.floor(Number(v.pickCount) || 1));
-      if (membersCount > 0 && pickCount > membersCount) {
-        return message.error(`pickCount (${pickCount}) không được lớn hơn số câu trong pool (${membersCount}).`);
-      }
-      await apiFetch(`/exams/groups/${editingGroup.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ pickCount }),
-      });
-      message.success('Đã cập nhật pool');
-      setEditGroupOpen(false);
-      setEditingGroup(null);
-      editGroupForm.resetFields();
-      load();
-    } catch (e) {
-      if (e && typeof e === 'object' && 'errorFields' in (e as object)) return;
-      message.error(e instanceof Error ? e.message : 'Lỗi');
-    }
   };
 
   const labelDisplayMode = (m: string) =>
@@ -1474,7 +2785,7 @@ export default function ExamDetailPage() {
       <Col xs={24} sm={12} md={6}>
         <Select
           allowClear
-          placeholder={qPickerCategoryId ? 'Chủ đề' : 'Chọn danh mục trước'}
+          placeholder={qPickerCategoryId ? 'Môn học' : 'Chọn danh mục trước'}
           style={{ width: '100%' }}
           value={qPickerTopic}
           onChange={setQPickerTopic}
@@ -1516,12 +2827,7 @@ export default function ExamDetailPage() {
     </Row>
   );
 
-  const questionPickerHint = (
-    <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
-      {filteredQuestionsForPicker.length} câu phù hợp bộ lọc
-      {filteredQuestionsForPicker.length === 0 && ' — thử đổi lọc hoặc xóa lọc'}
-    </Typography.Text>
-  );
+  // Note: count hint now rendered inside QuestionPickerList using server-returned `total`.
 
   if (!exam && !loading) {
     return (
@@ -1551,6 +2857,25 @@ export default function ExamDetailPage() {
             >
               Danh sách
             </Button>
+            {exam && exam.reviewState && (
+              <Tag
+                color={REVIEW_STATE_BADGE[exam.reviewState].color}
+                style={{
+                  margin: 0,
+                  borderRadius: 999,
+                  padding: '3px 12px',
+                  fontWeight: 600,
+                  fontSize: 11,
+                }}
+                title={
+                  exam.reviewedAt
+                    ? `Cập nhật review lần cuối: ${new Date(exam.reviewedAt).toLocaleString('vi-VN')}`
+                    : undefined
+                }
+              >
+                {REVIEW_STATE_BADGE[exam.reviewState].label}
+              </Tag>
+            )}
             {exam && (
               <Tag
                 style={{
@@ -1591,6 +2916,7 @@ export default function ExamDetailPage() {
           items={[
             {
               key: 'config',
+              forceRender: true,
               label: (
                 <Space size={8}>
                   <SettingTwoTone twoToneColor={C.primary} />
@@ -1608,63 +2934,23 @@ export default function ExamDetailPage() {
                   styles={{ body: { padding: 14 } }}
                 >
                   <Space wrap style={{ marginBottom: 16 }}>
-        <Tooltip
-          title={
-            dynamicEnabled
-              ? 'Đề động dùng một phần thi do hệ thống tạo (AUTO). Không thêm phần thủ công.'
-              : 'Thêm phần thi'
-          }
-        >
+        <Tooltip title="Thêm phần thi">
           <Button
             type="primary"
             icon={<PlusOutlined />}
-            onClick={() => setSecOpen(true)}
-            disabled={!canWrite || editLocked || dynamicEnabled}
+            onClick={() => {
+              resetSectionModeModal();
+              setSecOpen(true);
+            }}
+            disabled={!canWrite || editLocked}
             style={BTN.primary}
           >
             Thêm phần thi
           </Button>
         </Tooltip>
-        <Tooltip
-          title={
-            !exam?.sections.length
-              ? 'Hãy tạo ít nhất một phần thi trước.'
-              : dynamicEnabled
-                ? 'Đề động: câu được chọn theo ma trận khi học viên bắt đầu làm (không qua slot cố định/pool). Nếu trong đề đã có slot câu thì lượt thi sẽ không dùng ma trận.'
-                : undefined
-          }
-        >
-          <span style={{ display: 'inline-block' }}>
-            <Button
-              icon={<PlusOutlined />}
-              onClick={() => setSlotOpen(true)}
-              disabled={!canWrite || editLocked || !exam?.sections.length || dynamicEnabled}
-              style={BTN.normal}
-            >
-              Gắn câu hỏi vào đề
-            </Button>
-          </span>
-        </Tooltip>
-        <Tooltip
-          title={
-            !exam?.sections.length
-              ? 'Hãy tạo ít nhất một phần thi trước.'
-              : dynamicEnabled
-                ? 'Đề động: random theo ma trận từ ngân hàng, không dùng pool trên đề. Nếu đã có slot trong đề thì Start sẽ không áp ma trận.'
-                : undefined
-          }
-        >
-          <span style={{ display: 'inline-block' }}>
-            <Button
-              icon={<PlusOutlined />}
-              onClick={() => setPoolSlotOpen(true)}
-              disabled={!canWrite || editLocked || !exam?.sections.length || dynamicEnabled}
-              style={BTN.normal}
-            >
-              Slot pool (random)
-            </Button>
-          </span>
-        </Tooltip>
+        {/* Legacy buttons "Gắn câu hỏi vào đề" + "Slot pool (random)" đã xoá
+            (Phase X simplification). Section là lối duy nhất để thêm câu —
+            mở rộng section (mode STATIC hoặc RANDOM_CURATED) để add câu trong đó. */}
         <Select
           size="middle"
           style={{ minWidth: 170 }}
@@ -1673,11 +2959,61 @@ export default function ExamDetailPage() {
           onChange={updateStatus}
           options={examStatusSelectOptions()}
         />
-        <Tooltip title="Xuất bản">
+        {/* Phase 5 — Workflow buttons xuất hiện theo reviewState */}
+        {exam && exam.reviewState === 'DRAFT' && (
+          <Tooltip title="Gửi đề để tổ trưởng / phòng đào tạo duyệt">
+            <Button
+              type="primary"
+              ghost
+              onClick={submitExamForReview}
+              disabled={!canWrite || exam?.status === 'PUBLISHED'}
+            >
+              Gửi duyệt
+            </Button>
+          </Tooltip>
+        )}
+        {exam && exam.reviewState === 'REJECTED' && (
+          <Tooltip title="Đề đã bị reject — sửa xong rồi gửi lại">
+            <Button
+              type="primary"
+              ghost
+              onClick={submitExamForReview}
+              disabled={!canWrite}
+            >
+              Gửi lại sau khi sửa
+            </Button>
+          </Tooltip>
+        )}
+        {exam && exam.reviewState === 'IN_REVIEW' && (
+          <>
+            <Tooltip title="Duyệt đề (cần quyền `exams:review`)">
+              <Button type="primary" onClick={approveExamReview}>
+                Duyệt đề
+              </Button>
+            </Tooltip>
+            <Tooltip title="Reject + comment (cần quyền `exams:review`)">
+              <Button danger onClick={rejectExamReview}>
+                Reject
+              </Button>
+            </Tooltip>
+          </>
+        )}
+        <Tooltip
+          title={
+            exam?.reviewState !== 'APPROVED'
+              ? 'Đề chưa được duyệt — phải qua Gửi duyệt → Duyệt trước khi publish.'
+              : 'Xuất bản'
+          }
+        >
           <Button
             icon={<RocketOutlined />}
             onClick={publish}
-            disabled={!canPublish || exam?.status === 'PUBLISHED' || savingStatus}
+            disabled={
+              !canPublish ||
+              exam?.status === 'PUBLISHED' ||
+              exam?.reviewState !== 'APPROVED' ||
+              savingStatus
+            }
             style={BTN.normal}
           >
             Xuất bản
@@ -1685,733 +3021,143 @@ export default function ExamDetailPage() {
         </Tooltip>
       </Space>
 
-      {exam && (
-        <Card
-          title={
-            <Space size={8}>
-              <AppstoreTwoTone twoToneColor={C.primary} />
-              Cấu hình đề động (matrix)
-            </Space>
+      {/* Phase 5 — REJECTED comment Alert */}
+      {exam && exam.reviewState === 'REJECTED' && exam.reviewComment && (
+        <Alert
+          type="error"
+          showIcon
+          style={{ marginBottom: 12, borderRadius: 10 }}
+          message="Đề bị reject — author sửa rồi gửi lại"
+          description={
+            <Typography.Paragraph style={{ margin: 0, whiteSpace: 'pre-wrap' }}>
+              {exam.reviewComment}
+            </Typography.Paragraph>
           }
-          style={{ marginBottom: 24, borderRadius: 16 }}
-          size="small"
-          variant="borderless"
-          styles={{ header: { background: 'rgba(29,143,207,0.06)' }, body: { paddingTop: 12 } }}
-        >
-          <Space direction="vertical" style={{ width: '100%' }} size="middle">
-            {(() => {
-              const hasSlots = (exam.examQuestions || []).length > 0;
-              const hasSections = (exam.sections || []).length > 0;
-              const canTurnOnDynamic = !hasSlots && !hasSections;
-              const switchDisabled = !dynamicEnabled && !canTurnOnDynamic;
-              return (
-                <Space
-                  align="center"
-                  style={{ width: '100%', justifyContent: 'space-between' }}
-                >
-                  <Space wrap>
-                    <Typography.Text strong>Bật đề động</Typography.Text>
-                  <Tooltip
-                    title={
-                      switchDisabled
-                        ? hasSlots
-                          ? 'Đang có slot câu/pool trong đề. Hãy xóa hết slot ở mục "Slot câu trong đề" thì mới bật đề động.'
-                          : hasSections
-                            ? 'Đề đã có phần thi. Xóa hết phần thi (và pool/slot liên quan) trước khi bật đề động.'
-                            : undefined
-                        : undefined
-                    }
-                  >
-                    <span style={{ display: 'inline-block' }}>
-                      <Switch
-                        checked={dynamicEnabled}
-                        onChange={toggleDynamic}
-                        disabled={editLocked || switchDisabled}
-                      />
-                    </span>
-                  </Tooltip>
-                  <Typography.Text type="secondary">
-                    {dynamicEnabled
-                      ? '(Mỗi lượt Start sẽ random theo ma trận bên dưới; tắt để gắn câu / pool cố định)'
-                      : hasSlots
-                        ? '(Không thể bật vì đang có slot. Xóa hết slot bên dưới để dùng đề động.)'
-                        : hasSections
-                          ? '(Không thể bật vì đang có phần thi. Xóa hết phần thi để dùng đề động.)'
-                          : '(Bật để cấu hình ma trận; đang tắt — có thể dùng Gắn câu hỏi / Slot pool)'}
-                  </Typography.Text>
-                  </Space>
-
-                </Space>
-              );
-            })()}
-
-            {/* ===== LUỒNG ĐỀ ĐỘNG ===== */}
-            {dynamicEnabled && (
-              <Typography.Paragraph type="secondary" style={{ marginBottom: 0, fontSize: 13 }}>
-                <strong>Phần thi:</strong> hệ thống tự tạo một phần <Tag>AUTO</Tag> khi bật đề động để đủ điều kiện xuất bản / Start. Ma trận không map câu theo từng phần trên CMS.
-                {' '}
-                <strong>Gắn câu / Pool:</strong> tắt vì đề động lấy câu trực tiếp từ ngân hàng theo ma trận; nếu trong đề có slot câu thì khi làm bài hệ thống ưu tiên slot và <strong>không</strong> random theo ma trận.
-              </Typography.Paragraph>
-            )}
-            {dynamicEnabled && (
-              <Space wrap>
-                {(exam.sections || []).map((s) => (
-                  <Tag key={s.id} color="blue">
-                    {s.code} — {s.title}
-                  </Tag>
-                ))}
-              </Space>
-            )}
-
-            {dynamicEnabled &&
-              (() => {
-                const totalQuestions = matrixRows.reduce(
-                  (sum, r) => sum + (Number.isFinite(r.count) ? r.count : 0),
-                  0,
-                );
-                const totalPoints = matrixRows.reduce((sum, r) => sum + r.count * r.points, 0);
-                const shortageTopics = Array.from(requiredCountBySegment.entries())
-                  .filter(([key, need]) => need > (availableCountBySegment.get(key) ?? 0))
-                  .map(([key, need]) => ({
-                    key,
-                    need,
-                    have: availableCountBySegment.get(key) ?? 0,
-                  }));
-                return (
-                  <>
-                    <Space wrap>
-                      <Tag>Tổng câu: {totalQuestions}</Tag>
-                      <Tag color="blue">Tổng điểm (ước tính): {totalPoints}</Tag>
-                      <Tag color="default">Số slot hiện có: {(exam.examQuestions || []).length}</Tag>
-                      {shortageTopics.length > 0 && (
-                        <Tag color="red">
-                          Thiếu câu ở {shortageTopics.length} ô ma trận (chủ đề + độ khó)
-                        </Tag>
-                      )}
-                    </Space>
-
-                    <Table
-                      size="small"
-                      pagination={false}
-                      rowKey={(_, i) => String(i)}
-                      dataSource={matrixRows}
-                      scroll={{ x: 'max-content' }}
-                      columns={[
-                        createSttColumnStatic<MatrixRow>(),
-                        {
-                          title: 'Danh mục',
-                          width: 150,
-                          render: (_: unknown, r: MatrixRow, idx: number) => {
-                            const rowCatId = r.topicId
-                              ? topics.find((t) => t.id === r.topicId)?.category?.id
-                              : undefined;
-                            return (
-                              <Select
-                                size="small"
-                                allowClear
-                                style={{ width: '100%', minWidth: 0 }}
-                                showSearch
-                                optionFilterProp="label"
-                                placeholder="Danh mục"
-                                value={rowCatId}
-                                disabled={editLocked}
-                                onChange={(catId) => {
-                                  const nextTopic = catId
-                                    ? topicsInCategory(topics, catId)[0]?.id ?? ''
-                                    : '';
-                                  setMatrixRows((prev) =>
-                                    prev.map((x, i) => (i === idx ? { ...x, topicId: nextTopic } : x)),
-                                  );
-                                }}
-                                options={categoryOptionsForExam}
-                              />
-                            );
-                          },
-                        },
-                        {
-                          title: 'Chủ đề',
-                          width: 170,
-                          ellipsis: true,
-                          render: (_: unknown, r: MatrixRow, idx: number) => {
-                            const rowCatId = r.topicId
-                              ? topics.find((t) => t.id === r.topicId)?.category?.id
-                              : undefined;
-                            return (
-                              <Select
-                                size="small"
-                                style={{ width: '100%', minWidth: 0 }}
-                                showSearch
-                                optionFilterProp="label"
-                                placeholder={rowCatId ? 'Chủ đề' : 'Chọn danh mục'}
-                                value={r.topicId || undefined}
-                                disabled={editLocked || !rowCatId}
-                                onChange={(v) =>
-                                  setMatrixRows((prev) =>
-                                    prev.map((x, i) => (i === idx ? { ...x, topicId: v } : x)),
-                                  )
-                                }
-                                options={topicSelectOptions(topicsInCategory(topics, rowCatId), false)}
-                              />
-                            );
-                          },
-                        },
-                        {
-                          title: 'Độ khó',
-                          width: 140,
-                          render: (_: unknown, r: MatrixRow, idx: number) => (
-                            <Select
-                              size="small"
-                              style={{ width: '100%' }}
-                              value={r.difficulty ?? 'ALL'}
-                              disabled={editLocked}
-                              onChange={(v) =>
-                                setMatrixRows((prev) =>
-                                  prev.map((x, i) =>
-                                    i === idx
-                                      ? {
-                                        ...x,
-                                        difficulty: v === 'ALL' ? undefined : (v as QuestionDifficulty),
-                                      }
-                                      : x,
-                                  ),
-                                )
-                              }
-                              options={[
-                                { value: 'ALL', label: 'Tất cả' },
-                                { value: 'EASY', label: 'Dễ' },
-                                { value: 'MEDIUM', label: 'Trung bình' },
-                                { value: 'HARD', label: 'Khó' },
-                              ]}
-                            />
-                          ),
-                        },
-                        {
-                          title: 'Có sẵn',
-                          width: 90,
-                          render: (_: unknown, r: MatrixRow) =>
-                            availableCountBySegment.get(matrixSegmentKey(r.topicId, r.difficulty)) ?? 0,
-                        },
-                        {
-                          title: 'Số câu',
-                          dataIndex: 'count',
-                          width: 110,
-                          render: (count: number, _r: MatrixRow, idx: number) => (
-                            <InputNumber
-                              size="small"
-                              min={1}
-                              style={{ width: '100%' }}
-                              value={count}
-                              disabled={editLocked}
-                              onChange={(v) =>
-                                setMatrixRows((prev) =>
-                                  prev.map((x, i) => (i === idx ? { ...x, count: Number(v || 1) } : x)),
-                                )
-                              }
-                            />
-                          ),
-                        },
-                        {
-                          title: 'Điểm/câu',
-                          dataIndex: 'points',
-                          width: 120,
-                          render: (points: number, _r: MatrixRow, idx: number) => (
-                            <InputNumber
-                              size="small"
-                              min={0}
-                              step={0.25}
-                              style={{ width: '100%' }}
-                              value={points}
-                              disabled={editLocked}
-                              onChange={(v) =>
-                                setMatrixRows((prev) =>
-                                  prev.map((x, i) => (i === idx ? { ...x, points: Number(v ?? 1) } : x)),
-                                )
-                              }
-                            />
-                          ),
-                        },
-                        {
-                          title: 'Còn lại (ô ma trận)',
-                          width: 150,
-                          render: (_: unknown, r: MatrixRow) => {
-                            const seg = matrixSegmentKey(r.topicId, r.difficulty);
-                            const have = availableCountBySegment.get(seg) ?? 0;
-                            const need = requiredCountBySegment.get(seg) ?? 0;
-                            const remain = have - need;
-                            return remain >= 0 ? (
-                              <Tag color="green">Còn {remain}</Tag>
-                            ) : (
-                              <Tag color="red">Thiếu {Math.abs(remain)}</Tag>
-                            );
-                          },
-                        },
-                        {
-                          title: '',
-                          width: 140,
-                          render: (_: unknown, _r: MatrixRow, idx: number) => (
-                            <Space>
-                              <Tooltip title="Nhân bản">
-                                <Button
-                                  aria-label="Nhân bản"
-                                  size="small"
-                                  icon={<CopyOutlined />}
-                                  disabled={editLocked}
-                                  onClick={() =>
-                                    setMatrixRows((prev) => {
-                                      const cur = prev[idx];
-                                      if (!cur) return prev;
-                                      const copy = { ...cur };
-                                      return [...prev.slice(0, idx + 1), copy, ...prev.slice(idx + 1)];
-                                    })
-                                  }
-                                />
-                              </Tooltip>
-                              <Tooltip title="Xóa">
-                                <Button
-                                  aria-label="Xóa"
-                                  danger
-                                  size="small"
-                                  icon={<DeleteOutlined />}
-                                  disabled={editLocked}
-                                  onClick={() => setMatrixRows((prev) => prev.filter((_, i) => i !== idx))}
-                                />
-                              </Tooltip>
-                            </Space>
-                          ),
-                        },
-                      ]}
-                    />
-
-                    <Space wrap>
-                      <Tooltip title="Thêm dòng">
-                        <Button
-                          aria-label="Thêm dòng"
-                          disabled={editLocked}
-                          icon={<PlusOutlined />}
-                          onClick={() =>
-                            setMatrixRows((prev) => [
-                              ...prev,
-                              { topicId: defaultMatrixTopicId || '', count: 1, points: 1 },
-                            ])
-                          }
-                        />
-                      </Tooltip>
-                    </Space>
-
-                    <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-                      Ghi chú: Cùng một chủ đề có thể thêm nhiều dòng (khác độ khó và/hoặc điểm/câu). Khi bắt đầu làm, hệ thống{' '}
-                      <strong>không lặp lại câu</strong> giữa các dòng. &quot;Có sẵn / Còn lại&quot; tính theo từng ô (chủ đề + độ khó
-                      nếu chọn); &quot;Tất cả&quot; dùng mọi câu thuộc chủ đề.
-                    </Typography.Paragraph>
-
-                    <Space wrap style={{ justifyContent: 'flex-end', width: '100%' }}>
-                      <Tooltip title="Lưu cấu hình">
-                        <Button
-                          aria-label="Lưu cấu hình"
-                          type="primary"
-                          icon={<SaveOutlined />}
-                          onClick={saveDynamicConfig}
-                          loading={savingDynamic}
-                        />
-                      </Tooltip>
-                    </Space>
-                  </>
-                );
-              })()}
-          </Space>
-        </Card>
-      )}
-
-      {/* ===== LUỒNG SLOT/POOL (khi KHÔNG bật đề động) ===== */}
-      {!dynamicEnabled && exam && (
-        <Collapse
-          style={{ marginBottom: 24, borderRadius: 16, overflow: 'hidden' }}
-          items={[
-            {
-              key: 'sections',
-              label: (
-                <>
-                  <UnorderedListOutlined /> Phần thi ({exam.sections.length})
-                </>
-              ),
-              children: (
-                (() => {
-                  const canDrag = canWrite && !editLocked && !savingSectionOrder;
-                  const byId = new Map<string, ExamSection>();
-                  for (const s of exam.sections || []) byId.set(s.id, s);
-                  const ordered = (sectionOrder.length ? sectionOrder : (exam.sections || []).map((s) => s.id))
-                    .map((id) => byId.get(id))
-                    .filter(Boolean) as ExamSection[];
-
-                  const ids = ordered.map((s) => s.id);
-                  const columns = [
-                    ...(canDrag
-                      ? ([
-                        {
-                          title: '↕',
-                          width: 44,
-                          render: () => <span style={{ cursor: 'grab', color: 'rgba(0,0,0,0.35)' }}>⋮⋮</span>,
-                        },
-                      ] as const)
-                      : ([] as const)),
-                    { title: 'TT', dataIndex: 'orderIndex', width: 60 },
-                    { title: 'Mã', dataIndex: 'code', width: 120 },
-                    { title: 'Tên', dataIndex: 'title' },
-                    {
-                      title: '',
-                      width: 74,
-                      render: (_: unknown, r: ExamSection) => (
-                        <Tooltip title="Xóa phần thi">
-                          <Button
-                            aria-label="Xóa phần thi"
-                            size="small"
-                            danger
-                            icon={<DeleteOutlined />}
-                            disabled={!canDelete || editLocked}
-                            onClick={() => removeExamSection(r.id)}
-                          />
-                        </Tooltip>
-                      ),
-                    },
-                  ];
-
-                  const table = (
-                    <Table
-                      size="small"
-                      rowKey="id"
-                      pagination={false}
-                      dataSource={ordered}
-                      columns={columns as any}
-                    />
-                  );
-
-                  if (!canDrag) return table;
-
-                  return (
-                    <DndContext
-                      sensors={sensors}
-                      collisionDetection={closestCenter}
-                      onDragEnd={({ active, over }) => {
-                        if (!over || active.id === over.id) return;
-                        const oldIndex = ids.indexOf(String(active.id));
-                        const newIndex = ids.indexOf(String(over.id));
-                        if (oldIndex < 0 || newIndex < 0) return;
-                        const next = arrayMove(ids, oldIndex, newIndex);
-                        setSectionOrder(next);
-                        saveSectionOrder(next);
-                      }}
-                    >
-                      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-                        <Table
-                          size="small"
-                          rowKey="id"
-                          pagination={false}
-                          dataSource={ordered}
-                          columns={columns as any}
-                          components={{ body: { row: DraggableRow } }}
-                        />
-                      </SortableContext>
-                    </DndContext>
-                  );
-                })()
-              ),
-            },
-          ]}
         />
       )}
 
-      {!dynamicEnabled && exam && (
-        <Card
-          title={
-            <Space size={8}>
-              <DatabaseTwoTone twoToneColor={C.primary} />
-              Nhóm câu hỏi theo phần
-            </Space>
+      {/* Pre-publish checklist — collapsible to save vertical space.
+          - status=ok + no warnings: collapsed (slim pill), user can expand
+          - errors / warnings: expanded by default (user must act)
+          - User toggle persists per-render via local state
+          Reasoning: when status is green (most steady state), banner takes ~28px.
+          When user is fixing issues, full detail is visible — progressive disclosure. */}
+      {exam && exam.status !== 'PUBLISHED' && publishReadiness && (
+        <PublishReadinessBanner
+          publishReadiness={publishReadiness}
+          sectionCount={exam.sections?.length ?? 0}
+          reviewState={exam.reviewState ?? 'DRAFT'}
+        />
+      )}
+
+      {/* Sections — Header + per-section Collapse with detail panel.
+          Trước đây: 1 outer Collapse → Table. Sau redesign:
+          - Header phẳng (không Collapse outer) với subtitle "Đề thi này có N phần"
+          - Mỗi phần thi là 1 Collapse riêng, mở ra thấy chi tiết câu hỏi / cấu hình. */}
+      {exam && (() => {
+        const canDrag = canWrite && !editLocked && !savingSectionOrder;
+        const byId = new Map<string, ExamSection>();
+        for (const s of exam.sections || []) byId.set(s.id, s);
+        const ordered = (sectionOrder.length ? sectionOrder : (exam.sections || []).map((s) => s.id))
+          .map((id) => byId.get(id))
+          .filter(Boolean) as ExamSection[];
+        const ids = ordered.map((s) => s.id);
+
+        // sectionId → list of questions assigned to that section (preserve orderIndex)
+        const questionsBySection = (() => {
+          const map = new Map<string, typeof exam.examQuestions>();
+          for (const eq of exam.examQuestions || []) {
+            const sid = eq.section?.id;
+            if (!sid) continue;
+            if (!map.has(sid)) map.set(sid, []);
+            map.get(sid)!.push(eq);
           }
-          style={{ marginBottom: 24, borderRadius: 16 }}
-          size="small"
-          variant="borderless"
-          styles={{ header: { background: 'rgba(0,0,0,0.03)' }, body: { paddingTop: 12 } }}
-        >
-          <Typography.Paragraph type="secondary">
-            Tạo nhóm câu trong từng phần, thêm câu vào nhóm, rồi thêm «slot pool» vào đề để mỗi lượt thi random đúng số câu.
-          </Typography.Paragraph>
-          <Collapse
-            style={{ background: 'transparent' }}
-            items={(exam.sections || []).map((sec) => ({
-              key: sec.id,
-              label: (
-                <Space wrap size={10} style={{ width: '100%', justifyContent: 'space-between' }}>
-                  <Space wrap size={10}>
-                    <Typography.Text strong>
-                      {sec.code} — {sec.title}
-                    </Typography.Text>
-                    <Tag style={{ margin: 0 }}>{(sec.examQuestionGroups || []).length} nhóm</Tag>
-                  </Space>
-                  <Button
-                    size="small"
-                    type="primary"
-                    disabled={!canWrite || editLocked}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setPoolSectionId(sec.id);
-                      setGroupOpen(true);
-                    }}
-                    style={{ borderRadius: 10 }}
-                    icon={<PlusOutlined />}
-                    aria-label="Tạo nhóm"
-                  />
-                </Space>
-              ),
-              children: (
-                <Table
-                  size="small"
-                  rowKey="id"
-                  pagination={false}
-                  dataSource={sec.examQuestionGroups || []}
-                  locale={{ emptyText: <Typography.Text type="secondary">Chưa có nhóm câu trong phần này.</Typography.Text> }}
-                  columns={[
-                    { title: 'Mã', dataIndex: 'code', width: 120 },
-                    {
-                      title: 'Số câu lấy',
-                      dataIndex: 'pickCount',
-                      width: 110,
-                      render: (v: number) => <Tag style={{ margin: 0, borderRadius: 999 }}>{v}</Tag>,
-                    },
-                    {
-                      title: 'Câu',
-                      render: (_: unknown, g: PoolGroup) => {
-                        const count = (g.members || []).length;
-                        const preview = (g.members || [])
-                          .slice(0, 2)
-                          .map((m) => `${questionTypeLabel(m.question.type)}: ${m.question.content.slice(0, 40)}…`)
-                          .join(' · ');
-                        return (
-                          <Space size={8} wrap style={{ maxWidth: 520 }}>
-                            <Tag style={{ margin: 0, borderRadius: 999 }}>{count}</Tag>
-                            {count ? (
-                              <Popover
-                                trigger="click"
-                                placement="topLeft"
-                                content={
-                                  <div style={{ maxWidth: 520 }}>
-                                    <Typography.Text strong>Trong nhóm</Typography.Text>
-                                    <ul style={{ margin: '8px 0 0', paddingLeft: 16 }}>
-                                      {(g.members || []).map((m) => (
-                                        <li key={m.question.id} style={{ marginBottom: 4 }}>
-                                          {questionTypeLabel(m.question.type)}: {m.question.content.slice(0, 80)}…{' '}
-                                          <Button
-                                            type="link"
-                                            size="small"
-                                            danger
-                                            disabled={editLocked}
-                                            onClick={() => removePoolMember(g.id, m.question.id)}
-                                          >
-                                            Gỡ
-                                          </Button>
-                                        </li>
-                                      ))}
-                                    </ul>
-                                  </div>
-                                }
-                              >
-                                <Tooltip title="Xem / gỡ">
-                                  <Button aria-label="Xem / gỡ" type="link" size="small" icon={<FileTextTwoTone twoToneColor={C.primary} />} />
-                                </Tooltip>
-                              </Popover>
-                            ) : (
-                              <Typography.Text type="secondary">Chưa có câu</Typography.Text>
-                            )}
-                            {preview ? (
-                              <Tooltip title={preview}>
-                                <Typography.Text type="secondary" ellipsis style={{ maxWidth: 260, fontSize: 12 }}>
-                                  {preview}
-                                </Typography.Text>
-                              </Tooltip>
-                            ) : null}
-                          </Space>
-                        );
-                      },
-                    },
-                    {
-                      title: '',
-                      width: 200,
-                      render: (_: unknown, g: PoolGroup) => (
-                        <Space wrap>
-                          <Button
-                            size="small"
-                            disabled={!canWrite || editLocked}
-                            onClick={() => {
-                              setActiveGroupId(g.id);
-                              setMemberOpen(true);
-                            }}
-                            style={{ borderRadius: 10 }}
-                            icon={<PlusOutlined />}
-                            aria-label="Thêm câu"
-                          />
-                          <Button
-                            size="small"
-                            disabled={!canWrite || editLocked}
-                            onClick={() => {
-                              setEditingGroup(g);
-                              editGroupForm.setFieldsValue({ pickCount: g.pickCount });
-                              setEditGroupOpen(true);
-                            }}
-                            style={{ borderRadius: 10 }}
-                            icon={<EditOutlined />}
-                            aria-label="Cập nhật"
-                          />
-                          <Button
-                            size="small"
-                            danger
-                            icon={<DeleteOutlined />}
-                            disabled={!canDelete || editLocked}
-                            onClick={() => removePoolGroupById(g.id)}
-                            style={{ borderRadius: 10 }}
-                            aria-label="Xóa nhóm"
-                          />
-                        </Space>
-                      ),
-                    },
-                  ]}
+          // Sort by orderIndex within each section
+          for (const arr of map.values()) {
+            arr.sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
+          }
+          return map;
+        })();
+
+        const sectionList = (
+          <Space direction="vertical" size={10} style={{ width: '100%' }}>
+            {ordered.map((section) => (
+              <SortableSectionItem
+                key={section.id}
+                id={section.id}
+                canDrag={canDrag}
+              >
+                <SectionPanel
+                  section={section}
+                  examQuestions={questionsBySection.get(section.id) ?? []}
+                  canWrite={canWrite}
+                  canDelete={canDelete}
+                  editLocked={editLocked}
+                  topicLabelById={topicLabelById}
+                  onEdit={() => openEditSection(section)}
+                  onDelete={() => removeExamSection(section.id)}
                 />
-              ),
-            }))}
-          />
-        </Card>
-      )}
+              </SortableSectionItem>
+            ))}
+          </Space>
+        );
 
-      {!dynamicEnabled && (
-        <Card
-          title={
-            <Space size={8}>
-              <TagsTwoTone twoToneColor={C.primary} />
-              Slot câu trong đề
-            </Space>
-          }
-          loading={loading}
-          variant="borderless"
-          style={{ borderRadius: 16 }}
-          styles={{ header: { background: 'rgba(0,0,0,0.03)' }, body: { paddingTop: 12 } }}
-        >
-          {(() => {
-            const canDrag = canWrite && !editLocked && !savingSlotOrder;
-            const sections = (() => {
-              const list = exam?.sections || [];
-              if (!list.length) return list;
-              if (!sectionOrder.length) return list;
-              const byId = new Map(list.map((s) => [s.id, s] as const));
-              const ordered = sectionOrder.map((id) => byId.get(id)).filter(Boolean) as typeof list;
-              return ordered.length ? ordered : list;
-            })();
-            const allSlots = (exam?.examQuestions || []).slice();
-            const slotById = new Map<string, ExamQuestionSlot>();
-            for (const s of allSlots) slotById.set(s.id, s);
-
-            const columns = [
-              ...(canDrag
-                ? ([
-                  {
-                    title: '↕',
-                    width: 44,
-                    render: () => <span style={{ cursor: 'grab', color: 'rgba(0,0,0,0.35)' }}>⋮⋮</span>,
-                  },
-                ] as const)
-                : ([] as const)),
-              { title: 'Phần', width: 90, render: (_: unknown, r: ExamQuestionSlot) => r.section?.code },
-              {
-                title: 'Câu / Nhóm',
-                render: (_: unknown, r: ExamQuestionSlot) =>
-                  r.question ? (
-                    <span>{r.question.content.slice(0, 80)}…</span>
-                  ) : r.group ? (
-                    <Tag>Nhóm {r.group.code} (lấy {r.group.pickCount})</Tag>
-                  ) : (
-                    '—'
-                  ),
-              },
-              { title: 'Điểm', dataIndex: 'points', width: 80 },
-              {
-                title: '',
-                width: 74,
-                render: (_: unknown, r: ExamQuestionSlot) => (
-                  <Tooltip title="Xóa slot">
-                    <Button
-                      aria-label="Xóa slot"
-                      size="small"
-                      danger
-                      icon={<DeleteOutlined />}
-                      disabled={!canDelete || editLocked}
-                      onClick={() => removeSlot(r.id)}
-                    />
-                  </Tooltip>
-                ),
-              },
-            ];
-
-            return (
-              <Space direction="vertical" style={{ width: '100%' }} size={12}>
-                {sections.map((sec) => {
-                  const order = slotOrderBySection[sec.id] || [];
-                  const data = order.map((id) => slotById.get(id)).filter(Boolean) as ExamQuestionSlot[];
-                  if (!data.length) return null;
-                  const ids = data.map((x) => x.id);
-                  return (
-                    <Card
-                      key={sec.id}
-                      size="small"
-                      variant="borderless"
-                      style={{ borderRadius: 14, background: 'rgba(0,0,0,0.015)', border: '1px solid rgba(0,0,0,0.06)' }}
-                      styles={{ body: { padding: 12 } }}
-                      title={
-                        <Space size={10}>
-                          <Typography.Text strong>{sec.code}</Typography.Text>
-                          <Typography.Text type="secondary">{sec.title}</Typography.Text>
-                          {canDrag ? <Tag style={{ margin: 0 }}>Kéo thả để sắp xếp</Tag> : null}
-                        </Space>
-                      }
-                    >
-                      {canDrag ? (
-                        <DndContext
-                          sensors={sensors}
-                          collisionDetection={closestCenter}
-                          onDragEnd={({ active, over }) => {
-                            if (!over || active.id === over.id) return;
-                            const oldIndex = ids.indexOf(String(active.id));
-                            const newIndex = ids.indexOf(String(over.id));
-                            if (oldIndex < 0 || newIndex < 0) return;
-                            const next = arrayMove(ids, oldIndex, newIndex);
-                            setSlotOrderBySection((prev) => ({ ...prev, [sec.id]: next }));
-                            saveSlotOrder(sec.id, next);
-                          }}
-                        >
-                          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-                            <Table
-                              rowKey="id"
-                              size="small"
-                              pagination={false}
-                              dataSource={data}
-                              columns={columns as any}
-                              components={{ body: { row: DraggableRow } }}
-                            />
-                          </SortableContext>
-                        </DndContext>
-                      ) : (
-                        <Table rowKey="id" size="small" pagination={false} dataSource={data} columns={columns as any} />
-                      )}
-                    </Card>
-                  );
-                })}
+        return (
+          <Card
+            style={{ marginBottom: 24, borderRadius: 16 }}
+            styles={{ body: { padding: '18px 20px' } }}
+          >
+            {/* Header: title + subtitle */}
+            <div style={{ marginBottom: ordered.length > 0 ? 16 : 8 }}>
+              <Space size={10} align="center">
+                <UnorderedListOutlined style={{ fontSize: 18, color: '#1d8fcf' }} />
+                <Typography.Title level={5} style={{ margin: 0 }}>
+                  Cấu trúc đề thi
+                </Typography.Title>
               </Space>
-            );
-          })()}
-        </Card>
-      )}
+              <Typography.Text
+                type="secondary"
+                style={{ display: 'block', fontSize: 13, marginTop: 4 }}
+              >
+                {ordered.length === 0
+                  ? 'Đề thi chưa có phần nào — bấm "Thêm phần thi" ở trên để bắt đầu'
+                  : `Đề thi này có ${ordered.length} phần`}
+              </Typography.Text>
+            </div>
+
+            {/* Section list with optional drag-drop */}
+            {ordered.length === 0 ? null : !canDrag ? (
+              sectionList
+            ) : (
+              <DndContext
+                sensors={sensors}
+                collisionDetection={closestCenter}
+                onDragEnd={({ active, over }) => {
+                  if (!over || active.id === over.id) return;
+                  const oldIndex = ids.indexOf(String(active.id));
+                  const newIndex = ids.indexOf(String(over.id));
+                  if (oldIndex < 0 || newIndex < 0) return;
+                  const next = arrayMove(ids, oldIndex, newIndex);
+                  setSectionOrder(next);
+                  saveSectionOrder(next);
+                }}
+              >
+                <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+                  {sectionList}
+                </SortableContext>
+              </DndContext>
+            )}
+          </Card>
+        );
+      })()}
+
+      {/* Phase X — Legacy "Nhóm câu hỏi theo phần" panel removed (RANDOM_CURATED mode replaces it). */}
                 </Card>
               ),
             },
             {
               key: 'info',
+              forceRender: true,
               label: (
                 <Space size={8}>
                   <FileTextOutlined style={{ color: C.primary }} />
@@ -2439,8 +3185,18 @@ export default function ExamDetailPage() {
                   }}
                   styles={{ body: { padding: 14 } }}
                 >
-                  {canWrite ? (
-                    <Form form={basicForm} layout="vertical" requiredMark="optional" colon={false}>
+                  {/* Form re-keys on exam.id so when data loads, the Form
+                      unmounts+remounts with fresh initialValues — declarative
+                      population avoids setFieldsValue-triggered warnings. */}
+                  <Form
+                    key={`basic-${exam?.id ?? 'init'}`}
+                    form={basicForm}
+                    initialValues={basicInitialValues}
+                    layout="vertical"
+                    requiredMark="optional"
+                    colon={false}
+                    style={canWrite ? {} : { display: 'none' }}
+                  >
                       <Space align="center" style={{ width: '100%', justifyContent: 'space-between', marginBottom: 10 }}>
                         <Space size={10} align="center">
                           <FileTextOutlined style={{ color: C.primary }} />
@@ -2521,7 +3277,7 @@ export default function ExamDetailPage() {
                         </Col>
                       </Row>
                     </Form>
-                  ) : (
+                  {!canWrite && (
                     <Space direction="vertical" size="small" style={{ width: '100%' }}>
                       <Typography.Text strong>{exam.title}</Typography.Text>
                       <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
@@ -2536,10 +3292,14 @@ export default function ExamDetailPage() {
             },
             {
               key: 'scope',
+              // Phải forceRender để settingsForm (Form.useForm ở đầu component)
+              // được mount NGAY trên render đầu tiên, tránh warning
+              // "useForm not connected" do rc-field-form schedule setTimeout(0).
+              forceRender: true,
               label: (
                 <Space size={8}>
                   <TeamOutlined style={{ color: C.primary }} />
-                  Phạm vi đơn vị & lượt thi
+                  Phạm vi khoá học & lượt thi
                 </Space>
               ),
               children: (
@@ -2553,15 +3313,24 @@ export default function ExamDetailPage() {
                   }}
                   styles={{ body: { padding: 14 } }}
                 >
-                  {canWrite ? (
-                    <Form form={settingsForm} layout="vertical" requiredMark="optional" colon={false}>
+                  {/* Form re-keys on exam.id; initialValues is the source of truth
+                      so we never call setFieldsValue → no race with formHooked. */}
+                  <Form
+                    key={`settings-${exam?.id ?? 'init'}`}
+                    form={settingsForm}
+                    initialValues={settingsInitialValues}
+                    layout="vertical"
+                    requiredMark="optional"
+                    colon={false}
+                    style={canWrite ? {} : { display: 'none' }}
+                  >
                       <Space align="center" style={{ width: '100%', justifyContent: 'space-between', marginBottom: 10 }}>
                         <Space size={10} align="center">
                           <TeamOutlined style={{ color: C.primary }} />
                           <div>
                             <Typography.Text strong>Phạm vi & lượt thi</Typography.Text>
                             <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
-                              Giới hạn đơn vị được phép thi và số lượt tối đa mỗi thí sinh
+                              Giới hạn khoá học được phép thi và số lượt tối đa mỗi thí sinh
                             </Typography.Text>
                           </div>
                         </Space>
@@ -2578,21 +3347,21 @@ export default function ExamDetailPage() {
                         </Button>
                       </Space>
                       <Form.Item
-                        name="departmentIds"
+                        name="courseIds"
                         label={
                           <Space size={6}>
                             <TeamOutlined style={{ color: C.primary }} />
-                            Đơn vị được phép thi
+                            Khoá học được phép thi
                           </Space>
                         }
-                        extra="Không chọn đơn vị nào = mọi đơn vị. Chọn một hoặc nhiều để giới hạn."
+                        extra="Không chọn khoá học nào = mọi khoá học. Chọn một hoặc nhiều để giới hạn."
                       >
                         <Select
                           mode="multiple"
                           allowClear
-                          placeholder="Tất cả đơn vị"
+                          placeholder="Tất cả khoá học"
                           optionFilterProp="label"
-                          options={departments.map((d) => ({ value: d.id, label: d.name }))}
+                          options={courses.map((d) => ({ value: d.id, label: d.name }))}
                         />
                       </Form.Item>
                       <Row gutter={[12, 0]}>
@@ -2674,14 +3443,82 @@ export default function ExamDetailPage() {
                           </Form.Item>
                         </Col>
                       </Row>
+
+                      {/* AI auto-grade essay toggle */}
+                      <Row gutter={[12, 0]} style={{ marginTop: 4 }}>
+                        <Col xs={24}>
+                          <Form.Item
+                            name="aiAutoGradeEssay"
+                            valuePropName="checked"
+                            label={
+                              <Space size={6}>
+                                <RobotOutlined style={{ color: '#6366f1' }} />
+                                <span>AI tự động chấm câu tự luận</span>
+                                <Tag color="purple" style={{ fontSize: 10, lineHeight: '16px' }}>
+                                  Beta
+                                </Tag>
+                              </Space>
+                            }
+                            extra={
+                              <span>
+                                Khi bật: sau khi học viên nộp bài, AI Modal (Claude / ChatGPT / Gemini / Gemma) sẽ tự chấm điểm và viết nhận xét cho câu tự luận dựa trên <strong>Đáp án mẫu / Rubric</strong>. Yêu cầu: đã cấu hình API key tại{' '}
+                                <a href="/dashboard/settings/ai-grading" target="_blank" rel="noreferrer">
+                                  Settings → AI Chấm bài
+                                </a>
+                                .
+                              </span>
+                            }
+                          >
+                            <Switch
+                              checkedChildren={<RobotOutlined />}
+                              unCheckedChildren="Off"
+                            />
+                          </Form.Item>
+                        </Col>
+                      </Row>
+
+                      {/* Readiness check — Form.Item shouldUpdate render-prop is
+                          ALWAYS inside Form context, so getFieldValue is safe and
+                          doesn't trigger "useForm not connected" warning that
+                          Form.useWatch could emit during the form's first render. */}
+                      <Form.Item
+                        noStyle
+                        shouldUpdate={(prev, cur) =>
+                          prev.aiAutoGradeEssay !== cur.aiAutoGradeEssay
+                        }
+                      >
+                        {({ getFieldValue }) =>
+                          getFieldValue('aiAutoGradeEssay') ? (
+                            <AiReadinessPanel examId={id as string} />
+                          ) : null
+                        }
+                      </Form.Item>
+
+                      {/* ── Theme picker ── */}
+                      <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid #f0f0f0' }}>
+                        <Form.Item
+                          name="themePreset"
+                          label={
+                            <Space size={6}>
+                              <span style={{ fontWeight: 500 }}>Giao diện màn làm bài</span>
+                              <Tag color="blue" style={{ fontSize: 10, lineHeight: '16px' }}>
+                                Mới
+                              </Tag>
+                            </Space>
+                          }
+                          extra="Học viên sẽ thấy nền gradient này khi đang làm bài. Sau khi nộp, trang kết quả luôn nền sáng để dễ đọc."
+                        >
+                          <ThemePresetPicker />
+                        </Form.Item>
+                      </div>
                     </Form>
-                  ) : (
+                  {!canWrite && (
                     <Space direction="vertical" size="small" style={{ width: '100%' }}>
                       <Typography.Text>
-                        <strong>Đơn vị được phép thi:</strong>{' '}
-                        {exam.examDepartments?.length
-                          ? exam.examDepartments.map((x) => x.department.name).join(', ')
-                          : 'Tất cả đơn vị'}
+                        <strong>Khoá học được phép thi:</strong>{' '}
+                        {exam.examCourses?.length
+                          ? exam.examCourses.map((x) => x.course.name).join(', ')
+                          : 'Tất cả khoá học'}
                       </Typography.Text>
                       <Typography.Text>
                         <strong>Tối đa lượt / user:</strong>{' '}
@@ -2700,6 +3537,7 @@ export default function ExamDetailPage() {
             },
             {
               key: 'attempts',
+              forceRender: true,
               label: (
                 <Space size={8}>
                   <HistoryOutlined style={{ color: C.primary }} />
@@ -2797,10 +3635,10 @@ export default function ExamDetailPage() {
                       createSttColumn<AttemptRow>(attemptsTablePg),
                       { title: 'Học viên', dataIndex: ['user', 'fullName'] },
                       {
-                        title: 'Đơn vị (lúc thi)',
+                        title: 'Khoá học (lúc thi)',
                         width: 160,
                         ellipsis: true,
-                        render: (_, r) => r.departmentAtAttempt?.name ?? '—',
+                        render: (_, r) => r.courseAtAttempt?.name ?? '—',
                       },
                       {
                         title: 'Trạng thái',
@@ -3073,240 +3911,725 @@ export default function ExamDetailPage() {
       </Modal>
 
       <Modal
-        title="Thêm phần thi"
+        title={
+          editingSectionId
+            ? `Sửa phần thi${pickedMode ? ` — ${SECTION_MODE_BADGE[pickedMode].label}` : ''}`
+            : pickedMode == null
+              ? 'Thêm phần thi — chọn cách chọn câu'
+              : `Thêm phần thi — ${SECTION_MODE_BADGE[pickedMode].label}`
+        }
         open={secOpen}
-        onCancel={() => setSecOpen(false)}
-        onOk={addSection}
-        okText="Thêm"
-        okButtonProps={{ disabled: editLocked }}
-        width={900}
-        styles={{ body: { maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }}
-        destroyOnHidden
-        forceRender
-      >
-        <Form form={secForm} layout="vertical">
-          <Form.Item name="code" label="Mã phần" rules={[{ required: true }]}>
-            <Input placeholder="VD: TN" />
-          </Form.Item>
-          <Form.Item name="title" label="Tên phần" rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item
-            name="instruction"
-            label={
-              <Space size={6}>
-                <FileTextTwoTone twoToneColor={C.primary} />
-                Hướng dẫn
-              </Space>
-            }
-          >
-            <Input.TextArea rows={2} />
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      <Modal
-        title="Tạo nhóm câu trong phần"
-        open={groupOpen}
-        onCancel={() => setGroupOpen(false)}
-        onOk={addPoolGroup}
-        okText="Tạo"
-        okButtonProps={{ disabled: editLocked }}
-        width={900}
-        styles={{ body: { maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }}
-        destroyOnHidden
-        forceRender
-        afterOpenChange={(open) => open && resetQuestionPickerFilters()}
-      >
-        <Form form={groupForm} layout="vertical" initialValues={{ questionIds: [], pickCount: 1 }}>
-          <Row gutter={[12, 0]}>
-            <Col xs={24} lg={14}>
-              <Form.Item name="code" label="Mã pool" rules={[{ required: true, message: 'Nhập mã pool' }]}>
-                <Input placeholder="VD: P01" />
-              </Form.Item>
-            </Col>
-            <Col xs={24} lg={10}>
-              <Form.Item
-                name="pickCount"
-                label="Số câu lấy ngẫu nhiên"
-                rules={[{ required: true, message: 'Nhập pickCount' }]}
-              >
-                <InputNumber min={1} style={{ width: '100%' }} />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Form.Item label="Chọn câu cho nhóm">
-            {questionPickerFiltersRow}
-            {questionPickerHint}
-            <Form.Item name="questionIds" noStyle>
-              <Select
-                mode="multiple"
-                showSearch
-                allowClear
-                optionFilterProp="label"
-                placeholder="Chọn câu (tuỳ chọn)"
-                disabled={editLocked}
-                options={filteredQuestionsForPicker.map((q) => ({
-                  value: q.id,
-                  label: formatQuestionPickLabel(q, 80),
-                }))}
-              />
-            </Form.Item>
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      <Modal
-        title="Thêm câu vào nhóm"
-        open={memberOpen}
-        onCancel={() => setMemberOpen(false)}
-        onOk={addPoolMember}
-        okText="Thêm"
-        okButtonProps={{ disabled: editLocked }}
-        width={900}
-        styles={{ body: { maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }}
-        destroyOnHidden
-        forceRender
-        afterOpenChange={(open) => open && resetQuestionPickerFilters()}
-      >
-        <Form form={memberForm} layout="vertical">
-          <Form.Item label="Câu hỏi" required>
-            {questionPickerFiltersRow}
-            {questionPickerHint}
-            <Form.Item name="questionIds" noStyle rules={[{ required: true, message: 'Chọn câu hỏi' }]}>
-              <Select
-                mode="multiple"
-                showSearch
-                optionFilterProp="label"
-                disabled={editLocked}
-                placeholder="Chọn câu"
-                options={filteredQuestionsForPicker.map((q) => ({
-                  value: q.id,
-                  label: formatQuestionPickLabel(q, 60),
-                }))}
-              />
-            </Form.Item>
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      <Modal
-        title="Cập nhật pool"
-        open={editGroupOpen}
         onCancel={() => {
-          setEditGroupOpen(false);
-          setEditingGroup(null);
-          editGroupForm.resetFields();
+          setSecOpen(false);
+          resetSectionModeModal();
         }}
-        onOk={updatePoolGroup}
-        okText="Lưu"
-        okButtonProps={{ disabled: editLocked || !canWrite }}
-        width={900}
-        styles={{ body: { maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }}
+        footer={
+          pickedMode == null
+            ? null
+            : [
+                <Button
+                  key="back"
+                  onClick={() => {
+                    if (editingSectionId) {
+                      setSecOpen(false);
+                      resetSectionModeModal();
+                    } else {
+                      setPickedMode(null);
+                    }
+                  }}
+                >
+                  {editingSectionId ? 'Huỷ' : 'Quay lại'}
+                </Button>,
+                <Button
+                  key="ok"
+                  type="primary"
+                  loading={modeSubmitting}
+                  disabled={editLocked || !canWrite}
+                  style={BTN.primary}
+                  onClick={submitSectionModeForm}
+                >
+                  {editingSectionId ? 'Lưu thay đổi' : 'Tạo phần'}
+                </Button>,
+              ]
+        }
+        // Wider modal to fit 2-column layout (config | questions) for STATIC + RANDOM_CURATED.
+        // RANDOM_SUBJECT + mode-picker still center comfortably with the new width.
+        width={pickedMode === 'STATIC' || pickedMode === 'RANDOM_CURATED' ? 1100 : 760}
+        styles={{
+          body: {
+            // Fixed body height with internal flex regions instead of body-level scroll.
+            // Eliminates the nested-scroll UX issue: user no longer sees scrollbar inside
+            // the modal AND another inside the question list. Inner panels handle overflow.
+            maxHeight: '78vh',
+            overflow: 'hidden',
+            display: 'flex',
+            flexDirection: 'column',
+          },
+        }}
         destroyOnHidden
-        forceRender
       >
-        <Form form={editGroupForm} layout="vertical" initialValues={{ pickCount: 1 }}>
-          <Form.Item
-            name="pickCount"
-            label="Số câu rút (pickCount)"
-            rules={[{ required: true, message: 'Nhập pickCount' }]}
-            extra={
-              editingGroup
-                ? `Số câu đang có trong pool: ${(editingGroup.members || []).length} • Mã pool: ${editingGroup.code}`
-                : 'Mỗi lượt thi sẽ rút ngẫu nhiên đúng số câu này từ pool.'
+        {pickedMode == null ? (
+          <div>
+            <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
+              Mỗi phần thi thuộc đúng 1 trong 3 mode. Mode quyết định câu hỏi đến từ đâu.
+            </Typography.Paragraph>
+            <Row gutter={[12, 12]}>
+              {SECTION_MODE_CARDS.map(({ mode, title, Icon }) => {
+                const meta = SECTION_MODE_BADGE[mode];
+                return (
+                  <Col xs={24} md={8} key={mode}>
+                    <Card
+                      hoverable
+                      onClick={() => {
+                        setEditingSectionId(null);
+                        setPickedMode(mode);
+                        setModeFormState(emptySectionModeForm());
+                      }}
+                      style={{ borderRadius: 14, cursor: 'pointer', height: '100%' }}
+                      styles={{ body: { padding: 16 } }}
+                    >
+                      <Space direction="vertical" size={6}>
+                        <Icon style={{ fontSize: 28, color: C.primary }} />
+                        <Typography.Text strong style={{ fontSize: 15 }}>
+                          {title}
+                        </Typography.Text>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          {meta.description}
+                        </Typography.Text>
+                        <Tag color={meta.color} style={{ marginTop: 6 }}>
+                          {meta.label}
+                        </Tag>
+                      </Space>
+                    </Card>
+                  </Col>
+                );
+              })}
+            </Row>
+          </div>
+        ) : (
+          (() => {
+            const hasQuestionPicker = pickedMode === 'STATIC' || pickedMode === 'RANDOM_CURATED';
+            // Wipe-warning when changing mode of an existing section
+            const wipeWarning =
+              editingSectionId &&
+              (() => {
+                const orig = (exam?.sections || []).find((s) => s.id === editingSectionId);
+                return orig && pickedMode && orig.mode !== pickedMode;
+              })();
+
+            // Wipe warning — placed RIGHT BELOW modal title (above all content).
+            const headerWarning = wipeWarning ? (
+              <div style={{ flex: '0 0 auto', marginBottom: 12 }}>
+                <Alert
+                  type="warning"
+                  showIcon
+                  message="Bạn đang đổi cách chọn câu — câu hỏi/cấu hình hiện có của phần này sẽ bị xoá khi lưu."
+                />
+              </div>
+            ) : null;
+
+            // Reusable identity fields (title + code + instruction).
+            // Embedded INTO the config column so left side shows full section identity + config,
+            // and right side is dedicated to questions. Reduces context-switching.
+            const identityFields = (
+              <Space direction="vertical" size={10} style={{ width: '100%' }}>
+                <div>
+                  <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
+                    Tên phần <span style={{ color: '#dc2626' }}>*</span>
+                  </Typography.Text>
+                  <Input
+                    value={modeFormState.title}
+                    onChange={(e) =>
+                      setModeFormState((s) => ({ ...s, title: e.target.value }))
+                    }
+                    placeholder="VD: Phần I — Đọc hiểu"
+                    style={{ marginTop: 4 }}
+                  />
+                </div>
+                <div>
+                  <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
+                    Mã phần{' '}
+                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                      (tuỳ chọn)
+                    </Typography.Text>
+                  </Typography.Text>
+                  <Input
+                    value={modeFormState.code}
+                    onChange={(e) =>
+                      setModeFormState((s) => ({ ...s, code: e.target.value }))
+                    }
+                    placeholder="Tự sinh nếu để trống"
+                    style={{ marginTop: 4 }}
+                  />
+                </div>
+                <div>
+                  <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
+                    Hướng dẫn{' '}
+                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                      (tuỳ chọn)
+                    </Typography.Text>
+                  </Typography.Text>
+                  <Input.TextArea
+                    value={modeFormState.instruction}
+                    onChange={(e) =>
+                      setModeFormState((s) => ({ ...s, instruction: e.target.value }))
+                    }
+                    rows={2}
+                    style={{ marginTop: 4 }}
+                  />
+                </div>
+              </Space>
+            );
+
+            // Config column for STATIC mode — identity fields + section config grouped together
+            const staticConfigColumn = (
+              <Space direction="vertical" size={16} style={{ width: '100%' }}>
+                {/* Group 1: Identity */}
+                <div>
+                  <Typography.Text
+                    strong
+                    style={{
+                      fontSize: 11,
+                      color: '#94a3b8',
+                      letterSpacing: '0.06em',
+                      textTransform: 'uppercase',
+                      display: 'block',
+                      marginBottom: 8,
+                    }}
+                  >
+                    Thông tin phần thi
+                  </Typography.Text>
+                  {identityFields}
+                </div>
+                <Divider style={{ margin: 0 }} />
+                {/* Group 2: Behavior config */}
+                <div>
+                  <Typography.Text
+                    strong
+                    style={{
+                      fontSize: 11,
+                      color: '#94a3b8',
+                      letterSpacing: '0.06em',
+                      textTransform: 'uppercase',
+                      display: 'block',
+                      marginBottom: 8,
+                    }}
+                  >
+                    Cấu hình chấm điểm
+                  </Typography.Text>
+                  <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                    <Checkbox
+                      checked={modeFormState.shuffleOrder}
+                      onChange={(e) =>
+                        setModeFormState((s) => ({ ...s, shuffleOrder: e.target.checked }))
+                      }
+                    >
+                      Trộn thứ tự câu khi học viên thi
+                    </Checkbox>
+                    <div>
+                      <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
+                        Điểm mỗi câu (mới)
+                      </Typography.Text>
+                      <InputNumber
+                        min={0}
+                        step={0.25}
+                        style={{ width: '100%', marginTop: 4 }}
+                        value={modeFormState.pointsPerQuestion}
+                        onChange={(v) =>
+                          setModeFormState((s) => ({
+                            ...s,
+                            pointsPerQuestion: Math.max(0, Number(v) || 1),
+                          }))
+                        }
+                      />
+                    </div>
+                    <Alert
+                      type="info"
+                      showIcon
+                      style={{ fontSize: 12 }}
+                      message="Mode Câu cố định"
+                      description="Học viên A và B sẽ làm cùng tập câu hỏi. Phù hợp khi cần kết quả so sánh."
+                    />
+                  </Space>
+                </div>
+              </Space>
+            );
+
+            // Config column for RANDOM_CURATED mode — identity + config grouped together
+            const curatedConfigColumn = (
+              <Space direction="vertical" size={16} style={{ width: '100%' }}>
+                {/* Group 1: Identity */}
+                <div>
+                  <Typography.Text
+                    strong
+                    style={{
+                      fontSize: 11,
+                      color: '#94a3b8',
+                      letterSpacing: '0.06em',
+                      textTransform: 'uppercase',
+                      display: 'block',
+                      marginBottom: 8,
+                    }}
+                  >
+                    Thông tin phần thi
+                  </Typography.Text>
+                  {identityFields}
+                </div>
+                <Divider style={{ margin: 0 }} />
+                {/* Group 2: Pool config */}
+                <div>
+                  <Typography.Text
+                    strong
+                    style={{
+                      fontSize: 11,
+                      color: '#94a3b8',
+                      letterSpacing: '0.06em',
+                      textTransform: 'uppercase',
+                      display: 'block',
+                      marginBottom: 8,
+                    }}
+                  >
+                    Cấu hình pool
+                  </Typography.Text>
+                  <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                    <div>
+                      <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
+                        Số câu lấy ra mỗi lượt thi
+                      </Typography.Text>
+                      <InputNumber
+                        min={1}
+                        max={1000}
+                        style={{ width: '100%', marginTop: 4 }}
+                        value={modeFormState.pickCount}
+                        onChange={(v) => {
+                          const next = Math.max(1, Math.floor(Number(v) || 1));
+                          setModeFormState((s) => {
+                            const mix = s.difficultyMix ? defaultDifficultyMix(next) : null;
+                            return { ...s, pickCount: next, difficultyMix: mix };
+                          });
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
+                        Điểm mỗi câu (mới)
+                      </Typography.Text>
+                      <InputNumber
+                        min={0}
+                        step={0.25}
+                        style={{ width: '100%', marginTop: 4 }}
+                        value={modeFormState.pointsPerQuestion}
+                        onChange={(v) =>
+                          setModeFormState((s) => ({
+                            ...s,
+                            pointsPerQuestion: Math.max(0, Number(v) || 1),
+                          }))
+                        }
+                      />
+                    </div>
+                    <DifficultyMixInput
+                      total={modeFormState.pickCount}
+                      value={modeFormState.difficultyMix}
+                      onChange={(next) =>
+                        setModeFormState((s) => ({ ...s, difficultyMix: next }))
+                      }
+                    />
+                    <Alert
+                      type="info"
+                      showIcon
+                      style={{ fontSize: 12 }}
+                      message="Mode Pool bốc thăm"
+                      description={`Hệ thống bốc ngẫu nhiên ${modeFormState.pickCount} câu từ pool mỗi lượt. Pool nên có ≥ ${Math.ceil(modeFormState.pickCount * 1.5)} câu để fair play.`}
+                    />
+                  </Space>
+                </div>
+              </Space>
+            );
+
+            // Questions panel: filters + picker, fills available height with internal scroll
+            const questionsPanel = (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  height: '100%',
+                  minHeight: 0, // Critical: allow flex child to shrink below content size
+                }}
+              >
+                <Typography.Text
+                  strong
+                  style={{ fontSize: 13, color: '#475569', marginBottom: 8, display: 'block' }}
+                >
+                  {pickedMode === 'STATIC' ? 'Câu hỏi trong phần' : 'Pool câu candidate'}
+                </Typography.Text>
+                <div style={{ flex: '0 0 auto' }}>{questionPickerFiltersRow}</div>
+                <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', marginTop: 8 }}>
+                  <QuestionPickerList
+                    selectedIds={modeFormState.questionIds}
+                    onChange={(next) => setModeFormState((s) => ({ ...s, questionIds: next }))}
+                    filters={{
+                      categoryId: qPickerCategoryId,
+                      topicId: qPickerTopic,
+                      type: qPickerType,
+                      difficulty: qPickerDifficulty,
+                    }}
+                    // Hide questions used in OTHER sections of this exam (but keep
+                    // those used in THIS section so user can review/edit them).
+                    excludeIds={Array.from(usedQuestionIdsInExam).filter(
+                      (id) => !modeFormState.questionIds.includes(id),
+                    )}
+                    topicLabelById={topicLabelById}
+                    pickCount={pickedMode === 'RANDOM_CURATED' ? modeFormState.pickCount : undefined}
+                    placeholder={
+                      pickedMode === 'RANDOM_CURATED'
+                        ? 'Chọn câu candidate vào pool…'
+                        : 'Tìm và thêm câu hỏi…'
+                    }
+                    fillHeight
+                  />
+                </div>
+              </div>
+            );
+
+            // ── RANDOM_SUBJECT: single column (no question picker) ──
+            // Identity (title/code/instruction) + config grouped vertically.
+            if (pickedMode === 'RANDOM_SUBJECT') {
+              return (
+                <>
+                  {headerWarning}
+                  <div style={{ flex: '1 1 auto', overflow: 'auto', paddingTop: 4 }}>
+                    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+                      <div>
+                        <Typography.Text
+                          strong
+                          style={{
+                            fontSize: 11,
+                            color: '#94a3b8',
+                            letterSpacing: '0.06em',
+                            textTransform: 'uppercase',
+                            display: 'block',
+                            marginBottom: 8,
+                          }}
+                        >
+                          Thông tin phần thi
+                        </Typography.Text>
+                        {identityFields}
+                      </div>
+                      <Divider style={{ margin: 0 }} />
+                      <div>
+                        <Typography.Text
+                          strong
+                          style={{
+                            fontSize: 11,
+                            color: '#94a3b8',
+                            letterSpacing: '0.06em',
+                            textTransform: 'uppercase',
+                            display: 'block',
+                            marginBottom: 8,
+                          }}
+                        >
+                          Cấu hình random
+                        </Typography.Text>
+                        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                          <div>
+                            <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
+                              Môn học (random)
+                            </Typography.Text>
+                            <Select
+                              showSearch
+                              optionFilterProp="label"
+                              placeholder="Chọn môn học"
+                              style={{ width: '100%', marginTop: 4 }}
+                              value={modeFormState.randomSubjectId ?? undefined}
+                              onChange={(v) =>
+                                setModeFormState((s) => ({
+                                  ...s,
+                                  randomSubjectId: (v as string) || null,
+                                }))
+                              }
+                              options={topicSelectOptions(topics, true)}
+                            />
+                          </div>
+                          <Row gutter={[12, 0]}>
+                            <Col xs={24} md={12}>
+                              <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
+                                Loại câu (lọc, tuỳ chọn)
+                              </Typography.Text>
+                              <Select
+                                allowClear
+                                placeholder="Tất cả loại câu"
+                                style={{ width: '100%', marginTop: 4 }}
+                                value={modeFormState.randomType ?? undefined}
+                                onChange={(v) =>
+                                  setModeFormState((s) => ({
+                                    ...s,
+                                    randomType: (v as string) || null,
+                                  }))
+                                }
+                                options={questionTypeSelectOptions}
+                              />
+                            </Col>
+                            <Col xs={24} md={12}>
+                              <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
+                                Số câu
+                              </Typography.Text>
+                              <InputNumber
+                                min={1}
+                                max={1000}
+                                style={{ width: '100%', marginTop: 4 }}
+                                value={modeFormState.randomCount}
+                                onChange={(v) => {
+                                  const next = Math.max(1, Math.floor(Number(v) || 1));
+                                  setModeFormState((s) => {
+                                    const mix = s.difficultyMix
+                                      ? defaultDifficultyMix(next)
+                                      : null;
+                                    return { ...s, randomCount: next, difficultyMix: mix };
+                                  });
+                                }}
+                              />
+                            </Col>
+                          </Row>
+                          <DifficultyMixInput
+                            total={modeFormState.randomCount}
+                            value={modeFormState.difficultyMix}
+                            onChange={(next) =>
+                              setModeFormState((s) => ({ ...s, difficultyMix: next }))
+                            }
+                          />
+                          <Alert
+                            type="info"
+                            showIcon
+                            message="Học viên A và B có thể thi câu khác nhau (đó là mục đích của random)."
+                          />
+                        </Space>
+                      </div>
+                    </Space>
+                  </div>
+                </>
+              );
             }
-          >
-            <InputNumber min={1} style={{ width: '100%' }} disabled={editLocked} />
-          </Form.Item>
-        </Form>
+
+            // ── RANDOM_CHAPTER: chọn 1 chương cụ thể trong môn → bốc N câu ──
+            if (pickedMode === 'RANDOM_CHAPTER') {
+              return (
+                <>
+                  {headerWarning}
+                  <div style={{ flex: '1 1 auto', overflow: 'auto', paddingTop: 4 }}>
+                    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+                      <div>
+                        <Typography.Text
+                          strong
+                          style={{
+                            fontSize: 11,
+                            color: '#94a3b8',
+                            letterSpacing: '0.06em',
+                            textTransform: 'uppercase',
+                            display: 'block',
+                            marginBottom: 8,
+                          }}
+                        >
+                          Thông tin phần thi
+                        </Typography.Text>
+                        {identityFields}
+                      </div>
+                      <Divider style={{ margin: 0 }} />
+                      <div>
+                        <Typography.Text
+                          strong
+                          style={{
+                            fontSize: 11,
+                            color: '#94a3b8',
+                            letterSpacing: '0.06em',
+                            textTransform: 'uppercase',
+                            display: 'block',
+                            marginBottom: 8,
+                          }}
+                        >
+                          Cấu hình random theo chương
+                        </Typography.Text>
+                        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                          <Row gutter={[12, 0]}>
+                            <Col xs={24} md={12}>
+                              <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
+                                Môn học
+                              </Typography.Text>
+                              <Select
+                                showSearch
+                                optionFilterProp="label"
+                                placeholder="Chọn môn học"
+                                style={{ width: '100%', marginTop: 4 }}
+                                value={modeFormState.randomSubjectId ?? undefined}
+                                onChange={(v) => {
+                                  setModeFormState((s) => ({
+                                    ...s,
+                                    randomSubjectId: (v as string) || null,
+                                    randomChapterId: null, // reset chapter when subject changes
+                                  }));
+                                }}
+                                options={topicSelectOptions(topics, true)}
+                              />
+                            </Col>
+                            <Col xs={24} md={12}>
+                              <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
+                                Chương
+                              </Typography.Text>
+                              <Select
+                                showSearch
+                                optionFilterProp="label"
+                                placeholder={
+                                  modeFormState.randomSubjectId
+                                    ? randomChapterOptions.length
+                                      ? 'Chọn chương'
+                                      : 'Đang tải...'
+                                    : 'Chọn môn học trước'
+                                }
+                                style={{ width: '100%', marginTop: 4 }}
+                                value={modeFormState.randomChapterId ?? undefined}
+                                onChange={(v) =>
+                                  setModeFormState((s) => ({
+                                    ...s,
+                                    randomChapterId: (v as string) || null,
+                                  }))
+                                }
+                                disabled={!modeFormState.randomSubjectId}
+                                options={randomChapterOptions}
+                              />
+                            </Col>
+                          </Row>
+                          <Row gutter={[12, 0]}>
+                            <Col xs={24} md={12}>
+                              <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
+                                Loại câu (lọc, tuỳ chọn)
+                              </Typography.Text>
+                              <Select
+                                allowClear
+                                placeholder="Tất cả loại câu"
+                                style={{ width: '100%', marginTop: 4 }}
+                                value={modeFormState.randomType ?? undefined}
+                                onChange={(v) =>
+                                  setModeFormState((s) => ({
+                                    ...s,
+                                    randomType: (v as string) || null,
+                                  }))
+                                }
+                                options={questionTypeSelectOptions}
+                              />
+                            </Col>
+                            <Col xs={24} md={12}>
+                              <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
+                                Số câu
+                              </Typography.Text>
+                              <InputNumber
+                                min={1}
+                                max={1000}
+                                style={{ width: '100%', marginTop: 4 }}
+                                value={modeFormState.randomCount}
+                                onChange={(v) => {
+                                  const next = Math.max(1, Math.floor(Number(v) || 1));
+                                  setModeFormState((s) => {
+                                    const mix = s.difficultyMix ? defaultDifficultyMix(next) : null;
+                                    return { ...s, randomCount: next, difficultyMix: mix };
+                                  });
+                                }}
+                              />
+                            </Col>
+                          </Row>
+                          <DifficultyMixInput
+                            total={modeFormState.randomCount}
+                            value={modeFormState.difficultyMix}
+                            onChange={(next) =>
+                              setModeFormState((s) => ({ ...s, difficultyMix: next }))
+                            }
+                          />
+                          <Alert
+                            type="info"
+                            showIcon
+                            message="Bốc câu chỉ trong 1 chương — phù hợp kiểm tra theo chuyên đề."
+                          />
+                        </Space>
+                      </div>
+                    </Space>
+                  </div>
+                </>
+              );
+            }
+
+            // ── STATIC + RANDOM_CURATED: 2-column layout (config | questions) ──
+            return (
+              <>
+                {headerWarning}
+                {hasQuestionPicker ? (
+                  <Row
+                    gutter={[20, 12]}
+                    style={{ flex: '1 1 auto', minHeight: 0, marginBottom: 0 }}
+                    wrap
+                  >
+                    {/* LEFT: Config — fixed width on desktop, fills height with own scroll */}
+                    <Col
+                      xs={24}
+                      md={9}
+                      style={{
+                        height: '100%',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        minHeight: 0,
+                      }}
+                    >
+                      <div
+                        style={{
+                          flex: '1 1 auto',
+                          overflowY: 'auto',
+                          overflowX: 'hidden',
+                          paddingRight: 8,
+                          minHeight: 0,
+                        }}
+                      >
+                        {pickedMode === 'STATIC' ? staticConfigColumn : curatedConfigColumn}
+                      </div>
+                    </Col>
+                    {/* Vertical divider — only on md+ to separate columns */}
+                    <Col
+                      xs={0}
+                      md={0}
+                      style={{
+                        borderLeft: '1px solid #f0f0f0',
+                        margin: '0 -10px',
+                        padding: 0,
+                      }}
+                    />
+                    {/* RIGHT: Questions — fills remaining width, internal scroll for list only */}
+                    <Col
+                      xs={24}
+                      md={15}
+                      style={{
+                        height: '100%',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        minHeight: 0,
+                        borderLeft: undefined, // Use box-shadow instead for clean look
+                      }}
+                    >
+                      <div
+                        style={{
+                          flex: '1 1 auto',
+                          minHeight: 0,
+                          display: 'flex',
+                          flexDirection: 'column',
+                        }}
+                      >
+                        {questionsPanel}
+                      </div>
+                    </Col>
+                  </Row>
+                ) : null}
+              </>
+            );
+          })()
+        )}
       </Modal>
 
-      <Modal
-        title="Slot pool (random từ nhóm)"
-        open={poolSlotOpen}
-        onCancel={() => setPoolSlotOpen(false)}
-        onOk={addPoolSlot}
-        okText="Thêm"
-        okButtonProps={{ disabled: editLocked }}
-        width={900}
-        styles={{ body: { maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }}
-        destroyOnHidden
-        forceRender
-      >
-        <Form form={poolSlotForm} layout="vertical" initialValues={{ points: 1 }}>
-          <Form.Item name="sectionId" label="Phần thi" rules={[{ required: true }]}>
-            <Select
-              onChange={() => poolSlotForm.setFieldsValue({ groupId: undefined as unknown as string })}
-              options={(exam?.sections || []).map((s) => ({
-                value: s.id,
-                label: `${s.code} — ${s.title}`,
-              }))}
-            />
-          </Form.Item>
-          <Form.Item name="groupId" label="Nhóm" rules={[{ required: true }]}>
-            <Select
-              placeholder={poolSlotSectionId ? 'Chọn nhóm trong phần' : 'Chọn phần thi trước'}
-              disabled={!poolSlotSectionId}
-              options={
-                (exam?.sections || [])
-                  .find((s) => s.id === poolSlotSectionId)
-                  ?.examQuestionGroups?.map((g) => ({
-                    value: g.id,
-                    label: `${g.code} (lấy ${g.pickCount})`,
-                  })) || []
-              }
-            />
-          </Form.Item>
-          <Form.Item name="points" label="Điểm mỗi câu được chọn" rules={[{ required: true }]}>
-            <InputNumber min={0} step={0.25} style={{ width: '100%' }} />
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      <Modal
-        title="Gắn câu cố định vào đề"
-        open={slotOpen}
-        onCancel={() => setSlotOpen(false)}
-        onOk={addSlot}
-        okText="Thêm"
-        okButtonProps={{ disabled: editLocked }}
-        width={900}
-        styles={{ body: { maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }}
-        destroyOnHidden
-        forceRender
-        afterOpenChange={(open) => open && resetQuestionPickerFilters()}
-      >
-        <Form form={slotForm} layout="vertical" initialValues={{ points: 1 }}>
-          <Form.Item name="sectionId" label="Phần thi" rules={[{ required: true }]}>
-            <Select
-              options={(exam?.sections || []).map((s) => ({
-                value: s.id,
-                label: `${s.code} — ${s.title}`,
-              }))}
-            />
-          </Form.Item>
-          <Form.Item name="points" label="Điểm" rules={[{ required: true }]}>
-            <InputNumber min={0} step={0.25} style={{ width: '100%' }} />
-          </Form.Item>
-          <Form.Item label="Câu hỏi" required>
-            {questionPickerFiltersRow}
-            {questionPickerHint}
-            <Form.Item name="questionIds" noStyle rules={[{ required: true, message: 'Chọn câu hỏi' }]}>
-              <Select
-                mode="multiple"
-                showSearch
-                optionFilterProp="label"
-                placeholder="Chọn câu"
-                options={filteredQuestionsForPicker.map((q) => ({
-                  value: q.id,
-                  label: formatQuestionPickLabel(q, 60),
-                }))}
-              />
-            </Form.Item>
-          </Form.Item>
-        </Form>
-      </Modal>
+      {/* Phase X — Legacy pool-group / pool-member / pool-slot modals removed. */}
     </div>
   );
 }

@@ -282,6 +282,51 @@ body {
   color: #fff !important;
 }
 
+/* ── Submenu title (Ngân hàng câu hỏi, Đề thi & chấm điểm, …) ───────────────
+   Match the visual treatment of `.ant-menu-item` so top-level submenu titles
+   align with `Tổng quan` (12px padding-left), and children indent further for
+   visible nesting. */
+.cms-sider-menu.ant-menu-dark > .ant-menu-submenu > .ant-menu-submenu-title {
+  border-radius: 9px !important;
+  margin: 2px 2px !important;
+  height: 40px !important;
+  line-height: 40px !important;
+  width: calc(100% - 4px) !important;
+  padding-inline-start: 12px !important;
+  color: rgba(255, 255, 255, 0.78) !important;
+  font-size: 13.5px;
+  font-weight: 500;
+  transition:
+    background var(--cms-transition),
+    color var(--cms-transition) !important;
+}
+
+.cms-sider-menu.ant-menu-dark > .ant-menu-submenu > .ant-menu-submenu-title .anticon {
+  color: rgba(255, 255, 255, 0.55) !important;
+  font-size: 16px !important;
+}
+
+.cms-sider-menu.ant-menu-dark > .ant-menu-submenu > .ant-menu-submenu-title:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: #fff !important;
+}
+.cms-sider-menu.ant-menu-dark > .ant-menu-submenu > .ant-menu-submenu-title:hover .anticon {
+  color: rgba(255, 255, 255, 0.85) !important;
+}
+
+/* Submenu arrow */
+.cms-sider-menu.ant-menu-dark .ant-menu-submenu-arrow {
+  color: rgba(255, 255, 255, 0.45) !important;
+}
+
+/* Children of submenu — indent to show hierarchy */
+.cms-sider-menu.ant-menu-dark .ant-menu-sub.ant-menu-inline {
+  background: transparent !important;
+}
+.cms-sider-menu.ant-menu-dark .ant-menu-sub .ant-menu-item {
+  padding-inline-start: 32px !important;
+}
+
 /* Collapsed mode — let antd's inlineCollapsed handle icon centering;
    only tune padding and icon colour. */
 .cms-sider-menu.ant-menu-dark.ant-menu-inline-collapsed {
@@ -805,20 +850,77 @@ body {
   box-shadow: 0 2px 8px rgba(29,143,207,0.14) !important;
 }
 
-/* Primary */
-.ant-btn-primary:not(.ant-btn-dangerous) {
+/* Primary — solid (NOT ghost). Gradient bg + white text. */
+.ant-btn-primary:not(.ant-btn-dangerous):not(.ant-btn-background-ghost) {
   background: var(--cms-gradient) !important;
   border: none !important;
+  color: #fff !important;
   box-shadow: 0 2px 8px rgba(29,143,207,0.30) !important;
 }
-.ant-btn-primary:not(.ant-btn-dangerous):hover:not(:disabled) {
+.ant-btn-primary:not(.ant-btn-dangerous):not(.ant-btn-background-ghost):hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: 0 4px 14px rgba(29,143,207,0.42) !important;
 }
-.ant-btn-primary:not(.ant-btn-dangerous):active:not(:disabled) { transform: translateY(0); }
+.ant-btn-primary:not(.ant-btn-dangerous):not(.ant-btn-background-ghost):active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* Primary disabled — drop gradient, switch to clearly-disabled visual.
+   AntD default keeps blue background but grays text → low contrast. We
+   override to neutral gray bg + gray text + dashed border = unmistakable. */
+.ant-btn-primary:not(.ant-btn-dangerous):not(.ant-btn-background-ghost):disabled,
+.ant-btn-primary:not(.ant-btn-dangerous):not(.ant-btn-background-ghost)[disabled] {
+  background: rgba(0, 0, 0, 0.04) !important;
+  color: rgba(0, 0, 0, 0.30) !important;
+  border: 1px solid rgba(0, 0, 0, 0.10) !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  cursor: not-allowed;
+}
+
+/* Primary GHOST — transparent bg + primary border + primary text.
+   Trước đây bị global gradient phủ lên → text blue trên nền blue (chìm). */
+.ant-btn-primary.ant-btn-background-ghost:not(.ant-btn-dangerous) {
+  background: transparent !important;
+  border: 1px solid var(--cms-primary) !important;
+  color: var(--cms-primary) !important;
+  box-shadow: none !important;
+}
+.ant-btn-primary.ant-btn-background-ghost:not(.ant-btn-dangerous):hover:not(:disabled) {
+  background: rgba(29, 143, 207, 0.08) !important;
+  border-color: var(--cms-primary-light) !important;
+  color: var(--cms-primary-dark) !important;
+}
+.ant-btn-primary.ant-btn-background-ghost:not(.ant-btn-dangerous):disabled,
+.ant-btn-primary.ant-btn-background-ghost:not(.ant-btn-dangerous)[disabled] {
+  background: transparent !important;
+  border-color: rgba(0, 0, 0, 0.15) !important;
+  color: rgba(0, 0, 0, 0.30) !important;
+  cursor: not-allowed;
+}
+
+/* Default disabled — explicit muted state */
+.ant-btn-default:not(.ant-btn-dangerous):disabled,
+.ant-btn-default:not(.ant-btn-dangerous)[disabled] {
+  background: rgba(0, 0, 0, 0.02) !important;
+  color: rgba(0, 0, 0, 0.30) !important;
+  border-color: rgba(0, 0, 0, 0.10) !important;
+  box-shadow: none !important;
+  cursor: not-allowed;
+}
 
 /* Danger */
 .ant-btn-dangerous { border-radius: 8px !important; }
+
+/* Danger disabled — keep clearly-disabled visual (no faint red text on white) */
+.ant-btn-dangerous:disabled,
+.ant-btn-dangerous[disabled] {
+  background: rgba(0, 0, 0, 0.02) !important;
+  color: rgba(0, 0, 0, 0.30) !important;
+  border-color: rgba(0, 0, 0, 0.10) !important;
+  box-shadow: none !important;
+  cursor: not-allowed;
+}
 
 /* Header CTA area — slightly taller buttons */
 .cms-list-header-extra .ant-btn { height: 36px !important; }

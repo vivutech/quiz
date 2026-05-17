@@ -5,6 +5,7 @@ import { AuthModule } from './auth/auth.module';
 import { CategoriesModule } from './categories/categories.module';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { CommonServicesModule } from './common/services/common-services.module';
 import { QuestionsModule } from './questions/questions.module';
 import { QueueModule } from './queue/queue.module';
 import { RealtimeModule } from './realtime/realtime.module';
@@ -12,12 +13,17 @@ import { RedisModule } from './redis/redis.module';
 import { StorageModule } from './storage/storage.module';
 import { TagsModule } from './tags/tags.module';
 import { TopicsModule } from './topics/topics.module';
+import { ChaptersModule } from './chapters/chapters.module';
 import { ExamsModule } from './exams/exams.module';
 import { ExamAttemptsModule } from './exam-attempts/exam-attempts.module';
 import { ContestsModule } from './contests/contests.module';
 import { FeedbacksModule } from './feedbacks/feedbacks.module';
 import { UsersModule } from './users/users.module';
-import { DepartmentsModule } from './departments/departments.module';
+import { CoursesModule } from './courses/courses.module';
+import { ClassesModule } from './classes/classes.module';
+import { CourseAssignmentsModule } from './course-assignments/course-assignments.module';
+import { CourseWeeklyPlansModule } from './course-weekly-plans/course-weekly-plans.module';
+import { MeModule } from './me/me.module';
 import { SystemLogsModule } from './system-logs/system-logs.module';
 import { MediaModule } from './media/media.module';
 import { SettingsModule } from './settings/settings.module';
@@ -32,6 +38,7 @@ import { GamificationModule } from './gamification/gamification.module';
 import { DailyQuestsModule } from './daily-quests/daily-quests.module';
 import { PredictionsModule } from './predictions/predictions.module';
 import { QuickTestModule } from './quick-test/quick-test.module';
+import { AiGradingModule } from './ai-grading/ai-grading.module';
 
 @Module({
   imports: [
@@ -45,11 +52,13 @@ import { QuickTestModule } from './quick-test/quick-test.module';
       ],
     }),
     PrismaModule,
+    CommonServicesModule,
     RedisModule,
     HealthModule,
     AuthModule,
     CategoriesModule,
     TopicsModule,
+    ChaptersModule,
     TagsModule,
     QuestionsModule,
     DashboardModule,
@@ -59,7 +68,11 @@ import { QuickTestModule } from './quick-test/quick-test.module';
     ContestsModule,
     FeedbacksModule,
     UsersModule,
-    DepartmentsModule,
+    CoursesModule,
+    ClassesModule,
+    CourseAssignmentsModule,
+    CourseWeeklyPlansModule,
+    MeModule,
     SettingsModule,
     RbacModule,
     SystemLogsModule,
@@ -75,6 +88,7 @@ import { QuickTestModule } from './quick-test/quick-test.module';
     DailyQuestsModule,
     PredictionsModule,
     QuickTestModule,
+    AiGradingModule,
   ],
 })
 export class AppModule {}

@@ -69,10 +69,10 @@ function SelectionProgress({
           }}
         >
           {selected === 0
-            ? `Hãy chọn ít nhất ${min} chủ đề để tiếp tục`
+            ? `Hãy chọn ít nhất ${min} môn học để tiếp tục`
             : selected < min
               ? `Đã chọn ${selected} / ${min} — còn ${min - selected} nữa`
-              : `✓ Đã chọn ${selected} chủ đề — bạn có thể tiếp tục!`}
+              : `✓ Đã chọn ${selected} môn học — bạn có thể tiếp tục!`}
         </Text>
         <Text style={{ fontSize: 12, color: 'var(--ink-400)' }}>
           {selected}/{min}
@@ -125,7 +125,7 @@ export default function OnboardingTopicsPage() {
       } catch (e) {
         if (!cancelled) {
           message.error(
-            e instanceof Error ? e.message : 'Không tải được danh sách chủ đề',
+            e instanceof Error ? e.message : 'Không tải được danh sách môn học',
           );
         }
       } finally {
@@ -151,7 +151,7 @@ export default function OnboardingTopicsPage() {
     if (selected.size < MIN_SELECT) return;
     if (overSoftCap) {
       const proceed = window.confirm(
-        `Bạn đang chọn ${selected.size} chủ đề. Quá nhiều có thể làm gợi ý kém chính xác. Tiếp tục?`,
+        `Bạn đang chọn ${selected.size} môn học. Quá nhiều có thể làm gợi ý kém chính xác. Tiếp tục?`,
       );
       if (!proceed) return;
     }
@@ -161,7 +161,7 @@ export default function OnboardingTopicsPage() {
         method: 'POST',
         body: JSON.stringify({ topicIds: Array.from(selected) }),
       });
-      message.success(`Đã lưu ${selected.size} chủ đề. Chào mừng bạn!`);
+      message.success(`Đã lưu ${selected.size} môn học. Chào mừng bạn!`);
       router.replace('/learn');
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Không lưu được. Thử lại?');
@@ -173,7 +173,7 @@ export default function OnboardingTopicsPage() {
   const ctaLabel = submitting
     ? 'Đang lưu…'
     : selected.size < MIN_SELECT
-      ? `Chọn thêm ${remaining} chủ đề nữa`
+      ? `Chọn thêm ${remaining} môn học nữa`
       : `Bắt đầu học  →`;
 
   return (
@@ -239,14 +239,14 @@ export default function OnboardingTopicsPage() {
             className="ob-hero-title"
             style={{ margin: '0 0 10px', fontWeight: 700, color: 'var(--ink-900)' }}
           >
-            Bạn quan tâm chủ đề nào?
+            Bạn quan tâm môn học nào?
           </Title>
           <Paragraph
             type="secondary"
             style={{ fontSize: 15, maxWidth: 660, margin: 0, lineHeight: 1.6 }}
           >
             Chọn ít nhất{' '}
-            <strong style={{ color: 'var(--ink-800)' }}>{MIN_SELECT} chủ đề</strong> để
+            <strong style={{ color: 'var(--ink-800)' }}>{MIN_SELECT} môn học</strong> để
             hệ thống ưu tiên đề thi, câu hỏi và gợi ý ôn luyện phù hợp với bạn.
             Bạn có thể đổi bất cứ lúc nào ở trang hồ sơ.
           </Paragraph>
@@ -294,7 +294,7 @@ export default function OnboardingTopicsPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
             {selected.size === 0 ? (
               <Text style={{ fontSize: 13, color: 'var(--ink-400)' }}>
-                Chưa chọn chủ đề nào
+                Chưa chọn môn học nào
               </Text>
             ) : (
               <>
@@ -318,7 +318,7 @@ export default function OnboardingTopicsPage() {
                 >
                   <span>{selected.size >= MIN_SELECT ? '✓' : '○'}</span>
                   <span>
-                    {selected.size} chủ đề đã chọn
+                    {selected.size} môn học đã chọn
                   </span>
                 </div>
                 {selected.size < MIN_SELECT && (

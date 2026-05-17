@@ -1,22 +1,19 @@
 /**
- * Phase A backfill — populate `exam_topic_stats` cho mọi đề đang có câu hỏi
- * và auto-pick `Exam.primary_topic_id` nếu admin chưa chọn thủ công.
+ * Backfill / refresh `exam_topic_stats` cho mọi đề.
  *
- * Logic mirror chính xác `ExamTopicStatsService.recompute()` trong NestJS:
- *   - Slot trực tiếp     → 1 đơn vị/câu hỏi (theo Question.topicId)
- *   - Slot pool random   → mỗi member góp `pickCount / |members|` đơn vị
- *   - sharePct = weight / totalWeight × 100, lưu Decimal(5,2)
- *   - Top topic ≥ 40%    → primaryTopicId = top topic.id
- *   - Dưới 40%           → primaryTopicId = NULL (đề tổng hợp)
- *   - primaryTopicId admin đã set            → KHÔNG override
- *   - primaryTopicId admin set nhưng topic không còn trong đề → reset NULL
+ * Phase X — Section + Mode aware:
+ *   - STATIC          → mỗi slot 1 đơn vị câu (theo Question.topicId)
+ *   - RANDOM_TOPIC    → section.randomCount đơn vị vào section.randomTopicId
+ *   - RANDOM_CURATED  → mỗi candidate góp `pickCount / |pool|` đơn vị
  *
- * Idempotent: chạy nhiều lần đều ra cùng kết quả.
+ * sharePct = weight / total × 100 (Decimal(5,2))
+ * primaryTopicId auto-pick nếu top topic ≥ 40% (admin override giữ nguyên
+ * trừ khi gọi --reset-manual).
  *
  * Cách chạy (từ thư mục `backend/`):
  *   node scripts/backfill-exam-topic-stats.cjs
- *   node scripts/backfill-exam-topic-stats.cjs --reset-manual   # bỏ qua admin override, auto-pick lại tất cả
- *   node scripts/backfill-exam-topic-stats.cjs --dry-run        # chỉ in kế hoạch, không ghi DB
+ *   node scripts/backfill-exam-topic-stats.cjs --reset-manual
+ *   node scripts/backfill-exam-topic-stats.cjs --dry-run
  */
 
 const path = require('path');
@@ -35,214 +32,127 @@ const args = new Set(process.argv.slice(2));
 const RESET_MANUAL = args.has('--reset-manual');
 const DRY_RUN = args.has('--dry-run');
 
-function round2(n) {
-  return Math.round(n * 100) / 100;
-}
+function round2(n) { return Math.round(n * 100) / 100; }
 
 async function recomputeOne(prisma, examId, opts) {
-  const slots = await prisma.examQuestion.findMany({
+  const sections = await prisma.examSection.findMany({
     where: { examId },
     select: {
       id: true,
-      questionId: true,
-      groupId: true,
-      question: { select: { topicId: true } },
-      group: {
-        select: {
-          pickCount: true,
-          members: { select: { question: { select: { topicId: true } } } },
-        },
+      mode: true,
+      randomTopicId: true,
+      randomCount: true,
+      pickCount: true,
+      examQuestions: {
+        where: { questionId: { not: null } },
+        select: { question: { select: { topicId: true } } },
       },
     },
   });
 
   const topicWeights = new Map();
-  let totalWeight = 0;
+  let total = 0;
+  const add = (tid, w) => {
+    if (!tid || w <= 0) return;
+    topicWeights.set(tid, (topicWeights.get(tid) ?? 0) + w);
+    total += w;
+  };
 
-  for (const slot of slots) {
-    if (slot.questionId && slot.question?.topicId) {
-      const tid = slot.question.topicId;
-      topicWeights.set(tid, (topicWeights.get(tid) ?? 0) + 1);
-      totalWeight += 1;
-    } else if (slot.groupId && slot.group) {
-      const members = slot.group.members;
-      if (members.length === 0) continue;
-      const pick = Math.max(1, slot.group.pickCount);
-      const perMember = pick / members.length;
-      for (const m of members) {
-        const tid = m.question?.topicId;
-        if (!tid) continue;
-        topicWeights.set(tid, (topicWeights.get(tid) ?? 0) + perMember);
-        totalWeight += perMember;
-      }
+  for (const sec of sections) {
+    if (sec.mode === 'STATIC') {
+      for (const eq of sec.examQuestions) add(eq.question?.topicId, 1);
+    } else if (sec.mode === 'RANDOM_TOPIC') {
+      add(sec.randomTopicId, sec.randomCount ?? 0);
+    } else if (sec.mode === 'RANDOM_CURATED') {
+      const pool = sec.examQuestions;
+      const pick = sec.pickCount ?? 0;
+      if (!pool.length || pick <= 0) continue;
+      const per = pick / pool.length;
+      for (const eq of pool) add(eq.question?.topicId, per);
     }
   }
 
-  const topicStats = [];
-  if (totalWeight > 0) {
-    for (const [topicId, weight] of topicWeights) {
-      topicStats.push({
-        topicId,
-        questionCount: Math.round(weight),
-        sharePct: round2((weight / totalWeight) * 100),
+  const stats = [];
+  if (total > 0) {
+    for (const [tid, w] of topicWeights) {
+      stats.push({
+        topicId: tid,
+        questionCount: Math.round(w),
+        sharePct: round2((w / total) * 100),
       });
-    }
-  }
-
-  // Determine primaryTopicId target
-  const exam = await prisma.exam.findUnique({
-    where: { id: examId },
-    select: { primaryTopicId: true, status: true, title: true },
-  });
-  if (!exam) return null;
-
-  let nextPrimary = exam.primaryTopicId;
-  let primaryAction = 'kept';
-
-  const shouldAutoPick = !exam.primaryTopicId || opts.resetManual;
-  if (shouldAutoPick) {
-    const top = [...topicStats].sort((a, b) => b.sharePct - a.sharePct)[0];
-    nextPrimary =
-      top && top.sharePct >= PRIMARY_AUTO_PICK_THRESHOLD_PCT ? top.topicId : null;
-    if (nextPrimary !== exam.primaryTopicId) primaryAction = 'auto-picked';
-  } else if (exam.primaryTopicId) {
-    const stillPresent = topicStats.some(
-      (s) => s.topicId === exam.primaryTopicId,
-    );
-    if (!stillPresent) {
-      nextPrimary = null;
-      primaryAction = 'cleared (topic missing)';
     }
   }
 
   if (DRY_RUN) {
-    return {
-      examId,
-      title: exam.title,
-      status: exam.status,
-      totalQuestions: Math.round(totalWeight),
-      topicCount: topicStats.length,
-      topicStats,
-      primaryTopicId: nextPrimary,
-      primaryAction,
-      dryRun: true,
-    };
+    console.log(`  [DRY] exam ${examId.slice(0, 8)} → total=${Math.round(total)}, topics=${stats.length}`);
+    return { examId, total: Math.round(total), stats };
   }
 
-  // Apply atomically
   await prisma.$transaction(async (tx) => {
     await tx.examTopicStat.deleteMany({ where: { examId } });
-    if (topicStats.length > 0) {
+    if (stats.length) {
       await tx.examTopicStat.createMany({
-        data: topicStats.map((s) => ({
+        data: stats.map((s) => ({
           examId,
           topicId: s.topicId,
           questionCount: s.questionCount,
-          sharePct: s.sharePct,
+          sharePct: s.sharePct.toFixed(2),
         })),
       });
     }
-    if (nextPrimary !== exam.primaryTopicId) {
-      await tx.exam.update({
-        where: { id: examId },
-        data: { primaryTopicId: nextPrimary },
-      });
+
+    const exam = await tx.exam.findUnique({
+      where: { id: examId },
+      select: { primaryTopicId: true },
+    });
+    if (!exam) return;
+    if (RESET_MANUAL || !exam.primaryTopicId) {
+      const top = [...stats].sort((a, b) => b.sharePct - a.sharePct)[0];
+      const newPrimary = top && top.sharePct >= PRIMARY_AUTO_PICK_THRESHOLD_PCT
+        ? top.topicId
+        : null;
+      if (newPrimary !== exam.primaryTopicId) {
+        await tx.exam.update({
+          where: { id: examId },
+          data: { primaryTopicId: newPrimary },
+        });
+      }
+    } else {
+      // Admin override: chỉ reset nếu topic admin set không còn trong đề.
+      const stillExists = stats.some((s) => s.topicId === exam.primaryTopicId);
+      if (!stillExists) {
+        await tx.exam.update({
+          where: { id: examId },
+          data: { primaryTopicId: null },
+        });
+      }
     }
   });
 
-  return {
-    examId,
-    title: exam.title,
-    status: exam.status,
-    totalQuestions: Math.round(totalWeight),
-    topicCount: topicStats.length,
-    topicStats,
-    primaryTopicId: nextPrimary,
-    primaryAction,
-  };
+  return { examId, total: Math.round(total), stats };
 }
 
 async function main() {
   loadEnv();
   const { PrismaClient } = require('@prisma/client');
   const prisma = new PrismaClient();
-
-  console.log('────────────────────────────────────────────────');
-  console.log(' Backfill exam_topic_stats — Phase A');
-  console.log('────────────────────────────────────────────────');
-  if (RESET_MANUAL) console.log('  Mode: --reset-manual (override admin primary picks)');
-  if (DRY_RUN) console.log('  Mode: --dry-run (no writes)');
-  console.log('  Ngưỡng auto-pick primary:', PRIMARY_AUTO_PICK_THRESHOLD_PCT + '%');
-  console.log('');
-
-  await prisma.$connect();
-
-  // Lấy mọi đề có ít nhất 1 slot — đề trống skip vì không có gì để tính.
-  const exams = await prisma.exam.findMany({
-    where: { examQuestions: { some: {} } },
-    select: { id: true, title: true, status: true },
-    orderBy: { createdAt: 'asc' },
-  });
-
-  console.log(`Tìm thấy ${exams.length} đề có câu hỏi để backfill.\n`);
-
-  let okCount = 0;
-  let mixCount = 0; // primaryTopicId NULL sau khi auto-pick
-  let primaryCount = 0;
-  let totalTopicLinks = 0;
-  const failed = [];
-
-  for (let i = 0; i < exams.length; i++) {
-    const exam = exams[i];
-    try {
-      const result = await recomputeOne(prisma, exam.id, {
-        resetManual: RESET_MANUAL,
-      });
-      if (!result) continue;
-
-      okCount += 1;
-      totalTopicLinks += result.topicCount;
-      if (result.primaryTopicId) primaryCount += 1;
-      else mixCount += 1;
-
-      const flag = result.primaryTopicId ? '★' : '◌';
-      const line = `[${i + 1}/${exams.length}] ${flag} ${result.examId.slice(0, 8)} (${result.status})  ${result.totalQuestions}c/${result.topicCount}t  ${result.primaryAction}  ${truncate(result.title, 60)}`;
-      console.log(line);
-    } catch (err) {
-      failed.push({ examId: exam.id, title: exam.title, error: err.message });
-      console.error(
-        `[${i + 1}/${exams.length}] ✗ ${exam.id.slice(0, 8)}  ${truncate(exam.title, 50)}  → ${err.message}`,
-      );
+  try {
+    console.log(`[backfill] mode=${DRY_RUN ? 'DRY-RUN' : 'WRITE'}, resetManual=${RESET_MANUAL}`);
+    const exams = await prisma.exam.findMany({ select: { id: true, title: true } });
+    console.log(`[backfill] processing ${exams.length} exams…`);
+    let processed = 0;
+    for (const e of exams) {
+      try {
+        await recomputeOne(prisma, e.id);
+        processed++;
+      } catch (err) {
+        console.error(`[backfill] FAIL exam=${e.id} title="${e.title}":`, err.message);
+      }
     }
+    console.log(`[backfill] done — ${processed}/${exams.length} OK`);
+  } finally {
+    await prisma.$disconnect();
   }
-
-  console.log('');
-  console.log('────────────────────────────────────────────────');
-  console.log(' Tóm tắt');
-  console.log('────────────────────────────────────────────────');
-  console.log(`  Tổng đề xử lý:        ${okCount}`);
-  console.log(`  Có primary topic:     ${primaryCount} (★)`);
-  console.log(`  Đề tổng hợp (NULL):   ${mixCount} (◌)`);
-  console.log(`  Tổng topic-links:     ${totalTopicLinks}`);
-  if (failed.length > 0) {
-    console.log(`  Lỗi:                  ${failed.length}`);
-    for (const f of failed) console.log(`    - ${f.examId}: ${f.error}`);
-  }
-  if (DRY_RUN) {
-    console.log('');
-    console.log('  ⚠ Dry-run — không có thay đổi nào ghi vào DB.');
-  }
-
-  await prisma.$disconnect();
-  process.exit(failed.length > 0 ? 1 : 0);
 }
 
-function truncate(s, n) {
-  if (!s) return '';
-  return s.length <= n ? s : s.slice(0, n - 1) + '…';
-}
-
-main().catch((err) => {
-  console.error('Backfill failed:', err);
-  process.exit(1);
-});
+main().catch((e) => { console.error(e); process.exit(1); });

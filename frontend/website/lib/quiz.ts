@@ -9,26 +9,37 @@
 export type QuizOption = { key: string; label: string };
 
 /**
- * Backend lưu options theo 2 format khác nhau:
- *  - Legacy: `string[]` — chỉ có nội dung, key = letter A/B/C/D theo index
- *  - Newer:  `{ key, label }[]` — đã có sẵn key
+ * Backend lưu options theo 3 format khác nhau:
+ *  - Legacy:  `string[]`        — chỉ có nội dung, key = letter A/B/C/D theo index
+ *  - Newer:   `{ key, label }[]` — format chuẩn FE
+ *  - Seeded:  `{ id, text }[]`   — format từ seed script (id="A", text="...")
  *
  * normalizeOptions chuẩn hoá về dạng `{ key, label }[]` để UI render đồng nhất.
  */
 export function normalizeOptions(
-  opts: string[] | QuizOption[] | null | undefined,
+  opts: string[] | QuizOption[] | { id: string; text: string }[] | null | undefined,
 ): QuizOption[] {
   if (!Array.isArray(opts) || opts.length === 0) return [];
-  // Already structured?
   const first = opts[0];
-  if (typeof first === 'object' && first !== null && 'key' in first) {
+  if (typeof first !== 'object' || first === null) {
+    // Array of strings → use letters as keys
+    return (opts as string[]).map((label, i) => ({
+      key: String.fromCharCode(65 + i),
+      label,
+    }));
+  }
+  // { key, label } format
+  if ('key' in first) {
     return opts as QuizOption[];
   }
-  // Array of strings → use letters as keys
-  return (opts as string[]).map((label, i) => ({
-    key: String.fromCharCode(65 + i),
-    label,
-  }));
+  // { id, text } format (seed script)
+  if ('id' in first && 'text' in first) {
+    return (opts as { id: string; text: string }[]).map((o) => ({
+      key: o.id,
+      label: o.text,
+    }));
+  }
+  return [];
 }
 
 /** Zero-pad a number to 2 chars. Dùng cho countdown HH:MM:SS. */

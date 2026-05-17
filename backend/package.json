@@ -9,12 +9,17 @@
     "start:prod": "node dist/main",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "prisma:generate": "prisma generate",
-    "prisma:patch-legacy": "prisma db execute --file prisma/migrations/20260416_legacy_backfill_question_topic_fields/migration.sql --schema prisma/schema.prisma",
-    "prisma:seed": "prisma db seed",
     "prisma:studio": "prisma studio",
-    "prisma:setup": "prisma generate && prisma db push --accept-data-loss && npm run prisma:patch-legacy && prisma db seed",
+    "prisma:migrate": "prisma migrate deploy",
+    "bootstrap:prod": "node scripts/bootstrap-production.cjs",
     "verify:auth": "node scripts/verify-auth.cjs",
-    "backfill:exam-topic-stats": "node scripts/backfill-exam-topic-stats.cjs"
+    "smoke:phase5b": "node scripts/smoke-test-phase5b.cjs",
+    "backfill:exam-topic-stats": "node scripts/backfill-exam-topic-stats.cjs",
+    "seed:catalog": "node scripts/seed-catalog.cjs",
+    "seed:questions": "node scripts/seed-questions.cjs",
+    "seed:exams": "node scripts/seed-exams.cjs",
+    "seed:contests": "node scripts/seed-contests.cjs",
+    "seed:classes": "node scripts/seed-classes.cjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.700.0",
@@ -55,8 +60,5 @@
     "prisma": "^6.2.1",
     "ts-node": "^10.9.2",
     "typescript": "^5.7.3"
-  },
-  "prisma": {
-    "seed": "node prisma/seed-runner.cjs"
   }
 }

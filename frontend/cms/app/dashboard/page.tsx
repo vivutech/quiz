@@ -506,14 +506,14 @@ export default function DashboardPage() {
             icon={<BookOutlined />}
             title="Danh mục"
             value={s?.counts.categories ?? '—'}
-            sub={<Typography.Text type="secondary" style={{ fontSize: 12 }}>Phân loại chủ đề</Typography.Text>}
+            sub={<Typography.Text type="secondary" style={{ fontSize: 12 }}>Phân loại môn học</Typography.Text>}
           />
         </Col>
         <Col xs={24} sm={12} lg={6}>
           <KpiCard
             loaded={!!s}
             icon={<BookOutlined />}
-            title="Chủ đề"
+            title="Môn học"
             value={s?.counts.topics ?? '—'}
             sub={<Typography.Text type="secondary" style={{ fontSize: 12 }}>Nhóm câu hỏi</Typography.Text>}
           />

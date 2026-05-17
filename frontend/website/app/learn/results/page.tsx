@@ -292,13 +292,13 @@ export default function LearningResultsPage() {
           <Card
             title={
               <span style={{ fontSize: 14, fontWeight: 600 }}>
-                <AimOutlined style={{ color: '#ef4444' }} /> Chủ đề cần ôn thêm
+                <AimOutlined style={{ color: '#ef4444' }} /> Môn học cần ôn thêm
               </span>
             }
             extra={
               weakTopics.length > 0 ? (
                 <Tag color="red" style={{ margin: 0 }}>
-                  {weakTopics.length} chủ đề &lt; {WEAK_THRESHOLD}%
+                  {weakTopics.length} môn học &lt; {WEAK_THRESHOLD}%
                 </Tag>
               ) : null
             }
@@ -314,7 +314,7 @@ export default function LearningResultsPage() {
                   fontSize: 13,
                 }}
               >
-                Tốt lắm! Không có chủ đề nào dưới {WEAK_THRESHOLD}% độ chính xác.
+                Tốt lắm! Không có môn học nào dưới {WEAK_THRESHOLD}% độ chính xác.
               </div>
             ) : (
               <AccuracyBars

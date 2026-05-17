@@ -4,6 +4,7 @@ import Link from 'next/link';
 import {
   BarChartOutlined,
   BellOutlined,
+  BookOutlined,
   ClockCircleOutlined,
   CustomerServiceOutlined,
   FileTextOutlined,
@@ -13,6 +14,8 @@ import {
   IdcardOutlined,
   LineChartOutlined,
   ReadOutlined,
+  ScheduleOutlined,
+  ThunderboltFilled,
   TrophyOutlined,
   UserOutlined,
 } from '@ant-design/icons';
@@ -24,11 +27,14 @@ export const learnMenuItems: MenuProps['items'] = [
     label: <span>Điều hướng chính</span>,
     icon: <FormOutlined />,
     children: [
-      { key: '/learn',             icon: <HomeOutlined />,     label: <Link href="/learn">Trang chủ</Link> },
-      { key: '/learn/practice',    icon: <ReadOutlined />,     label: <Link href="/learn/practice">Ôn luyện</Link> },
-      { key: '/learn/exams',       icon: <FileTextOutlined />, label: <Link href="/learn/exams">Thi thử</Link> },
-      { key: '/learn/contest',     icon: <TrophyOutlined />,   label: <Link href="/learn/contest">Cuộc thi</Link> },
-      { key: '/learn/leaderboard', icon: <BarChartOutlined />, label: <Link href="/learn/leaderboard">Bảng xếp hạng</Link> },
+      { key: '/learn',             icon: <HomeOutlined />,                                          label: <Link href="/learn">Trang chủ</Link> },
+      { key: '/learn/courses',     icon: <BookOutlined />,                                          label: <Link href="/learn/courses">Khoá học của tôi</Link> },
+      { key: '/learn/assignments', icon: <ScheduleOutlined />,                                      label: <Link href="/learn/assignments">Bài giao</Link> },
+      { key: '/learn/practice',    icon: <ReadOutlined />,                                          label: <Link href="/learn/practice">Ôn luyện</Link> },
+      { key: '/learn/quick-test',  icon: <ThunderboltFilled style={{ color: '#f59e0b' }} />,        label: <Link href="/learn/quick-test">Quick Test ⚡</Link> },
+      { key: '/learn/exams',       icon: <FileTextOutlined />,                                      label: <Link href="/learn/exams">Thi thử</Link> },
+      { key: '/learn/contest',     icon: <TrophyOutlined />,                                        label: <Link href="/learn/contest">Cuộc thi</Link> },
+      { key: '/learn/leaderboard', icon: <BarChartOutlined />,                                      label: <Link href="/learn/leaderboard">Bảng xếp hạng</Link> },
     ],
   },
   {

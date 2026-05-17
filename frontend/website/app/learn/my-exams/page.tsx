@@ -36,16 +36,18 @@ type MyExam = {
   title: string;
   instruction: string | null;
   timeLimitMins: number | null;
-  visibility: 'PRIVATE' | 'DEPARTMENT' | 'PUBLIC';
+  visibility: 'PRIVATE' | 'COURSE' | 'PUBLIC';
   revealAnswersAfterSubmit: boolean;
   createdAt: string;
   updatedAt: string;
-  _count: { examQuestions: number; attempts: number };
+  _count: { attempts: number };
+  /** Phase X — section-aware count (STATIC slots + RANDOM_TOPIC count + RANDOM_CURATED pickCount). */
+  questionCount: number;
 };
 
 const VISIBILITY_META: Record<string, { label: string; icon: React.ReactNode; color: string }> = {
   PRIVATE: { label: 'Riêng tư', icon: <UserOutlined />, color: 'default' },
-  DEPARTMENT: { label: 'Phòng ban', icon: <TeamOutlined />, color: 'blue' },
+  COURSE: { label: 'Khoá học', icon: <TeamOutlined />, color: 'blue' },
   PUBLIC: { label: 'Công khai', icon: <EyeOutlined />, color: 'green' },
 };
 
@@ -164,7 +166,7 @@ export default function MyExamsPage() {
                     </Paragraph>
                   )}
                   <div style={{ display: 'flex', gap: 12, fontSize: 13, color: 'var(--ink-500)', flexWrap: 'wrap', marginBottom: 12 }}>
-                    <span><FileTextOutlined /> {exam._count.examQuestions} câu</span>
+                    <span><FileTextOutlined /> {exam.questionCount} câu</span>
                     {exam.timeLimitMins && <span><ClockCircleOutlined /> {exam.timeLimitMins} phút</span>}
                     <span><Text type="secondary">📊 {exam._count.attempts} lượt</Text></span>
                   </div>

@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { ExamStatus, Prisma, QuestionDifficulty } from '@prisma/client';
-import { ExamTopicStatsService } from '../exams/exam-topic-stats.service';
+import { ExamStatus, Prisma, QuestionDifficulty, QuestionType } from '@prisma/client';
+import { ExamSubjectStatsService } from '../exams/exam-topic-stats.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateQuestionDto } from './dto/create-question.dto';
 import { UpdateQuestionDto } from './dto/update-question.dto';
@@ -11,14 +11,21 @@ import {
   normalizeTopicCodeForQuestionId,
 } from './source-question-id.util';
 
+// �� Subject lookup qua chapter chain (chapter.subject) thay vì
+// Question.subject relation. Output map về `subject` field cho FE backward-compat.
 const questionInclude = {
-  topic: { include: { category: { select: { id: true, name: true } } } },
+  chapter: {
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      isDefault: true,
+      subject: { include: { category: { select: { id: true, name: true } } } },
+    },
+  },
   questionTags: { include: { tag: true } },
   _count: {
-    select: {
-      examQuestions: true,
-      examQuestionGroupMembers: true,
-    },
+    select: { examQuestions: true },
   },
 } as const;
 
@@ -31,7 +38,7 @@ export class QuestionsService {
      * câu này (trực tiếp hoặc trong group) cần recompute phân bổ topic.
      * Inject từ ExamsModule (đã được import ở QuestionsModule).
      */
-    private readonly examTopicStats: ExamTopicStatsService,
+    private readonly examSubjectStats: ExamSubjectStatsService,
   ) {}
 
   async statsSummary() {
@@ -99,11 +106,15 @@ export class QuestionsService {
   }
 
   private presentQuestion(row: any, isLockedNow: boolean) {
-    const directExamCount = Number(row?._count?.examQuestions || 0);
-    const groupExamCount = Number(row?._count?.examQuestionGroupMembers || 0);
-    const assignmentCount = directExamCount + groupExamCount;
+    // Phase X — pool group model retired; chỉ còn direct ExamQuestion.questionId.
+    const assignmentCount = Number(row?._count?.examQuestions || 0);
+    // �� Flatten chapter.subject lên top-level `subject` để FE không phải đổi.
+    // Cũng expose `topic` alias (CMS code legacy đọc q.topic.*).
+    const subject = row?.chapter?.subject ?? null;
     return {
       ...row,
+      subject,
+      topic: subject, // FE alias (CMS dùng cả 2 tên)
       assignmentCount,
       isAssignedInExam: assignmentCount > 0,
       isLockedNow,
@@ -131,6 +142,7 @@ export class QuestionsService {
 
     const windowWhere = this.activeExamWhere(now);
 
+    // Phase X — pool group member lookup retired.
     const direct = await this.prisma.examQuestion.findMany({
       where: {
         questionId: { in: questionIds },
@@ -139,21 +151,8 @@ export class QuestionsService {
       select: { questionId: true },
     });
 
-    const group = await this.prisma.examQuestionGroupMember.findMany({
-      where: {
-        questionId: { in: questionIds },
-        group: {
-          section: {
-            exam: windowWhere,
-          },
-        },
-      },
-      select: { questionId: true },
-    });
-
     const set = new Set<string>();
     for (const r of direct) if (r.questionId) set.add(r.questionId);
-    for (const r of group) if (r.questionId) set.add(r.questionId);
     return set;
   }
 
@@ -276,16 +275,11 @@ export class QuestionsService {
       where: { id },
       select: {
         id: true,
-        _count: {
-          select: {
-            examQuestions: true,
-            examQuestionGroupMembers: true,
-          },
-        },
+        _count: { select: { examQuestions: true } },
       },
     });
     if (!row) throw new NotFoundException('Không tìm thấy câu hỏi');
-    const assignmentCount = Number(row._count.examQuestions || 0) + Number(row._count.examQuestionGroupMembers || 0);
+    const assignmentCount = Number(row._count.examQuestions || 0);
     if (assignmentCount > 0) {
       const locked = await this.getLockedQuestionIds([id], new Date());
       if (locked.has(id)) {
@@ -294,10 +288,13 @@ export class QuestionsService {
     }
   }
 
-  findAll(topicId?: string) {
+  findAll(subjectFilter?: string) {
+    // �� Param đặt tên theo nghĩa thật: filter Question theo subject (môn học)
+    // qua chain chapter.subjectId. Controller accept cả `?subjectId=` lẫn legacy
+    // `?topicId=` để FE không vỡ.
     return this.prisma
       .question.findMany({
-      where: topicId ? { topicId } : undefined,
+      where: subjectFilter ? { chapter: { subjectId: subjectFilter } } : undefined,
       orderBy: { createdAt: 'desc' },
       include: questionInclude,
     })
@@ -306,6 +303,142 @@ export class QuestionsService {
         const lockedIds = await this.getLockedQuestionIds(ids, new Date());
         return rows.map((row) => this.presentQuestion(row, lockedIds.has(row.id)));
       });
+  }
+
+  /**
+   * Paginated picker for the exam-section question selector.
+   *
+   * Why a separate endpoint:
+   * - `findAll()` returns FULL detail (tags, locks, exam usage counts) for all rows.
+   *   At 1M questions that response is megabytes and freezes the picker dropdown.
+   * - This endpoint streams only the lightweight fields the picker needs
+   *   ({id, content, type, topicId, difficulty}) and supports cursor-based pagination
+   *   so the client can lazy-load as the user scrolls or types in the search box.
+   *
+   * Filters: server-side equivalents of the picker filters
+   * (categoryId, topicId, type, difficulty=NONE means "no difficulty assigned",
+   * search matches `content` ILIKE).
+   *
+   * `excludeIds` lets the caller hide questions already used elsewhere in the exam
+   * (so the user doesn't see them in the dropdown).
+   *
+   * `selectedIds` is a server-side resolution helper: callers pass the list of
+   * currently-selected UUIDs and we return their full info even if they don't
+   * match the current filters — solves the "Select shows raw UUID" bug
+   * deterministically without holding all questions in client memory.
+   */
+  async pickerSearch(params: {
+    cursor?: string | null;
+    limit?: number;
+    search?: string;
+    categoryId?: string;
+    topicId?: string;
+    type?: string;
+    /** 'EASY' | 'MEDIUM' | 'HARD' | '__NONE__' for unassigned */
+    difficulty?: string;
+    excludeIds?: string[];
+    /** Resolve current selections — returned in `selected` outside pagination. */
+    selectedIds?: string[];
+  }) {
+    const limit = Math.max(1, Math.min(100, params.limit ?? 30));
+
+    // Build WHERE
+    const where: Prisma.QuestionWhereInput = {};
+
+    if (params.topicId) {
+      where.chapter = { subjectId: params.topicId };
+    } else if (params.categoryId) {
+      where.chapter = { subject: { categoryId: params.categoryId } };
+    }
+
+    if (params.type) {
+      where.type = params.type as QuestionType;
+    }
+
+    if (params.difficulty) {
+      if (params.difficulty === '__NONE__') {
+        // "Chưa gán độ khó" — cast to allow `null` filter on nullable enum column.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (where as any).difficulty = null;
+      } else if (['EASY', 'MEDIUM', 'HARD'].includes(params.difficulty)) {
+        where.difficulty = params.difficulty as QuestionDifficulty;
+      }
+    }
+
+    const trimmedSearch = params.search?.trim();
+    if (trimmedSearch) {
+      where.content = { contains: trimmedSearch, mode: 'insensitive' };
+    }
+
+    if (params.excludeIds?.length) {
+      where.id = { notIn: params.excludeIds };
+    }
+
+    // Cursor pagination: fetch limit+1 to know if there's a next page
+    const rows = await this.prisma.question.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+      ...(params.cursor
+        ? { cursor: { id: params.cursor }, skip: 1 }
+        : {}),
+      select: {
+        id: true,
+        content: true,
+        type: true,
+        chapter: { select: { subjectId: true } },
+        difficulty: true,
+      },
+    });
+
+    const hasMore = rows.length > limit;
+    const items = (hasMore ? rows.slice(0, limit) : rows).map((r) => ({
+      id: r.id,
+      // Truncate content here — picker only needs preview, not full body.
+      content: r.content.length > 240 ? r.content.slice(0, 240) + '…' : r.content,
+      type: r.type,
+      topicId: r.chapter?.subjectId ?? null,
+      difficulty: r.difficulty,
+    }));
+    const nextCursor = hasMore ? items[items.length - 1]?.id ?? null : null;
+
+    // Resolve currently-selected questions outside the paginated window.
+    // Limit to a reasonable cap to prevent abuse.
+    let selected: typeof items = [];
+    if (params.selectedIds?.length) {
+      const cappedIds = params.selectedIds.slice(0, 500);
+      const selectedRows = await this.prisma.question.findMany({
+        where: { id: { in: cappedIds } },
+        select: {
+          id: true,
+          content: true,
+          type: true,
+          chapter: { select: { subjectId: true } },
+          difficulty: true,
+        },
+      });
+      const byId = new Map(selectedRows.map((r) => [r.id, r]));
+      // Preserve caller's order for stable list rendering
+      selected = cappedIds
+        .map((id) => byId.get(id))
+        .filter((r): r is NonNullable<typeof r> => r != null)
+        .map((r) => ({
+          id: r.id,
+          content: r.content.length > 240 ? r.content.slice(0, 240) + '…' : r.content,
+          type: r.type,
+          topicId: r.chapter?.subjectId ?? null,
+          difficulty: r.difficulty,
+        }));
+    }
+
+    // Total count for the current filter — useful to show "356 câu phù hợp bộ lọc"
+    // Only counted when there's no search (otherwise can be expensive on large tables;
+    // search box already implies user is narrowing down).
+    const total = trimmedSearch
+      ? null
+      : await this.prisma.question.count({ where });
+
+    return { items, nextCursor, hasMore, total, selected };
   }
 
   async findOne(id: string) {
@@ -321,11 +454,50 @@ export class QuestionsService {
   }
 
   async create(dto: CreateQuestionDto) {
-    const topic = await this.prisma.topic.findFirst({
-      where: { id: dto.topicId },
+    // �� Chapter là nguồn chân lý. topicId trở thành derived field.
+    // Resolution priority:
+    //   1. Có chapterId → derive subjectId từ chapter.subjectId (verify khớp topicId nếu cả 2)
+    //   2. Chỉ có topicId → auto-assign vào default chapter của subject
+    //   3. Không có gì → 400
+    if (!dto.chapterId && !dto.topicId) {
+      throw new BadRequestException('Phải có chapterId hoặc topicId');
+    }
+
+    let resolvedChapterId: string;
+    let resolvedTopicId: string;
+
+    if (dto.chapterId) {
+      const chapter = await this.prisma.chapter.findUnique({
+        where: { id: dto.chapterId },
+        select: { id: true, subjectId: true },
+      });
+      if (!chapter) throw new BadRequestException('Chương không tồn tại');
+      if (dto.topicId && chapter.subjectId !== dto.topicId) {
+        throw new BadRequestException('Chương không thuộc môn học đã chọn (chapter.subjectId mismatch topicId)');
+      }
+      resolvedChapterId = chapter.id;
+      resolvedTopicId = chapter.subjectId; // derive — single source of truth
+    } else {
+      // Chỉ có topicId — auto-fill default chapter
+      const defaultChapter = await this.prisma.chapter.findFirst({
+        where: { subjectId: dto.topicId!, isDefault: true },
+        select: { id: true, subjectId: true },
+      });
+      if (!defaultChapter) {
+        throw new BadRequestException(
+          'Môn học chưa có chương mặc định. Liên hệ admin để chạy backfill.',
+        );
+      }
+      resolvedChapterId = defaultChapter.id;
+      resolvedTopicId = defaultChapter.subjectId;
+    }
+
+    // Verify subject tồn tại + lấy code để auto-gen sourceQuestionId
+    const topic = await this.prisma.subject.findUnique({
+      where: { id: resolvedTopicId },
       select: { id: true, code: true },
     });
-    if (!topic) throw new NotFoundException("Không tìm thấy chủ đề");
+    if (!topic) throw new NotFoundException('Không tìm thấy môn học');
 
     const trimmedSource = dto.sourceQuestionId?.trim() ? dto.sourceQuestionId.trim() : null;
     let autoPrefix: string | null = null;
@@ -353,7 +525,8 @@ export class QuestionsService {
 
     const { tagIds, options, correctAnswer, mediaUrls } = dto;
     const buildData = (sid: string | null): Prisma.QuestionCreateInput => ({
-      topic: { connect: { id: dto.topicId } },
+      // chapter là single source of truth; subject derive qua chapter.subject
+      chapter: { connect: { id: resolvedChapterId } },
       type: dto.type,
       content: dto.content,
       sourceQuestionId: sid,
@@ -363,6 +536,9 @@ export class QuestionsService {
       correctAnswer:
         correctAnswer === undefined ? undefined : (correctAnswer as Prisma.InputJsonValue),
       sampleAnswer: dto.sampleAnswer,
+      gradingRubric: (dto as unknown as Record<string, unknown>).gradingRubric
+        ? ((dto as unknown as Record<string, unknown>).gradingRubric as Prisma.InputJsonValue)
+        : undefined,
       explanation: dto.explanation,
       mediaUrls:
         mediaUrls !== undefined
@@ -426,15 +602,47 @@ export class QuestionsService {
   async update(id: string, dto: UpdateQuestionDto) {
     await this.findOne(id);
     await this.assertQuestionMutable(id);
-    const { tagIds, options, correctAnswer, mediaUrls, topicId, type, content, difficulty, sampleAnswer, explanation } =
+    const { tagIds, options, correctAnswer, mediaUrls, topicId, chapterId, type, content, difficulty, sampleAnswer, explanation } =
       dto;
+    const gradingRubric = (dto as unknown as Record<string, unknown>).gradingRubric;
 
-    // Phase A — capture topicId TRƯỚC khi update để biết có đổi không
-    const beforeTopic = await this.prisma.question.findUnique({
+    // Phase A — capture subjectId TRƯỚC khi update để biết có đổi không (qua chapter chain)
+    const beforeRow = await this.prisma.question.findUnique({
       where: { id },
-      select: { topicId: true },
+      select: { chapterId: true, chapter: { select: { subjectId: true } } },
     });
-    const willChangeTopic = topicId != null && beforeTopic?.topicId !== topicId;
+    const beforeSubjectId = beforeRow?.chapter?.subjectId ?? null;
+
+    // �� Resolve topicId + chapterId. Chapter là nguồn chân lý.
+    //   - Có chapterId → derive subjectId từ chapter
+    //   - Chỉ có topicId (đổi subject) → switch sang default chapter của subject mới
+    //   - Không có gì → giữ nguyên
+    let resolvedChapterId: string | undefined;
+    let resolvedTopicId: string | undefined;
+    if (chapterId !== undefined) {
+      const chapter = await this.prisma.chapter.findUnique({
+        where: { id: chapterId },
+        select: { id: true, subjectId: true },
+      });
+      if (!chapter) throw new BadRequestException('Chương không tồn tại');
+      if (topicId && chapter.subjectId !== topicId) {
+        throw new BadRequestException('Chương không thuộc môn học đã chọn (mismatch)');
+      }
+      resolvedChapterId = chapter.id;
+      resolvedTopicId = chapter.subjectId;
+    } else if (topicId !== undefined && topicId !== beforeSubjectId) {
+      // Đổi subject → switch sang default chapter của subject mới
+      const defaultChapter = await this.prisma.chapter.findFirst({
+        where: { subjectId: topicId, isDefault: true },
+        select: { id: true, subjectId: true },
+      });
+      if (!defaultChapter) {
+        throw new BadRequestException('Môn học mới chưa có chương mặc định');
+      }
+      resolvedChapterId = defaultChapter.id;
+      resolvedTopicId = defaultChapter.subjectId;
+    }
+    const willChangeTopic = resolvedTopicId != null && beforeSubjectId !== resolvedTopicId;
 
     const data: Prisma.QuestionUpdateInput = {
       type,
@@ -450,7 +658,8 @@ export class QuestionsService {
       difficulty,
       sampleAnswer,
       explanation,
-      topic: topicId ? { connect: { id: topicId } } : undefined,
+      gradingRubric: gradingRubric === undefined ? undefined : (gradingRubric as Prisma.InputJsonValue),
+      chapter: resolvedChapterId ? { connect: { id: resolvedChapterId } } : undefined,
       options: options === undefined ? undefined : (options as Prisma.InputJsonValue),
       correctAnswer:
         correctAnswer === undefined ? undefined : (correctAnswer as Prisma.InputJsonValue),
@@ -470,7 +679,7 @@ export class QuestionsService {
       });
       if (willChangeTopic) {
         // Fire-and-forget — recompute mọi đề chứa câu này (direct + group)
-        void this.examTopicStats.recomputeForQuestion(id);
+        void this.examSubjectStats.recomputeForQuestion(id);
       }
       return this.findOne(id);
     }
@@ -481,7 +690,7 @@ export class QuestionsService {
         include: questionInclude,
       });
       if (willChangeTopic) {
-        void this.examTopicStats.recomputeForQuestion(id);
+        void this.examSubjectStats.recomputeForQuestion(id);
       }
       const locked = await this.getLockedQuestionIds([id], new Date());
       return this.presentQuestion(updated, locked.has(id));
@@ -504,6 +713,179 @@ export class QuestionsService {
     return this.prisma.question.delete({ where: { id } });
   }
 
+  /**
+   * Phase 3 — Di chuyển câu hỏi sang Chapter khác.
+   *
+   * Side effects (atomic):
+   *  1. Update question.chapterId = newChapterId
+   *  2. Insert SystemLog row với action=QUESTION_MOVED + oldChapterId/newChapterId
+   *
+   * question.topic_id column đã DROP — subject derive qua chapter
+   * chain. Khi chuyển sang chapter thuộc subject khác, subject auto-derive
+   * theo chapter mới (không cần ghi sync nữa).
+   */
+  async moveChapter(questionId: string, newChapterId: string, userId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const question = await tx.question.findUnique({
+        where: { id: questionId },
+        select: { id: true, chapterId: true },
+      });
+      if (!question) throw new NotFoundException('Câu hỏi không tồn tại');
+
+      const newChapter = await tx.chapter.findUnique({
+        where: { id: newChapterId },
+        select: { id: true, subjectId: true, status: true },
+      });
+      if (!newChapter) throw new NotFoundException('Chương đích không tồn tại');
+      if (newChapter.status === 'ARCHIVED') {
+        throw new BadRequestException('Không thể chuyển vào chương đã lưu trữ');
+      }
+
+      if (question.chapterId === newChapterId) {
+        return { ok: true, unchanged: true };
+      }
+
+      const oldChapterId = question.chapterId;
+
+      await tx.question.update({
+        where: { id: questionId },
+        data: {
+          chapterId: newChapterId,
+          // topicId column dropped — subject derive qua chapter.subject
+        },
+      });
+
+      await tx.systemLog.create({
+        data: {
+          userId,
+          action: 'QUESTION_MOVED',
+          endpoint: `PATCH /api/questions/${questionId}/move-chapter`,
+          payload: { questionId, oldChapterId, newChapterId } as Prisma.InputJsonValue,
+        },
+      });
+
+      return { ok: true, oldChapterId, newChapterId };
+    });
+  }
+
+  /**
+   * Phase 3 — Bulk move nhiều câu hỏi sang cùng 1 chapter — atomic.
+   * Audit log 1 row per question (để truy vết).
+   */
+  async bulkMoveChapter(questionIds: string[], targetChapterId: string, userId: string) {
+    if (!questionIds?.length) {
+      throw new BadRequestException('Danh sách câu hỏi rỗng');
+    }
+    if (questionIds.length > 500) {
+      throw new BadRequestException('Tối đa 500 câu hỏi mỗi lần bulk move');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const targetChapter = await tx.chapter.findUnique({
+        where: { id: targetChapterId },
+        select: { id: true, subjectId: true, status: true },
+      });
+      if (!targetChapter) throw new NotFoundException('Chương đích không tồn tại');
+      if (targetChapter.status === 'ARCHIVED') {
+        throw new BadRequestException('Không thể chuyển vào chương đã lưu trữ');
+      }
+
+      const existing = await tx.question.findMany({
+        where: { id: { in: questionIds } },
+        select: { id: true, chapterId: true },
+      });
+      const existingMap = new Map(existing.map((q) => [q.id, q.chapterId]));
+      const missingIds = questionIds.filter((id) => !existingMap.has(id));
+      if (missingIds.length) {
+        throw new NotFoundException(`Không tìm thấy ${missingIds.length} câu hỏi`);
+      }
+
+      // Chỉ update những câu chưa nằm ở chapter đích (idempotent)
+      const toUpdate = existing.filter((q) => q.chapterId !== targetChapterId);
+
+      if (toUpdate.length === 0) {
+        return { ok: true, moved: 0, total: questionIds.length };
+      }
+
+      await tx.question.updateMany({
+        where: { id: { in: toUpdate.map((q) => q.id) } },
+        data: {
+          chapterId: targetChapterId,
+          // topicId column dropped — subject derive qua chapter.subject
+        },
+      });
+
+      await tx.systemLog.createMany({
+        data: toUpdate.map((q) => ({
+          userId,
+          action: 'QUESTION_MOVED',
+          endpoint: `POST /api/questions/bulk-move (${q.id})`,
+        })),
+      });
+
+      return { ok: true, moved: toUpdate.length, total: questionIds.length };
+    });
+  }
+
+  /**
+   * Liệt kê đề đang dùng câu hỏi này:
+   *   - STATIC sections: ExamQuestion(questionId)
+   *   - RANDOM_CURATED candidates: cùng table — ExamQuestion(questionId)
+   *   - RANDOM_SUBJECT: không cố định trước, không count tại đây
+   *
+   * Phase X — pool group member path retired (legacy_pool 'via' tag dropped).
+   *
+   * Trả về list đề có ID + title + status + section info — admin xem để
+   * đánh giá rủi ro tái sử dụng (chống lộ đề).
+   */
+  async findUsages(questionId: string) {
+    await this.findOne(questionId);
+
+    const directSlots = await this.prisma.examQuestion.findMany({
+      where: { questionId },
+      select: {
+        examId: true,
+        exam: { select: { id: true, title: true, status: true, type: true } },
+        section: { select: { id: true, title: true, mode: true } },
+      },
+    });
+
+    type Usage = {
+      examId: string;
+      examTitle: string;
+      examStatus: string;
+      examType: string;
+      sectionId: string;
+      sectionTitle: string;
+      sectionMode: string;
+    };
+    const usagesMap = new Map<string, Usage>();
+    for (const s of directSlots) {
+      const key = `${s.examId}:${s.section.id}`;
+      if (!usagesMap.has(key)) {
+        usagesMap.set(key, {
+          examId: s.exam.id,
+          examTitle: s.exam.title,
+          examStatus: s.exam.status,
+          examType: s.exam.type,
+          sectionId: s.section.id,
+          sectionTitle: s.section.title,
+          sectionMode: s.section.mode,
+        });
+      }
+    }
+
+    const usages = Array.from(usagesMap.values());
+    // Categorize by status để admin nhanh chóng filter
+    const stats = {
+      total: usages.length,
+      published: usages.filter((u) => u.examStatus === 'PUBLISHED').length,
+      draft: usages.filter((u) => u.examStatus === 'DRAFT').length,
+      archived: usages.filter((u) => u.examStatus === 'ARCHIVED').length,
+    };
+    return { stats, usages };
+  }
+
   async findDuplicates(params: {
     topicId?: string;
     mode?: 'id' | 'fingerprint' | 'fuzzy' | 'all';
@@ -516,7 +898,9 @@ export class QuestionsService {
     const maxN = Math.max(50, Math.min(params.maxN ?? 500, 3000));
     const maxPairs = Math.max(50, Math.min(params.maxPairs ?? 250, 2000));
 
-    const where: Prisma.QuestionWhereInput = params.topicId ? { topicId: params.topicId } : {};
+    const where: Prisma.QuestionWhereInput = params.topicId
+      ? { chapter: { subjectId: params.topicId } }
+      : {};
 
     const byId =
       mode === 'id' || mode === 'all'
@@ -567,7 +951,7 @@ export class QuestionsService {
           take: maxN + 1,
           select: {
             id: true,
-            topicId: true,
+            chapter: { select: { subjectId: true } },
             sourceQuestionId: true,
             content: true,
             options: true,
@@ -632,12 +1016,16 @@ export class QuestionsService {
       }
 
       const seen = new Set<string>();
+      // CQ-5: pre-index norm theo id để addPair lookup O(1) thay vì O(N).
+      // Nested bucket loop có thể gọi addPair tới maxPairs lần → O(N) find()
+      // nhân trong loop tạo O(N²) overhead trên admin tool.
+      const normById = new Map(norm.map((r) => [r.id, r]));
       const addPair = (aId: string, bId: string, sim: number) => {
         const k = aId < bId ? `${aId}:${bId}` : `${bId}:${aId}`;
         if (seen.has(k)) return;
         seen.add(k);
-        const aRow = norm.find((x) => x.id === aId)!;
-        const bRow = norm.find((x) => x.id === bId)!;
+        const aRow = normById.get(aId)!;
+        const bRow = normById.get(bId)!;
         fuzzyPairs.push({
           a: { id: aId, sourceQuestionId: aRow.sourceQuestionId, preview: aRow.preview.slice(0, 160) },
           b: { id: bId, sourceQuestionId: bRow.sourceQuestionId, preview: bRow.preview.slice(0, 160) },

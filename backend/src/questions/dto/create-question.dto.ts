@@ -3,9 +3,34 @@ import { QuestionDifficulty, QuestionType } from '@prisma/client';
 import { IsArray, IsEnum, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 
 export class CreateQuestionDto {
-  @ApiProperty()
+  /**
+   * Một trong 2 phải có: `chapterId` (recommended) HOẶC `topicId` (subject-level shorthand).
+   *  - Gửi `chapterId` → backend derive Subject từ chapter.subjectId (canonical path,
+   *    dùng cho form Create/Edit Question trong CMS — user chọn đúng chương).
+   *  - Gửi `topicId` only → backend auto-assign vào default chapter của Subject.
+   *    Use case: bulk import (CSV/JSON/Excel) khi nguồn dữ liệu chỉ có cột "Môn học",
+   *    không có thông tin chương — tránh bắt FE pre-resolve chapter cho từng dòng.
+   *  - Cả 2 cùng gửi → backend validate chapter.subjectId === topicId, không khớp → 400.
+   *
+   * Phase 5b note: tên field giữ là `topicId` để backwards-compat với importer scripts +
+   * FE legacy code; ngữ nghĩa thực = subjectId (môn học). KHÔNG deprecate vì bulk import
+   * legitimate cần escape hatch này — backend column `topic_id` đã DROP, nhưng API
+   * surface giữ nguyên.
+   */
+  @ApiPropertyOptional({
+    description:
+      'Subject UUID. Dùng cho bulk import (chỉ có thông tin môn). Form CMS recommend dùng `chapterId` thay thế.',
+  })
+  @IsOptional()
   @IsUUID()
-  topicId: string;
+  topicId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Chapter UUID (recommended). Subject auto-derive từ chapter.subjectId.',
+  })
+  @IsOptional()
+  @IsUUID()
+  chapterId?: string;
 
   @ApiProperty({ enum: QuestionType })
   @IsEnum(QuestionType)
@@ -55,6 +80,12 @@ export class CreateQuestionDto {
   @IsOptional()
   @IsString()
   sampleAnswer?: string;
+
+  @ApiPropertyOptional({
+    description: 'Rubric chấm câu tự luận — mảng tiêu chí [{ criterion, weight, description? }]',
+  })
+  @IsOptional()
+  gradingRubric?: unknown;
 
   @ApiPropertyOptional()
   @IsOptional()

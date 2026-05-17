@@ -37,12 +37,12 @@ export function formatExamAvailability(
   return { canStart: true, shortLabel: detail ? 'Trong thời gian mở' : '', detail };
 }
 
-export function formatExamDepartments(
-  examDepartments: { department: { id: string; name: string } }[] | undefined | null,
+export function formatExamCourses(
+  examCourses: { course: { id: string; name: string } }[] | undefined | null,
 ): string {
-  const list = examDepartments ?? [];
-  if (!list.length) return 'Mọi đơn vị';
-  return list.map((x) => x.department.name).join(', ');
+  const list = examCourses ?? [];
+  if (!list.length) return 'Mọi khoá học';
+  return list.map((x) => x.course.name).join(', ');
 }
 
 export const ATTEMPT_STATUS_VI: Record<string, string> = {

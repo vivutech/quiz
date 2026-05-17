@@ -1,7 +1,7 @@
 import { ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { availabilityErrorMessage, userCanAccessExamByDepartments } from '../common/utils/exam-access.util';
-import { answerMatches, localDayKey, pickRandom, shuffle } from '../common/utils/quiz-grading.util';
+import { availabilityErrorMessage, userCanAccessExamByCourses } from '../common/utils/exam-access.util';
+import { answerMatches, localDayKey, shuffle } from '../common/utils/quiz-grading.util';
 import {
   ExamAttemptStatus,
   ExamStatus,
@@ -10,10 +10,12 @@ import {
   QuestionType,
   UserRole,
 } from '@prisma/client';
-import { parseMatrixRows } from '../common/utils/matrix-config.util';
+// Phase X — parseMatrixRows / matrix-config util retired with isDynamic.
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { LearningProfileService } from '../learning-profile/learning-profile.service';
+import { ExamCompositionService } from '../exams/exam-composition.service';
+import { AiGradingService } from '../ai-grading/ai-grading.service';
 import type { GradeDetailItemDto } from './dto/grade-attempt.dto';
 
 const AUTO_TYPES: QuestionType[] = [
@@ -32,13 +34,55 @@ function buildSnapshot(q: Question): Prisma.InputJsonValue {
     mediaUrls: q.mediaUrls,
     options: q.options,
     correctAnswer: q.correctAnswer,
+    // AI grading fields — snapshot so grading works even if question is later edited
+    sampleAnswer: q.sampleAnswer ?? null,
+    gradingRubric: (q as unknown as { gradingRubric?: unknown }).gradingRubric ?? null,
   } as unknown as Prisma.InputJsonValue;
+}
+
+/**
+ * Phase 6 — Anti-cheat: option shuffle.
+ *
+ * Tạo permutation cho options A/B/C/D nếu câu hỏi có shuffleOptions=true
+ * VÀ thuộc loại có options (SINGLE_CHOICE / MULTI_CHOICE / LISTENING_MC ...).
+ *
+ * Trả về:
+ *   null    → không shuffle (bỏ qua, giữ thứ tự gốc)
+ *   number[] → permutation; displayed[i] = original[order[i]]
+ *
+ * NOTE: Lưu trên `ExamAttemptQuestion.optionOrder`. FE đọc đó để render
+ * options đã shuffle. Snapshot.options + correctAnswer KHÔNG đổi (giữ
+ * nguyên thứ tự gốc) → grading vẫn hoạt động đúng vì FE map answer back
+ * trước khi submit (hoặc backend map qua util).
+ */
+function buildOptionOrder(q: Question): number[] | null {
+  if (!q.shuffleOptions) return null;
+  const opts = q.options;
+  if (!Array.isArray(opts) || opts.length < 2) return null;
+  // Fisher-Yates trên indices [0..n-1]
+  const n = opts.length;
+  const order = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  // Identity check — nếu hoán vị ra trùng thứ tự gốc thì đảo 2 phần tử đầu
+  // (tránh trường hợp shuffle "không shuffle gì" trên câu chỉ 2 option).
+  const isIdentity = order.every((v, i) => v === i);
+  if (isIdentity && n >= 2) {
+    [order[0], order[1]] = [order[1], order[0]];
+  }
+  return order;
 }
 
 function stripSnapshotForStudent(snap: unknown): unknown {
   if (!snap || typeof snap !== 'object') return snap;
   const o = { ...(snap as Record<string, unknown>) };
   delete o.correctAnswer;
+  // AI grading fields — NEVER expose to students; reveal would let them
+  // see the expected answer / rubric and compromise grading integrity.
+  delete o.sampleAnswer;
+  delete o.gradingRubric;
   return o;
 }
 
@@ -48,6 +92,18 @@ export class ExamAttemptsService {
     private readonly prisma: PrismaService,
     private readonly learning: LearningProfileService,
     private readonly notifications: NotificationsService,
+    /**
+     * Exam Composition Redesign — sample câu hỏi cho section mode
+     * RANDOM_SUBJECT / RANDOM_CURATED khi học viên start attempt.
+     * STATIC sections vẫn dùng slot-walk cũ (backward compatible).
+     */
+    private readonly examComposition: ExamCompositionService,
+    /**
+     * AI auto-grading — gọi sau khi nộp bài nếu Exam.aiAutoGradeEssay = true.
+     * Service tự đọc cấu hình từ AppSetting (provider mặc định + API key)
+     * và chấm các câu ESSAY dựa trên sampleAnswer + gradingRubric.
+     */
+    private readonly aiGrading: AiGradingService,
   ) {}
 
   private async recomputeTagMasteryForAttempt(attemptId: string) {
@@ -86,7 +142,7 @@ export class ExamAttemptsService {
       // Prisma includes the field by default since it's a scalar on the model.
       include: {
         exam: { select: { id: true, title: true, status: true, timeLimitMins: true } },
-        departmentAtAttempt: { select: { id: true, name: true } },
+        courseAtAttempt: { select: { id: true, name: true } },
       },
     });
   }
@@ -188,78 +244,93 @@ export class ExamAttemptsService {
     }));
 
     // ── By Topic / Category / Difficulty ───────────────────
-    // Join: AttemptDetail (scored questions from COMPLETED attempts)
-    //        → Question → Topic → Category
+    // CQ-2: SQL GROUP BY thay vì load full attemptDetails với deep nested join.
+    // Trước: 1 row/attempt_detail (MB payload với active user) → bucket in-memory.
+    // Sau: 2 query aggregate (1 by subject+category, 1 by difficulty) — Postgres làm.
     const completedIds = completed.map((a) => a.id);
-    const details = completedIds.length
-      ? await this.prisma.attemptDetail.findMany({
-          where: { attemptId: { in: completedIds }, isCorrect: { not: null } },
-          select: {
-            isCorrect: true,
-            question: {
-              select: {
-                difficulty: true,
-                topic: {
-                  select: {
-                    id: true,
-                    name: true,
-                    category: { select: { id: true, name: true } },
-                  },
-                },
-              },
-            },
-          },
-        })
-      : [];
 
+    type SubjectAggRow = {
+      subject_id: string;
+      subject_name: string;
+      category_id: string | null;
+      category_name: string | null;
+      total: number;
+      correct: number;
+    };
+    type DiffAggRow = {
+      difficulty: 'EASY' | 'MEDIUM' | 'HARD';
+      total: number;
+      correct: number;
+    };
+    const [subjectAgg, diffAgg] = completedIds.length
+      ? await Promise.all([
+          this.prisma.$queryRaw<SubjectAggRow[]>`
+            select
+              t.id as subject_id,
+              t.name as subject_name,
+              c.id as category_id,
+              c.name as category_name,
+              count(*)::int as total,
+              count(*) filter (where ad.is_correct = true)::int as correct
+            from attempt_details ad
+            join questions q on q.id = ad.question_id
+            -- derive subject via chapter chain
+            join chapters ch on ch.id = q.chapter_id
+            join topics t on t.id = ch.subject_id
+            left join categories c on c.id = t.category_id
+            where ad.attempt_id = ANY(${completedIds}::uuid[])
+              and ad.is_correct is not null
+            group by t.id, t.name, c.id, c.name
+          `,
+          this.prisma.$queryRaw<DiffAggRow[]>`
+            select
+              q.difficulty::text as difficulty,
+              count(*)::int as total,
+              count(*) filter (where ad.is_correct = true)::int as correct
+            from attempt_details ad
+            join questions q on q.id = ad.question_id
+            where ad.attempt_id = ANY(${completedIds}::uuid[])
+              and ad.is_correct is not null
+            group by q.difficulty
+          `,
+        ])
+      : [[] as SubjectAggRow[], [] as DiffAggRow[]];
+
+    // Build topicBucket + categoryBucket. Category aggregation gộp các subject
+    // cùng category_id; `_uncategorized` collect subjects với category null.
     type Bucket = { total: number; correct: number };
     const topicBucket = new Map<string, Bucket & { name: string; categoryName: string }>();
     const categoryBucket = new Map<string, Bucket & { name: string }>();
+
+    for (const row of subjectAgg) {
+      const total = Number(row.total);
+      const correct = Number(row.correct);
+      topicBucket.set(row.subject_id, {
+        total,
+        correct,
+        name: row.subject_name,
+        categoryName: row.category_name ?? '—',
+      });
+      const cKey = row.category_id ?? '_uncategorized';
+      const cName = row.category_name ?? 'Chưa phân loại';
+      const cExisting = categoryBucket.get(cKey);
+      if (cExisting) {
+        cExisting.total += total;
+        cExisting.correct += correct;
+      } else {
+        categoryBucket.set(cKey, { total, correct, name: cName });
+      }
+    }
+
     const diffBucket: Record<'EASY' | 'MEDIUM' | 'HARD', Bucket> = {
       EASY: { total: 0, correct: 0 },
       MEDIUM: { total: 0, correct: 0 },
       HARD: { total: 0, correct: 0 },
     };
-
-    for (const d of details) {
-      const q = d.question;
-      if (!q || !q.topic) continue;
-      const correct = d.isCorrect === true ? 1 : 0;
-
-      // Topic
-      const tKey = q.topic.id;
-      const tExisting = topicBucket.get(tKey);
-      if (tExisting) {
-        tExisting.total++;
-        tExisting.correct += correct;
-      } else {
-        topicBucket.set(tKey, {
-          total: 1,
-          correct,
-          name: q.topic.name,
-          categoryName: q.topic.category?.name ?? '—',
-        });
-      }
-
-      // Category
-      const cKey = q.topic.category?.id ?? '_uncategorized';
-      const cExisting = categoryBucket.get(cKey);
-      if (cExisting) {
-        cExisting.total++;
-        cExisting.correct += correct;
-      } else {
-        categoryBucket.set(cKey, {
-          total: 1,
-          correct,
-          name: q.topic.category?.name ?? 'Chưa phân loại',
-        });
-      }
-
-      // Difficulty
-      const diff = q.difficulty as 'EASY' | 'MEDIUM' | 'HARD';
-      if (diffBucket[diff]) {
-        diffBucket[diff].total++;
-        diffBucket[diff].correct += correct;
+    for (const row of diffAgg) {
+      if (row.difficulty in diffBucket) {
+        diffBucket[row.difficulty].total = Number(row.total);
+        diffBucket[row.difficulty].correct = Number(row.correct);
       }
     }
 
@@ -367,7 +438,7 @@ export class ExamAttemptsService {
       orderBy: { startTime: 'desc' },
       include: {
         user: { select: { id: true, email: true, fullName: true, role: true } },
-        departmentAtAttempt: { select: { id: true, name: true } },
+        courseAtAttempt: { select: { id: true, name: true } },
       },
     });
 
@@ -437,14 +508,38 @@ export class ExamAttemptsService {
     });
   }
 
-  async gradeAttempt(attemptId: string, details: GradeDetailItemDto[], _graderId: string) {
+  /**
+   * Save teacher's overall feedback without finalizing grading.
+   * Allowed in any state — teacher can leave feedback even if attempt is still
+   * PENDING_GRADING (e.g., partial grading session) or already COMPLETED.
+   */
+  async saveTeacherFeedback(attemptId: string, feedback: string) {
+    await this.prisma.examAttempt.update({
+      where: { id: attemptId },
+      data: { teacherFeedback: feedback },
+    });
+    return { ok: true };
+  }
+
+  async gradeAttempt(
+    attemptId: string,
+    details: GradeDetailItemDto[],
+    graderId: string,
+    teacherFeedback?: string,
+  ) {
     const att = await this.prisma.examAttempt.findUnique({
       where: { id: attemptId },
       include: { attemptDetails: true },
     });
     if (!att) throw new NotFoundException('Không tìm thấy lượt thi');
-    if (att.status !== ExamAttemptStatus.PENDING_GRADING) {
-      throw new BadRequestException('Chỉ chấm khi trạng thái PENDING_GRADING');
+    // Cho phép chấm cả PENDING_GRADING (lần đầu) lẫn COMPLETED (regrade —
+    // chỉ giáo viên/admin sử dụng). Các trạng thái khác từ chối.
+    const isFirstGrade = att.status === ExamAttemptStatus.PENDING_GRADING;
+    const isRegrade = att.status === ExamAttemptStatus.COMPLETED;
+    if (!isFirstGrade && !isRegrade) {
+      throw new BadRequestException(
+        'Chỉ chấm khi trạng thái PENDING_GRADING hoặc đã COMPLETED (chấm lại).',
+      );
     }
 
     await this.prisma.$transaction(async (tx) => {
@@ -473,27 +568,134 @@ export class ExamAttemptsService {
         data: {
           status: ExamAttemptStatus.COMPLETED,
           totalScore: total,
+          gradedById: graderId,
+          gradedAt: new Date(),
+          // Persist overall feedback ONLY if explicitly provided by the caller.
+          // `undefined` skips the field entirely (Prisma quirk); empty string
+          // is a valid value meaning "clear the feedback".
+          ...(teacherFeedback !== undefined ? { teacherFeedback } : {}),
         },
       });
     });
 
-    // Thông báo cho học viên: bài đã được chấm xong.
-    const examInfo = await this.prisma.exam.findUnique({
-      where: { id: att.examId },
-      select: { title: true },
-    });
-    await this.notifications.tryCreate({
-      userId: att.userId,
-      type: 'ATTEMPT_GRADED',
-      title: 'Bài của bạn đã được chấm',
-      body: examInfo?.title
-        ? `"${examInfo.title}" đã có kết quả. Nhấn để xem chi tiết.`
-        : 'Kết quả bài thi đã sẵn sàng.',
-      link: `/learn/history/${attemptId}`,
-      data: { attemptId, examId: att.examId },
-    });
+    // Thông báo cho học viên: bài đã được chấm xong (chỉ khi lần đầu — tránh
+    // spam khi giáo viên sửa điểm nhiều lần).
+    if (isFirstGrade) {
+      const examInfo = await this.prisma.exam.findUnique({
+        where: { id: att.examId },
+        select: { title: true },
+      });
+      await this.notifications.tryCreate({
+        userId: att.userId,
+        type: 'ATTEMPT_GRADED',
+        title: 'Bài của bạn đã được chấm',
+        body: examInfo?.title
+          ? `"${examInfo.title}" đã có kết quả. Nhấn để xem chi tiết.`
+          : 'Kết quả bài thi đã sẵn sàng.',
+        link: `/learn/history/${attemptId}`,
+        data: { attemptId, examId: att.examId },
+      });
+    }
     await this.recomputeTagMasteryForAttempt(attemptId);
-    return this.findOne(attemptId, _graderId, 'TEACHER');
+    return this.findOne(attemptId, graderId, 'TEACHER');
+  }
+
+  /**
+   * Danh sách bài đã chấm tay (status COMPLETED + có gradedAt). Dành cho
+   * tab "Đã chấm" trong CMS để giáo viên xem lại / sửa điểm.
+   *
+   * @param graderId  Lọc theo người chấm (optional). Hiện FE truyền 'me'
+   *                  → controller resolve thành userId trước khi gọi.
+   * @param page,limit Phân trang.
+   */
+  async listGraded(opts: {
+    graderId?: string;
+    page?: number;
+    limit?: number;
+    search?: string;
+  }) {
+    const page = Math.max(1, opts.page ?? 1);
+    const limit = Math.min(100, Math.max(1, opts.limit ?? 20));
+    const where: Prisma.ExamAttemptWhereInput = {
+      status: ExamAttemptStatus.COMPLETED,
+      gradedAt: { not: null },
+      ...(opts.graderId ? { gradedById: opts.graderId } : {}),
+      ...(opts.search
+        ? {
+            OR: [
+              { user: { fullName: { contains: opts.search, mode: 'insensitive' } } },
+              { user: { email: { contains: opts.search, mode: 'insensitive' } } },
+              { exam: { title: { contains: opts.search, mode: 'insensitive' } } },
+            ],
+          }
+        : {}),
+    };
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.examAttempt.count({ where }),
+      this.prisma.examAttempt.findMany({
+        where,
+        orderBy: { gradedAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+        select: {
+          id: true,
+          examId: true,
+          userId: true,
+          totalScore: true,
+          gradedAt: true,
+          gradedById: true,
+          teacherFeedback: true,
+          startTime: true,
+          endTime: true,
+          user: { select: { id: true, fullName: true, email: true } },
+          exam: { select: { id: true, title: true, type: true } },
+          gradedBy: { select: { id: true, fullName: true } },
+        },
+      }),
+    ]);
+    return {
+      total,
+      page,
+      limit,
+      rows: rows.map((r) => ({
+        ...r,
+        hasFeedback: !!(r.teacherFeedback && r.teacherFeedback.trim()),
+      })),
+    };
+  }
+
+  /**
+   * Phase 3 (taxonomy refactor) — batch fetch chapter/subject snapshot info
+   * cho danh sách questionIds. Dùng để snapshot vào AttemptDetail tại thời
+   * điểm nộp bài (DEC-9).
+   */
+  private async getQuestionTaxonomySnapshots(questionIds: string[]) {
+    if (!questionIds.length) return new Map<string, {
+      chapterId: string | null;
+      chapterName: string | null;
+      subjectId: string | null;
+      subjectName: string | null;
+    }>();
+
+    const rows = await this.prisma.question.findMany({
+      where: { id: { in: questionIds } },
+      select: {
+        id: true,
+        chapter: {
+          select: {
+            id: true,
+            name: true,
+            subject: { select: { id: true, name: true } },
+          },
+        },
+      },
+    });
+    return new Map(rows.map((r) => [r.id, {
+      chapterId: r.chapter?.id ?? null,
+      chapterName: r.chapter?.name ?? null,
+      subjectId: r.chapter?.subject?.id ?? null,
+      subjectName: r.chapter?.subject?.name ?? null,
+    }]));
   }
 
   /**
@@ -535,6 +737,11 @@ export class ExamAttemptsService {
     let needsManual = false;
     let total = new Prisma.Decimal(0);
 
+    // Phase 3 — fetch taxonomy snapshots cho tất cả questions trong attempt (1 query)
+    const taxonomySnaps = await this.getQuestionTaxonomySnapshots(
+      att.examAttemptQuestions.map((eaq) => eaq.questionId),
+    );
+
     let finalStatus: ExamAttemptStatus | null = null;
     await this.prisma.$transaction(async (tx) => {
       // Nếu đã có process khác submit trước đó thì thôi (idempotent)
@@ -561,6 +768,9 @@ export class ExamAttemptsService {
           scoreEarned = new Prisma.Decimal(0);
         }
 
+        const taxonomy = taxonomySnaps.get(eaq.questionId) ?? {
+          chapterId: null, chapterName: null, subjectId: null, subjectName: null,
+        };
         await tx.attemptDetail.create({
           data: {
             attemptId,
@@ -569,6 +779,10 @@ export class ExamAttemptsService {
             studentAnswer: studentAns === undefined ? Prisma.JsonNull : (studentAns as Prisma.InputJsonValue),
             isCorrect,
             scoreEarned,
+            chapterIdAtAttempt: taxonomy.chapterId,
+            chapterNameSnapshot: taxonomy.chapterName,
+            subjectIdAtAttempt: taxonomy.subjectId,
+            subjectNameSnapshot: taxonomy.subjectName,
           },
         });
       }
@@ -584,6 +798,11 @@ export class ExamAttemptsService {
         },
       });
     });
+
+    // AI auto-grade essay on auto-submit (timeout) too
+    if (finalStatus === ExamAttemptStatus.PENDING_GRADING) {
+      finalStatus = await this.tryAiAutoGrade(attemptId, att.examId);
+    }
 
     if (finalStatus === ExamAttemptStatus.COMPLETED) {
       await this.recomputeTagMasteryForAttempt(attemptId);
@@ -652,18 +871,23 @@ export class ExamAttemptsService {
             timeLimitMins: true,
             revealAnswersAfterSubmit: true,
             revealAnswersAt: true,
+            themePreset: true,
           },
         },
         user: { select: { id: true, email: true, fullName: true, role: true } },
         examAttemptQuestions: {
           orderBy: { orderIndex: 'asc' },
           include: {
-            question: { select: { id: true, type: true, topicId: true } },
+            question: { select: { id: true, type: true, chapter: { select: { subjectId: true } } } },
+            // Section: prefer direct relation (set by start() for ALL modes —
+            // STATIC, RANDOM_CURATED, RANDOM_SUBJECT). Falls back to
+            // examQuestion.section for legacy data created before sectionId
+            // column existed.
+            section: { select: { id: true, code: true, title: true, orderIndex: true } },
             examQuestion: {
               select: {
                 id: true,
                 section: { select: { id: true, code: true, title: true, orderIndex: true } },
-                group: { select: { id: true, code: true, pickCount: true } },
               },
             },
           },
@@ -712,13 +936,13 @@ export class ExamAttemptsService {
     const exam = await this.prisma.exam.findUnique({
       where: { id: examId },
       include: {
-        examDepartments: { select: { departmentId: true } },
+        examCourses: { select: { courseId: true } },
         sections: { orderBy: { orderIndex: 'asc' } },
         examQuestions: {
           orderBy: [{ section: { orderIndex: 'asc' } }, { orderIndex: 'asc' }],
+          // Phase X — bỏ `group` include (legacy pool model retired).
           include: {
             question: true,
-            group: { include: { members: { include: { question: true } } } },
             section: true,
           },
         },
@@ -744,8 +968,8 @@ export class ExamAttemptsService {
     //   - giới hạn maxAttemptsPerUser (cần thử nhiều lần khi sửa đề)
     //   - không kẹt vì attempt đang IN_PROGRESS của bài khác
     if (!isPreview) {
-      if (!userCanAccessExamByDepartments(user.departmentId, exam.examDepartments)) {
-        throw new ForbiddenException('Bạn không thuộc đơn vị được phép thi đề này');
+      if (!userCanAccessExamByCourses(user.courseId, exam.examCourses)) {
+        throw new ForbiddenException('Bạn không thuộc khoá học được phép thi đề này');
       }
       const availErr = availabilityErrorMessage(exam);
       if (availErr) throw new BadRequestException(availErr);
@@ -822,102 +1046,132 @@ export class ExamAttemptsService {
       }
     }
 
-    const useMatrix = exam.isDynamic && exam.examQuestions.length === 0;
-    const matrixRows = parseMatrixRows(exam.matrixConfig);
-
     const attempt = await this.prisma.$transaction(async (tx) => {
       const a = await tx.examAttempt.create({
         data: {
           userId,
           examId,
           status: ExamAttemptStatus.IN_PROGRESS,
-          departmentIdAtAttempt: user.departmentId,
+          courseIdAtAttempt: user.courseId,
           isPreview,
         },
       });
 
       let orderIndex = 0;
 
-      if (useMatrix) {
-        if (!matrixRows.length) {
-          throw new BadRequestException('Đề động cần matrix_config.rows (topicId, count, points)');
-        }
-        const section = exam.sections[0];
-        if (!section) {
-          throw new BadRequestException('Đề động cần ít nhất một phần thi (exam_sections)');
-        }
-        // Enforce: không trùng câu giữa các dòng (kể cả cùng topic xuất hiện nhiều lần).
-        const usedQuestionIds = new Set<string>();
-        for (const row of matrixRows) {
-          const whereQ: Prisma.QuestionWhereInput = { topicId: row.topicId };
-          if (row.difficulty) whereQ.difficulty = row.difficulty;
-          const poolAll = await tx.question.findMany({ where: whereQ });
-          const pool = poolAll.filter((q) => !usedQuestionIds.has(q.id));
-          const picks = pickRandom(pool, row.count);
-          if (picks.length < row.count) {
-            const dim = row.difficulty ? ` + độ khó ${row.difficulty}` : '';
+      // ── Per-section dispatch (Exam Composition Redesign) ─────────────
+      // Phase X — useMatrix path đã xoá (đề động deprecated).
+      // Sections mới có `mode` quyết định câu đến từ đâu:
+      //   STATIC          → walk slots (questionId)
+      //   RANDOM_SUBJECT    → sample từ Question table (no slots tồn tại)
+      //   RANDOM_CURATED  → sample từ ExamQuestion candidates trong section
+      {
+        const sectionById = new Map(exam.sections.map((s) => [s.id, s]));
+
+        // Pass 1: Non-STATIC sections — sample qua ExamCompositionService
+        for (const section of exam.sections) {
+          if (section.mode === 'STATIC') continue;
+
+          // Default points: section.maxScore / count nếu set, else 1.0
+          const defaultPoints =
+            section.maxScore && (section.randomCount ?? section.pickCount)
+              ? new Prisma.Decimal(
+                  Number(section.maxScore) /
+                    (section.randomCount ?? section.pickCount ?? 1),
+                )
+              : new Prisma.Decimal(1);
+
+          const sampledIds = await this.examComposition.sampleQuestionsForAttempt(
+            section.id,
+          );
+          if (sampledIds.length === 0) {
             throw new BadRequestException(
-              `Không đủ câu trong topic ${row.topicId}${dim} (cần ${row.count}, còn ${picks.length})`,
+              `Phần "${section.title}" không sample được câu nào — kiểm tra cấu hình + pool ngân hàng.`,
             );
           }
-          for (const q of picks) {
-            usedQuestionIds.add(q.id);
+
+          // Fetch questions để build snapshot. RANDOM_CURATED có slot points,
+          // nên match lại slot với question nếu cần. Đơn giản hoá: fetch + fallback default.
+          const questions = await tx.question.findMany({
+            where: { id: { in: sampledIds } },
+          });
+          const qById = new Map(questions.map((q) => [q.id, q]));
+
+          // RANDOM_CURATED: lookup slot points theo questionId
+          const slotPointsByQid =
+            section.mode === 'RANDOM_CURATED'
+              ? new Map(
+                  exam.examQuestions
+                    .filter((s) => s.sectionId === section.id && s.questionId)
+                    .map((s) => [s.questionId as string, s.points]),
+                )
+              : null;
+
+          for (const qid of sampledIds) {
+            const q = qById.get(qid);
+            if (!q) continue;
             const snap = buildSnapshot(q);
+            const optionOrder = buildOptionOrder(q);
+            const points = slotPointsByQid?.get(qid) ?? defaultPoints;
+            const examQuestionId =
+              section.mode === 'RANDOM_CURATED'
+                ? exam.examQuestions.find(
+                    (s) => s.sectionId === section.id && s.questionId === qid,
+                  )?.id ?? null
+                : null;
             await tx.examAttemptQuestion.create({
               data: {
                 attemptId: a.id,
-                examQuestionId: null,
-                questionId: q.id,
+                examQuestionId,
+                // Persist section directly — RANDOM_SUBJECT has no examQuestion,
+                // RANDOM_CURATED has examQuestion but using sectionId here keeps
+                // the path uniform across all modes.
+                sectionId: section.id,
+                questionId: qid,
                 orderIndex: orderIndex++,
                 snapshot: snap,
-                points: new Prisma.Decimal(row.points),
+                points,
+                optionOrder: optionOrder
+                  ? (optionOrder as Prisma.InputJsonValue)
+                  : Prisma.JsonNull,
               },
             });
           }
         }
-      } else {
+
+        // Pass 2: STATIC sections — walk slots theo orderIndex.
+        // Skip slots thuộc non-STATIC section (đã handle ở Pass 1).
+        // Phase X — legacy pool group path đã xoá; sau migration, mọi slot
+        // hợp lệ đều có questionId. Slot không có questionId là rác (đã được
+        // cleanup script wipe) → bỏ qua an toàn.
         for (const slot of exam.examQuestions) {
-          if (slot.questionId && slot.question) {
-            const snap = buildSnapshot(slot.question);
-            await tx.examAttemptQuestion.create({
-              data: {
-                attemptId: a.id,
-                examQuestionId: slot.id,
-                questionId: slot.questionId,
-                orderIndex: orderIndex++,
-                snapshot: snap,
-                points: slot.points,
-              },
-            });
-            continue;
-          }
-          if (slot.groupId && slot.group) {
-            const members = slot.group.members.map((m) => m.question);
-            const picks = pickRandom(members, slot.group.pickCount);
-            if (picks.length < slot.group.pickCount) {
-              throw new BadRequestException(
-                `Pool ${slot.group.code}: không đủ câu trong ngân hàng (cần ${slot.group.pickCount})`,
-              );
-            }
-            for (const q of picks) {
-              const snap = buildSnapshot(q);
-              await tx.examAttemptQuestion.create({
-                data: {
-                  attemptId: a.id,
-                  examQuestionId: slot.id,
-                  questionId: q.id,
-                  orderIndex: orderIndex++,
-                  snapshot: snap,
-                  points: slot.points,
-                },
-              });
-            }
-          }
+          const section = sectionById.get(slot.sectionId);
+          if (section && section.mode !== 'STATIC') continue;
+          if (!slot.questionId || !slot.question) continue;
+
+          const snap = buildSnapshot(slot.question);
+          const optionOrder = buildOptionOrder(slot.question);
+          await tx.examAttemptQuestion.create({
+            data: {
+              attemptId: a.id,
+              examQuestionId: slot.id,
+              sectionId: slot.sectionId,
+              questionId: slot.questionId,
+              orderIndex: orderIndex++,
+              snapshot: snap,
+              points: slot.points,
+              optionOrder: optionOrder
+                ? (optionOrder as Prisma.InputJsonValue)
+                : Prisma.JsonNull,
+            },
+          });
         }
       }
 
       if (orderIndex === 0) {
-        throw new BadRequestException('Không tạo được câu nào — kiểm tra slot đề hoặc matrix_config');
+        throw new BadRequestException(
+          'Đề không có câu nào hợp lệ. Kiểm tra cấu hình các phần thi (mỗi phần phải có ít nhất 1 câu hợp lệ).',
+        );
       }
 
       return a;
@@ -969,6 +1223,11 @@ export class ExamAttemptsService {
     let needsManual = false;
     let total = new Prisma.Decimal(0);
 
+    // Phase 3 — snapshot taxonomy info trước transaction
+    const taxonomySnaps = await this.getQuestionTaxonomySnapshots(
+      att.examAttemptQuestions.map((eaq) => eaq.questionId),
+    );
+
     let finalStatus: ExamAttemptStatus | null = null;
     await this.prisma.$transaction(async (tx) => {
       await tx.attemptDetail.deleteMany({ where: { attemptId } });
@@ -991,6 +1250,9 @@ export class ExamAttemptsService {
           scoreEarned = new Prisma.Decimal(0);
         }
 
+        const taxonomy = taxonomySnaps.get(eaq.questionId) ?? {
+          chapterId: null, chapterName: null, subjectId: null, subjectName: null,
+        };
         await tx.attemptDetail.create({
           data: {
             attemptId,
@@ -999,6 +1261,10 @@ export class ExamAttemptsService {
             studentAnswer: studentAns === undefined ? Prisma.JsonNull : (studentAns as Prisma.InputJsonValue),
             isCorrect,
             scoreEarned,
+            chapterIdAtAttempt: taxonomy.chapterId,
+            chapterNameSnapshot: taxonomy.chapterName,
+            subjectIdAtAttempt: taxonomy.subjectId,
+            subjectNameSnapshot: taxonomy.subjectName,
           },
         });
       }
@@ -1018,38 +1284,163 @@ export class ExamAttemptsService {
       });
     });
 
-    // Thông báo khi nộp bài: auto-graded → báo đã chấm; cần manual → báo đang chờ chấm.
+    // ── AI auto-grade essay (if enabled on exam) ─────────────────────────
+    // Chạy TRƯỚC khi gửi notification để thông báo phản ánh đúng trạng thái cuối.
+    // Trả về `aiOutcome` để có thông điệp chi tiết (success / partial / skipped).
+    let aiOutcome: { graded: number; skipped: number; total: number } | null = null;
+    if (finalStatus === ExamAttemptStatus.PENDING_GRADING) {
+      const result = await this.tryAiAutoGradeWithStats(attemptId, att.examId);
+      finalStatus = result.finalStatus;
+      aiOutcome = result.stats;
+    }
+
+    // Thông báo khi nộp bài — phản ánh status cuối + outcome AI grading.
     const examInfo = await this.prisma.exam.findUnique({
       where: { id: att.examId },
       select: { title: true },
     });
-    if (needsManual) {
+    const examTitle = examInfo?.title ?? 'Bài thi';
+
+    if (finalStatus === ExamAttemptStatus.PENDING_GRADING) {
+      // Compose body with AI outcome details if applicable
+      let body = `"${examTitle}" đã được gửi và đang chờ giảng viên chấm phần tự luận.`;
+      if (aiOutcome && aiOutcome.skipped > 0 && aiOutcome.graded > 0) {
+        body = `"${examTitle}" — AI đã chấm ${aiOutcome.graded}/${aiOutcome.total} câu. ${aiOutcome.skipped} câu thiếu rubric đầy đủ, đang chờ giảng viên chấm tay.`;
+      } else if (aiOutcome && aiOutcome.skipped > 0 && aiOutcome.graded === 0) {
+        body = `"${examTitle}" — Câu tự luận thiếu rubric chấm AI, đang chờ giảng viên chấm tay.`;
+      }
       await this.notifications.tryCreate({
         userId,
         type: 'ATTEMPT_SUBMITTED',
         title: 'Đã nộp bài, đang chờ chấm',
-        body: examInfo?.title
-          ? `"${examInfo.title}" đã được gửi và đang chờ giảng viên chấm phần tự luận.`
-          : 'Bài của bạn đang chờ giảng viên chấm.',
+        body,
         link: `/learn/history/${attemptId}`,
-        data: { attemptId, examId: att.examId, status: 'PENDING_GRADING' },
+        data: { attemptId, examId: att.examId, status: 'PENDING_GRADING', aiOutcome },
       });
     } else {
+      // Status COMPLETED — re-fetch totalScore because AI grading may have
+      // updated essay scoreEarned values AFTER the initial transaction set total.
+      // The local `total` variable only reflects auto-graded MC questions.
+      const finalAttempt = await this.prisma.examAttempt.findUnique({
+        where: { id: attemptId },
+        select: { totalScore: true },
+      });
+      const finalScore = finalAttempt?.totalScore?.toString() ?? total.toString();
+      const aiNote = aiOutcome && aiOutcome.graded > 0 ? ` (AI đã chấm ${aiOutcome.graded} câu tự luận)` : '';
       await this.notifications.tryCreate({
         userId,
         type: 'ATTEMPT_GRADED',
         title: 'Bài của bạn đã có kết quả',
-        body: examInfo?.title
-          ? `"${examInfo.title}" đã chấm tự động xong. Nhấn để xem chi tiết.`
-          : 'Kết quả đã sẵn sàng.',
+        body: `"${examTitle}" đã chấm tự động xong${aiNote}. Nhấn để xem chi tiết.`,
         link: `/learn/history/${attemptId}`,
-        data: { attemptId, examId: att.examId, score: total.toString() },
+        data: { attemptId, examId: att.examId, score: finalScore, aiOutcome },
       });
     }
+
     if (finalStatus === ExamAttemptStatus.COMPLETED) {
       await this.recomputeTagMasteryForAttempt(attemptId);
     }
     return this.findOne(attemptId, userId, 'STUDENT');
+  }
+
+  /**
+   * Thử chấm tự động câu tự luận bằng AI nếu đề có bật `aiAutoGradeEssay`.
+   *
+   * Bước:
+   * 1. Đọc Exam.aiAutoGradeEssay — nếu false, return ngay status cũ.
+   * 2. Gọi AiGradingService.gradeAttemptEssays() — chấm song song mọi ESSAY chưa có điểm.
+   * 3. Nếu TẤT CẢ câu được chấm thành công → cộng dồn điểm + chuyển status COMPLETED.
+   * 4. Nếu có lỗi (provider unavailable, parse fail) → giữ PENDING_GRADING cho giáo viên chấm tay.
+   *
+   * Toàn bộ logic được wrap trong try/catch — lỗi AI KHÔNG ảnh hưởng việc nộp bài.
+   *
+   * @returns Status cuối (COMPLETED nếu AI chấm xong tất cả, PENDING_GRADING ngược lại)
+   */
+  private async tryAiAutoGrade(
+    attemptId: string,
+    examId: string,
+  ): Promise<ExamAttemptStatus> {
+    return (await this.tryAiAutoGradeWithStats(attemptId, examId)).finalStatus;
+  }
+
+  /**
+   * Same as tryAiAutoGrade but also returns per-attempt stats (graded vs skipped)
+   * so the caller can compose richer notifications:
+   * - graded: số câu AI chấm thành công (cộng vào điểm)
+   * - skipped: số câu bị skip vì thiếu rubric / AI fail (chuyển chấm tay)
+   * - total: tổng câu ESSAY đã xét
+   */
+  private async tryAiAutoGradeWithStats(
+    attemptId: string,
+    examId: string,
+  ): Promise<{
+    finalStatus: ExamAttemptStatus;
+    stats: { graded: number; skipped: number; total: number } | null;
+  }> {
+    try {
+      const exam = await this.prisma.exam.findUnique({
+        where: { id: examId },
+        select: { aiAutoGradeEssay: true },
+      });
+      if (!exam?.aiAutoGradeEssay) {
+        return { finalStatus: ExamAttemptStatus.PENDING_GRADING, stats: null };
+      }
+
+      const results = await this.aiGrading.gradeAttemptEssays(attemptId);
+      if (results.length === 0) {
+        return { finalStatus: ExamAttemptStatus.PENDING_GRADING, stats: null };
+      }
+
+      // Persist successful grades
+      let graded = 0;
+      let skipped = 0;
+      for (const r of results) {
+        if (r.result) {
+          await this.prisma.attemptDetail.update({
+            where: { id: r.detailId },
+            data: {
+              scoreEarned: r.result.score,
+              isCorrect: null,
+              teacherComment: `[AI ${r.result.provider}/${r.result.model}] ${r.result.comment}`,
+            },
+          });
+          graded += 1;
+        } else {
+          skipped += 1;
+        }
+      }
+
+      const stats = { graded, skipped, total: results.length };
+
+      // If every essay was graded, finalize the attempt
+      if (skipped === 0) {
+        const details = await this.prisma.attemptDetail.findMany({
+          where: { attemptId },
+          select: { scoreEarned: true, isCorrect: true },
+        });
+        const stillPending = details.some(
+          (d) => d.isCorrect == null && d.scoreEarned == null,
+        );
+        if (!stillPending) {
+          const total = details.reduce(
+            (acc, d) => acc.add(d.scoreEarned ?? new Prisma.Decimal(0)),
+            new Prisma.Decimal(0),
+          );
+          await this.prisma.examAttempt.update({
+            where: { id: attemptId },
+            data: { status: ExamAttemptStatus.COMPLETED, totalScore: total },
+          });
+          return { finalStatus: ExamAttemptStatus.COMPLETED, stats };
+        }
+      }
+
+      return { finalStatus: ExamAttemptStatus.PENDING_GRADING, stats };
+    } catch (err) {
+      // AI grading is best-effort — never block submission.
+      // eslint-disable-next-line no-console
+      console.warn(`[AI auto-grade] attempt=${attemptId} error:`, err);
+      return { finalStatus: ExamAttemptStatus.PENDING_GRADING, stats: null };
+    }
   }
 
   private presentAttempt(att: any, strip: boolean) {

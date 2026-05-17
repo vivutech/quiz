@@ -2,6 +2,8 @@
 
 import {
   AuditOutlined,
+  CheckCircleOutlined,
+  CloseCircleOutlined,
   CloudUploadOutlined,
   DeleteOutlined,
   EditOutlined,
@@ -9,10 +11,14 @@ import {
   EyeOutlined,
   FileExcelOutlined,
   FilterOutlined,
+  HistoryOutlined,
   MinusCircleOutlined,
+  PartitionOutlined,
   PlusOutlined,
   QuestionCircleOutlined,
   ReloadOutlined,
+  SendOutlined,
+  StopOutlined,
 } from '@ant-design/icons';
 import {
   App,
@@ -68,6 +74,8 @@ type QuestionDetail = QuestionRow & {
   correctAnswer?: unknown;
   mediaUrls?: unknown;
   sampleAnswer?: string;
+  /** Legacy structured rubric — readonly for backward-compat (form uses sampleAnswer only). */
+  gradingRubric?: unknown;
   explanation?: string;
 };
 
@@ -341,9 +349,31 @@ export default function QuestionsPage() {
   const [searchText, setSearchText] = useState('');
   const [filterCategoryId, setFilterCategoryId] = useState<string | undefined>();
   const [filterTopicId, setFilterTopicId] = useState<string | undefined>();
+  const [filterChapterId, setFilterChapterId] = useState<string | undefined>();
+  const [filterChapterOptions, setFilterChapterOptions] = useState<{ value: string; label: string }[]>([]);
   useEffect(() => {
     const tid = searchParams.get('topicId');
     if (tid) setFilterTopicId(tid);
+  }, [searchParams]);
+
+  // P-B/P-C: Deep-link `?action=create&topicId=X&chapterId=Y` để mở form Thêm câu
+  // với môn/chương đã pre-fill. Dùng khi user bấm "+ Thêm câu" từ trang chi tiết môn.
+  const [deepLinkPrefill, setDeepLinkPrefill] = useState<{ topicId?: string; chapterId?: string } | null>(null);
+
+  // P-C: Form mode — "quick" (4 fields, default) vs "full" (all fields, như cũ)
+  const [formMode, setFormMode] = useState<'quick' | 'full'>('quick');
+  useEffect(() => {
+    const action = searchParams.get('action');
+    if (action !== 'create') return;
+    const tid = searchParams.get('topicId') ?? undefined;
+    const cid = searchParams.get('chapterId') ?? undefined;
+    setDeepLinkPrefill({ topicId: tid, chapterId: cid });
+    // Open create modal — defer to next tick to ensure state setters from
+    // siblings landed first.
+    setTimeout(() => {
+      setEditing(null);
+      setOpen(true);
+    }, 50);
   }, [searchParams]);
   useEffect(() => {
     const tagId = searchParams.get('tagId');
@@ -365,6 +395,7 @@ export default function QuestionsPage() {
   const [filterTagIds, setFilterTagIds] = useState<string[]>([]);
   const [filterAssigned, setFilterAssigned] = useState<'assigned' | 'unassigned' | undefined>();
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
+  const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [importOpen, setImportOpen] = useState(false);
   const [importCategoryId, setImportCategoryId] = useState<string | undefined>();
   const [importTopicId, setImportTopicId] = useState<string | undefined>();
@@ -392,9 +423,11 @@ export default function QuestionsPage() {
   const { hasPerms } = useSessionPermissions();
   const canWrite = hasPerms(['questions:write']);
   const canDelete = hasPerms(['questions:delete']);
+  const canReview = hasPerms(['questions:review']);
   const [form] = Form.useForm<{
     categoryId?: string;
     topicId: string;
+    chapterId?: string;
     type: string;
     difficulty: string;
     content: string;
@@ -409,7 +442,56 @@ export default function QuestionsPage() {
     tagIds?: string[];
   }>();
   const formCategoryId = Form.useWatch('categoryId', form);
+  // Note: state/form field tên giữ là `topicId` để tương thích với URL query param
+  // `?topicId=` (deep links, FE legacy code) và form field name. Ngữ nghĩa = subjectId
+  // sau Phase 5b — backend API alias `?subjectId=` cũng work; rename FE side là CQ-8
+  // cosmetic-only, không cần thiết.
+  const formTopicId = Form.useWatch('topicId', form);
   const formQuestionType = Form.useWatch('type', form);
+
+  // Phase 3 — Chapters auto-load theo filter Subject (list page filter)
+  useEffect(() => {
+    if (!filterTopicId) {
+      setFilterChapterOptions([]);
+      return;
+    }
+    apiFetch<{ items: { id: string; code: string; name: string; isDefault: boolean }[] }>(
+      `/chapters?subjectId=${filterTopicId}&status=ACTIVE`,
+    )
+      .then((res) => {
+        setFilterChapterOptions(
+          res.items.map((c) => ({
+            value: c.id,
+            label: `${c.code} — ${c.name}${c.isDefault ? ' (mặc định)' : ''}`,
+          })),
+        );
+      })
+      .catch(() => setFilterChapterOptions([]));
+  }, [filterTopicId]);
+
+  // Phase 3 — Chapters tự load theo topicId (môn học) đã chọn trong form
+  const [chapterOptions, setChapterOptions] = useState<{ value: string; label: string }[]>([]);
+  const [chaptersLoading, setChaptersLoading] = useState(false);
+  useEffect(() => {
+    if (!formTopicId) {
+      setChapterOptions([]);
+      return;
+    }
+    setChaptersLoading(true);
+    apiFetch<{ items: { id: string; code: string; name: string; isDefault: boolean; questionCount: number }[] }>(
+      `/chapters?subjectId=${formTopicId}&status=ACTIVE`,
+    )
+      .then((res) => {
+        setChapterOptions(
+          res.items.map((c) => ({
+            value: c.id,
+            label: `${c.code} — ${c.name}${c.isDefault ? ' (mặc định)' : ''}`,
+          })),
+        );
+      })
+      .catch(() => setChapterOptions([]))
+      .finally(() => setChaptersLoading(false));
+  }, [formTopicId]);
   const isMcSingle = isMcSingleType(formQuestionType);
   const isMcMulti = formQuestionType === 'MULTI_CHOICE';
   const isMcBuilder = isMcSingle || isMcMulti;
@@ -453,8 +535,19 @@ export default function QuestionsPage() {
       correctMultiIndices: [1],
       listeningMediaUrl: '',
       tagIds: [],
+      // P-C: Pre-fill môn/chương khi đến từ deep-link (trang chi tiết môn)
+      ...(deepLinkPrefill?.topicId ? { topicId: deepLinkPrefill.topicId } : {}),
+      ...(deepLinkPrefill?.chapterId ? { chapterId: deepLinkPrefill.chapterId } : {}),
+      type: 'SINGLE_CHOICE',
+      difficulty: 'MEDIUM',
     });
-  }, [open, editing, form]);
+    // P-C: nếu prefill có topicId, resolve categoryId từ topic.category.id
+    if (deepLinkPrefill?.topicId) {
+      const topic = topics.find((t) => t.id === deepLinkPrefill.topicId);
+      const catId = topic?.category?.id;
+      if (catId) form.setFieldsValue({ categoryId: catId });
+    }
+  }, [open, editing, form, deepLinkPrefill, topics]);
 
   /** Mở modal sửa: tải chi tiết rồi setFieldsValue khi Form đã gắn instance. */
   useEffect(() => {
@@ -468,6 +561,7 @@ export default function QuestionsPage() {
         mediaUrls?: unknown;
         sampleAnswer?: string;
         explanation?: string;
+        chapterId?: string | null;
       }
     >(`/questions/${editingId}`)
       .then((q) => {
@@ -479,6 +573,7 @@ export default function QuestionsPage() {
         form.setFieldsValue({
           categoryId: (q as QuestionRow).topic?.category?.id ?? full?.topic?.category?.id,
           topicId: q.topicId,
+          chapterId: q.chapterId ?? undefined,
           type: q.type,
           difficulty: q.difficulty,
           content: q.content,
@@ -510,7 +605,7 @@ export default function QuestionsPage() {
       setTopics(t);
       setTags(g);
     } catch (e) {
-      message.error(e instanceof Error ? e.message : 'Không tải được danh mục/chủ đề/tags');
+      message.error(e instanceof Error ? e.message : 'Không tải được danh mục/môn học/tags');
     }
   }, [message]);
 
@@ -530,7 +625,7 @@ export default function QuestionsPage() {
     void loadMeta();
   }, [loadMeta]);
 
-  /** Khi dupTopicId thay đổi (chọn chủ đề hoặc mở từ bộ lọc), đồng bộ danh mục theo chủ đề. */
+  /** Khi dupTopicId thay đổi (chọn môn học hoặc mở từ bộ lọc), đồng bộ danh mục theo môn học. */
   useEffect(() => {
     if (!dupTopicId || !topics.length) return;
     const cat = topics.find((t) => t.id === dupTopicId)?.category?.id;
@@ -734,7 +829,7 @@ export default function QuestionsPage() {
 
   const runTsktImport = async () => {
     if (!importTopicId || !importDraftOk.length) {
-      message.warning('Chọn chủ đề và file có ít nhất một dòng hợp lệ');
+      message.warning('Chọn môn học và file có ít nhất một dòng hợp lệ');
       return;
     }
     const missingIds = importDraftOk.filter((r) => !(r.sourceQuestionId || '').trim());
@@ -801,6 +896,7 @@ export default function QuestionsPage() {
       } else if (filterCategoryId && r.topic?.category?.id !== filterCategoryId) {
         return false;
       }
+      if (filterChapterId && r.chapterId !== filterChapterId) return false;
       if (filterType && r.type !== filterType) return false;
       if (filterDifficulty && r.difficulty !== filterDifficulty) return false;
       if (tagSet.size) {
@@ -811,7 +907,7 @@ export default function QuestionsPage() {
       if (filterAssigned === 'unassigned' && r.isLockedNow) return false;
       return true;
     });
-  }, [rows, searchText, filterCategoryId, filterTopicId, filterType, filterDifficulty, filterTagIds, filterAssigned]);
+  }, [rows, searchText, filterCategoryId, filterTopicId, filterChapterId, filterType, filterDifficulty, filterTagIds, filterAssigned]);
 
   /** Thống kê nhanh trên toàn bộ `rows` (không phụ thuộc bộ lọc) — dùng để hiển thị pill clickable. */
   const stats = useMemo(() => {
@@ -872,7 +968,7 @@ export default function QuestionsPage() {
         </Space>
         {topicLabel ? (
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            Chủ đề: {topicLabel}
+            Môn học: {topicLabel}
           </Typography.Text>
         ) : null}
       </Space>
@@ -1082,8 +1178,10 @@ export default function QuestionsPage() {
             ? [displayStorageUrl((v.listeningMediaUrl ?? '').trim())]
             : []
           : undefined;
+      // Phase 5 (P5-3): Ưu tiên gửi chapterId. Backend tự derive topicId từ chapter.subjectId.
+      // Chỉ gửi topicId fallback khi user chưa chọn chapter (form bắt buộc môn nhưng chương optional).
       const body = {
-        topicId: v.topicId,
+        ...(v.chapterId ? { chapterId: v.chapterId } : { topicId: v.topicId }),
         type: v.type,
         difficulty: v.difficulty,
         content: v.content,
@@ -1111,6 +1209,78 @@ export default function QuestionsPage() {
     }
   };
 
+  // ── Phase 3 — Move chapter (single or bulk) ─────────────────────────────
+  const [moveChapterOpen, setMoveChapterOpen] = useState(false);
+  const [moveChapterTargets, setMoveChapterTargets] = useState<QuestionRow[]>([]);
+  const [moveChapterTopicId, setMoveChapterTopicId] = useState<string | undefined>(undefined);
+  const [moveChapterOptions, setMoveChapterOptions] = useState<{ value: string; label: string }[]>([]);
+  const [moveChapterTargetId, setMoveChapterTargetId] = useState<string | undefined>(undefined);
+  const [moveChapterLoading, setMoveChapterLoading] = useState(false);
+
+  const openMoveChapter = useCallback(
+    (rows: QuestionRow[]) => {
+      if (!rows.length) return;
+      // Verify cùng môn học — bulk move chỉ cho phép trong cùng subject
+      const sids = Array.from(new Set(rows.map((r) => r.topicId)));
+      if (sids.length > 1) {
+        message.error('Chỉ có thể bulk-move câu hỏi cùng môn học. Vui lòng chọn lại.');
+        return;
+      }
+      setMoveChapterTargets(rows);
+      setMoveChapterTopicId(sids[0]);
+      setMoveChapterTargetId(undefined);
+      setMoveChapterOpen(true);
+    },
+    [message],
+  );
+
+  useEffect(() => {
+    if (!moveChapterOpen || !moveChapterTopicId) {
+      setMoveChapterOptions([]);
+      return;
+    }
+    setMoveChapterLoading(true);
+    apiFetch<{ items: { id: string; code: string; name: string; isDefault: boolean }[] }>(
+      `/chapters?subjectId=${moveChapterTopicId}&status=ACTIVE`,
+    )
+      .then((res) => {
+        setMoveChapterOptions(
+          res.items.map((c) => ({
+            value: c.id,
+            label: `${c.code} — ${c.name}${c.isDefault ? ' (mặc định)' : ''}`,
+          })),
+        );
+      })
+      .catch(() => setMoveChapterOptions([]))
+      .finally(() => setMoveChapterLoading(false));
+  }, [moveChapterOpen, moveChapterTopicId]);
+
+  const submitMoveChapter = async () => {
+    if (!moveChapterTargetId || moveChapterTargets.length === 0) return;
+    try {
+      if (moveChapterTargets.length === 1) {
+        await apiFetch(`/questions/${moveChapterTargets[0].id}/move-chapter`, {
+          method: 'PATCH',
+          body: JSON.stringify({ chapterId: moveChapterTargetId }),
+        });
+      } else {
+        await apiFetch('/questions/bulk-move', {
+          method: 'POST',
+          body: JSON.stringify({
+            questionIds: moveChapterTargets.map((r) => r.id),
+            targetChapterId: moveChapterTargetId,
+          }),
+        });
+      }
+      message.success(`Đã chuyển ${moveChapterTargets.length} câu hỏi sang chương mới`);
+      setMoveChapterOpen(false);
+      setSelectedRowKeys([]);
+      await load();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Chuyển chương thất bại');
+    }
+  };
+
   const onDelete = (r: QuestionRow) => {
     const lockedMessage = getQuestionLockedMessage(r);
     if (lockedMessage) {
@@ -1131,6 +1301,146 @@ export default function QuestionsPage() {
         message.success('Đã xóa');
         await load();
         await runDuplicateScan();
+      },
+    });
+  };
+
+  // ── Phase 6 — Question usages popover ──────────────────────────────────
+  const openUsages = async (r: QuestionRow) => {
+    type Usage = {
+      examId: string;
+      examTitle: string;
+      examStatus: string;
+      examType: string;
+      sectionId: string;
+      sectionTitle: string;
+      sectionMode: string;
+      via: 'direct' | 'legacy_pool';
+    };
+    type UsageResponse = {
+      stats: { total: number; published: number; draft: number; archived: number };
+      usages: Usage[];
+    };
+    Modal.info({
+      title: (
+        <Space size={8}>
+          <HistoryOutlined style={{ color: '#1d8fcf' }} />
+          <span>Đề đang dùng câu hỏi này</span>
+        </Space>
+      ),
+      width: 720,
+      content: (
+        <div>
+          <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 12 }}>
+            Tải dữ liệu...
+          </Typography.Paragraph>
+          <div id={`usages-${r.id}`}>—</div>
+        </div>
+      ),
+      okText: 'Đóng',
+    });
+    try {
+      const data = await apiFetch<UsageResponse>(`/questions/${r.id}/usages`);
+      const container = document.getElementById(`usages-${r.id}`);
+      if (!container) return;
+      const exposureRisk =
+        data.stats.published > 5
+          ? 'cao — câu này đã trong nhiều đề đã publish, cân nhắc retire để chống lộ.'
+          : data.stats.published > 0
+            ? 'trung bình — đã trong vài đề publish, để ý tần suất.'
+            : 'thấp — câu chưa xuất hiện trong đề publish nào.';
+      container.innerHTML = `
+        <div style="margin-bottom: 12px; padding: 10px; border-radius: 8px; background: rgba(29,143,207,0.06);">
+          <strong>Tổng:</strong> ${data.stats.total} đề ·
+          <span style="color:#16a34a">${data.stats.published} đã publish</span> ·
+          <span style="color:#64748b">${data.stats.draft} draft</span> ·
+          <span style="color:#94a3b8">${data.stats.archived} archived</span>
+          <br/>
+          <strong>Mức độ lộ:</strong> ${exposureRisk}
+        </div>
+        ${
+          data.usages.length === 0
+            ? '<em>Câu này chưa được dùng trong đề nào.</em>'
+            : '<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:rgba(0,0,0,0.04)"><th style="text-align:left;padding:6px">Đề</th><th style="text-align:left;padding:6px">Phần</th><th style="padding:6px">Trạng thái</th></tr></thead><tbody>' +
+              data.usages
+                .map(
+                  (u) => `
+                    <tr style="border-top:1px solid rgba(0,0,0,0.06)">
+                      <td style="padding:6px"><a href="/dashboard/exams/${u.examId}" target="_blank">${u.examTitle}</a></td>
+                      <td style="padding:6px">${u.sectionTitle} <span style="color:#94a3b8">(${u.sectionMode})</span></td>
+                      <td style="padding:6px;text-align:center">${u.examStatus}</td>
+                    </tr>`,
+                )
+                .join('') +
+              '</tbody></table>'
+        }
+      `;
+    } catch (e) {
+      const container = document.getElementById(`usages-${r.id}`);
+      if (container) {
+        container.innerHTML = `<em style="color:#dc2626">Lỗi: ${
+          e instanceof Error ? e.message : 'Không tải được'
+        }</em>`;
+      }
+    }
+  };
+
+  // ── Phase 5 — Lifecycle actions per question row ───────────────────────
+  const submitForReview = async (r: QuestionRow) => {
+    try {
+      await apiFetch(`/questions/${r.id}/submit-review`, { method: 'POST' });
+      message.success('Đã gửi câu hỏi để duyệt');
+      await load();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không gửi được');
+    }
+  };
+  const approveQuestion = async (r: QuestionRow) => {
+    try {
+      await apiFetch(`/questions/${r.id}/approve`, { method: 'POST' });
+      message.success('Đã duyệt câu hỏi');
+      await load();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không duyệt được');
+    }
+  };
+  const rejectOrRetire = (r: QuestionRow, action: 'reject' | 'retire') => {
+    const isReject = action === 'reject';
+    Modal.confirm({
+      title: isReject ? 'Reject câu hỏi' : 'Retire câu hỏi (ngừng dùng cho đề mới)',
+      content: (
+        <div>
+          <Typography.Paragraph style={{ marginBottom: 8 }}>
+            {isReject
+              ? 'Lý do reject (≥ 5 ký tự, sẽ hiển thị cho author để sửa):'
+              : 'Lý do retire (tuỳ chọn — vd: câu đã lộ, có lỗi):'}
+          </Typography.Paragraph>
+          <Input.TextArea id={`q-${action}-comment`} rows={3} />
+        </div>
+      ),
+      okText: isReject ? 'Reject' : 'Retire',
+      okButtonProps: { danger: true },
+      cancelText: 'Huỷ',
+      onOk: async () => {
+        const ta = document.getElementById(
+          `q-${action}-comment`,
+        ) as HTMLTextAreaElement | null;
+        const comment = ta?.value?.trim() ?? '';
+        if (isReject && comment.length < 5) {
+          message.error('Reject comment phải ≥ 5 ký tự');
+          return Promise.reject(new Error('comment too short'));
+        }
+        try {
+          await apiFetch(`/questions/${r.id}/${action}`, {
+            method: 'POST',
+            body: JSON.stringify({ comment: comment || undefined }),
+          });
+          message.success(isReject ? 'Đã reject câu hỏi' : 'Đã retire câu hỏi');
+          await load();
+        } catch (e) {
+          message.error(e instanceof Error ? e.message : 'Không thực hiện được');
+          return Promise.reject(e);
+        }
       },
     });
   };
@@ -1209,7 +1519,7 @@ export default function QuestionsPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* ── Header card with hero + stats pills ────────────────────────────── */}
+      {/* ── Header card with hero + stats pills — padding khớp DashboardListShell ── */}
       <Card
         variant="borderless"
         style={{
@@ -1219,7 +1529,7 @@ export default function QuestionsPage() {
             'linear-gradient(135deg, rgba(29, 143, 207, 0.07) 0%, rgba(255, 255, 255, 0.98) 42%, rgba(255, 255, 255, 1) 100%)',
           boxShadow: '0 4px 20px rgba(29, 143, 207, 0.06)',
         }}
-        styles={{ body: { padding: '16px 18px 18px' } }}
+        styles={{ body: { padding: '20px 24px' } }}
       >
         {/* Hero row: icon + title | actions */}
         <div className="qb-hero-row">
@@ -1232,7 +1542,7 @@ export default function QuestionsPage() {
                 Ngân hàng câu hỏi
               </Typography.Title>
               <Typography.Text type="secondary" className="qb-description" style={{ fontSize: 12.5 }}>
-                Soạn câu theo chủ đề, gắn tag; bấm thẻ thống kê để lọc nhanh.
+                Soạn câu theo môn học, gắn tag; bấm thẻ thống kê để lọc nhanh.
               </Typography.Text>
             </div>
           </div>
@@ -1360,7 +1670,7 @@ export default function QuestionsPage() {
         )}
       </Card>
 
-      {/* ── Filter card ────────────────────────────────────────────────────── */}
+      {/* ── Filter card — padding khớp DashboardListShell ────────────────── */}
       <Card
         variant="borderless"
         style={{
@@ -1368,7 +1678,7 @@ export default function QuestionsPage() {
           border: '1px solid rgba(0, 0, 0, 0.06)',
           boxShadow: '0 2px 12px rgba(0, 0, 0, 0.04)',
         }}
-        styles={{ body: { padding: '14px 18px 16px' } }}
+        styles={{ body: { padding: '16px 20px' } }}
       >
         <Space direction="vertical" size={10} style={{ width: '100%' }}>
           {/* Row 1: label + counter + refresh + clear */}
@@ -1435,12 +1745,28 @@ export default function QuestionsPage() {
             <Col xs={12} sm={12} md={8} lg={5}>
               <Select
                 allowClear
-                placeholder={filterCategoryId ? 'Chủ đề' : 'Chọn DM trước'}
+                placeholder={filterCategoryId ? 'Môn học' : 'Chọn Lĩnh vực trước'}
                 style={{ width: '100%' }}
                 options={topicOptionsForFilter}
                 value={filterTopicId}
-                onChange={setFilterTopicId}
+                onChange={(v) => {
+                  setFilterTopicId(v);
+                  setFilterChapterId(undefined);
+                }}
                 disabled={!filterCategoryId}
+                showSearch
+                optionFilterProp="label"
+              />
+            </Col>
+            <Col xs={12} sm={12} md={8} lg={5}>
+              <Select
+                allowClear
+                placeholder={filterTopicId ? 'Chương' : 'Chọn Môn học trước'}
+                style={{ width: '100%' }}
+                options={filterChapterOptions}
+                value={filterChapterId}
+                onChange={setFilterChapterId}
+                disabled={!filterTopicId}
                 showSearch
                 optionFilterProp="label"
               />
@@ -1521,7 +1847,7 @@ export default function QuestionsPage() {
                   color="geekblue"
                   style={{ borderRadius: 6, margin: 0 }}
                 >
-                  Chủ đề: {String(topicLabelForChip ?? filterTopicId)}
+                  Môn học: {String(topicLabelForChip ?? filterTopicId)}
                 </Tag>
               )}
               {filterType && (
@@ -1573,6 +1899,41 @@ export default function QuestionsPage() {
         </Space>
       </Card>
 
+      {selectedRowKeys.length > 0 && canWrite && (
+        <div
+          style={{
+            background: 'rgba(16, 185, 129, 0.08)',
+            border: '1px solid rgba(16, 185, 129, 0.3)',
+            borderRadius: 10,
+            padding: '8px 14px',
+            marginBottom: 12,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <Typography.Text strong>
+            Đã chọn {selectedRowKeys.length} câu hỏi
+          </Typography.Text>
+          <Button
+            type="primary"
+            icon={<PartitionOutlined />}
+            onClick={() => {
+              const selected = filteredRows.filter((r) => selectedRowKeys.includes(r.id));
+              openMoveChapter(selected);
+            }}
+            style={{ background: '#10b981', borderColor: '#10b981' }}
+          >
+            Chuyển chương ({selectedRowKeys.length})
+          </Button>
+          <Button onClick={() => setSelectedRowKeys([])}>Bỏ chọn</Button>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            Lưu ý: chỉ có thể bulk-move câu hỏi cùng môn học
+          </Typography.Text>
+        </div>
+      )}
+
       <Card
         variant="borderless"
         style={{
@@ -1589,6 +1950,15 @@ export default function QuestionsPage() {
           dataSource={filteredRows}
           size="middle"
           scroll={{ x: 1144 }}
+          rowSelection={
+            canWrite
+              ? {
+                  selectedRowKeys,
+                  onChange: (keys) => setSelectedRowKeys(keys as string[]),
+                  preserveSelectedRowKeys: true,
+                }
+              : undefined
+          }
           pagination={bindAntTablePagination(tablePg, setTablePg, {
             showSizeChanger: true,
             pageSizeOptions: ['12', '24', '48'],
@@ -1649,6 +2019,39 @@ export default function QuestionsPage() {
               ),
             },
             {
+              // Phase 5 — vòng đời câu hỏi (governance). Backfill: tất cả câu
+              // hiện có → APPROVED, nên cột này đa số xanh.
+              title: 'Vòng đời',
+              dataIndex: 'lifecycleState',
+              key: 'lifecycleState',
+              width: 110,
+              render: (s: string | undefined, r) => {
+                if (!s) return <Tag style={{ margin: 0 }}>—</Tag>;
+                const map: Record<string, { color: string; label: string }> = {
+                  DRAFT: { color: 'default', label: 'Nháp' },
+                  IN_REVIEW: { color: 'processing', label: 'Chờ duyệt' },
+                  APPROVED: { color: 'success', label: 'Đã duyệt' },
+                  RETIRED: { color: 'orange', label: 'Đã ngừng' },
+                };
+                const cfg = map[s] ?? { color: 'default', label: s };
+                return (
+                  <Tooltip
+                    title={
+                      r.reviewComment
+                        ? `Comment: ${r.reviewComment}`
+                        : r.reviewedAt
+                          ? `Cập nhật: ${new Date(r.reviewedAt).toLocaleString('vi-VN')}`
+                          : undefined
+                    }
+                  >
+                    <Tag color={cfg.color} style={{ margin: 0, fontWeight: 600, fontSize: 11 }}>
+                      {cfg.label}
+                    </Tag>
+                  </Tooltip>
+                );
+              },
+            },
+            {
               title: 'Tags',
               key: 'tags',
               width: 160,
@@ -1690,7 +2093,7 @@ export default function QuestionsPage() {
               },
             },
             {
-              title: 'Chủ đề',
+              title: 'Môn học',
               key: 'topic',
               ellipsis: true,
               width: 220,
@@ -1700,15 +2103,16 @@ export default function QuestionsPage() {
                 </Typography.Text>
               ),
             },
-            ...(canWrite || canDelete
+            ...(canWrite || canDelete || canReview
               ? [
                 {
                   title: 'Thao tác',
                   key: 'actions',
-                  width: 120,
+                  width: 200,
                   fixed: 'right' as const,
                   render: (_: unknown, r: QuestionRow) => (
                     <DashboardActionBar
+                      maxVisible={3}
                       items={[
                         {
                           key: 'view',
@@ -1721,9 +2125,71 @@ export default function QuestionsPage() {
                           tooltip: 'Thống kê',
                           icon: <BarChartOutlined style={{ fontSize: 15 }} />,
                           onClick: () => openStats(r),
+                          hideInPrimary: true,
                         },
+                        // Phase 6 — Question usages popover (anti-cheat exposure check)
+                        {
+                          key: 'usages',
+                          tooltip: 'Đề đang dùng câu này',
+                          icon: <HistoryOutlined style={{ fontSize: 15 }} />,
+                          onClick: () => openUsages(r),
+                          hideInPrimary: true,
+                        },
+                        // Phase 5 — Lifecycle actions per state (ẩn vào dropdown để giảm overflow)
+                        ...(canWrite && r.lifecycleState === 'DRAFT'
+                          ? [
+                              {
+                                key: 'submit-review',
+                                tooltip: 'Gửi duyệt (DRAFT → IN_REVIEW)',
+                                icon: <SendOutlined style={{ fontSize: 15 }} />,
+                                onClick: () => submitForReview(r),
+                                tone: 'primary' as const,
+                                hideInPrimary: true,
+                              },
+                            ]
+                          : []),
+                        ...(canReview && r.lifecycleState === 'IN_REVIEW'
+                          ? [
+                              {
+                                key: 'approve',
+                                tooltip: 'Duyệt câu (IN_REVIEW → APPROVED)',
+                                icon: <CheckCircleOutlined style={{ fontSize: 15 }} />,
+                                onClick: () => approveQuestion(r),
+                                tone: 'emerald' as const,
+                                hideInPrimary: true,
+                              },
+                              {
+                                key: 'reject',
+                                tooltip: 'Reject + comment',
+                                icon: <CloseCircleOutlined style={{ fontSize: 15 }} />,
+                                onClick: () => rejectOrRetire(r, 'reject'),
+                                danger: true,
+                                tone: 'danger' as const,
+                                hideInPrimary: true,
+                              },
+                            ]
+                          : []),
+                        ...(canReview && r.lifecycleState === 'APPROVED'
+                          ? [
+                              {
+                                key: 'retire',
+                                tooltip: 'Retire câu — ngừng dùng cho đề mới',
+                                icon: <StopOutlined style={{ fontSize: 15 }} />,
+                                onClick: () => rejectOrRetire(r, 'retire'),
+                                tone: 'neutral' as const,
+                                hideInPrimary: true,
+                              },
+                            ]
+                          : []),
                         ...(canWrite
                           ? [
+                            {
+                              key: 'move-chapter',
+                              tooltip: 'Chuyển sang chương khác',
+                              icon: <PartitionOutlined style={{ fontSize: 15 }} />,
+                              onClick: () => openMoveChapter([r]),
+                              tone: 'emerald' as const,
+                            },
                             {
                               key: 'edit',
                               tooltip: getQuestionLockedMessage(r) ?? 'Sửa',
@@ -1759,15 +2225,37 @@ export default function QuestionsPage() {
 
       <Modal
         title={
-          <Space align="center" size={10}>
-            <QuestionCircleOutlined style={{ color: '#1d8fcf', fontSize: 20 }} />
-            <span style={{ fontWeight: 600 }}>{editing ? 'Sửa câu hỏi' : 'Thêm câu hỏi'}</span>
+          <Space align="center" size={10} style={{ width: '100%', justifyContent: 'space-between' }}>
+            <Space align="center" size={10}>
+              <QuestionCircleOutlined style={{ color: '#1d8fcf', fontSize: 20 }} />
+              <span style={{ fontWeight: 600 }}>{editing ? 'Sửa câu hỏi' : 'Thêm câu hỏi'}</span>
+            </Space>
+            {/* P-C: Toggle Nhanh / Đầy đủ — chỉ hiển thị khi tạo mới */}
+            {!editing && (
+              <Space size={4} style={{ marginRight: 32 }}>
+                <Typography.Text type="secondary" style={{ fontSize: 13 }}>Chế độ:</Typography.Text>
+                <Button
+                  size="small"
+                  type={formMode === 'quick' ? 'primary' : 'default'}
+                  onClick={() => setFormMode('quick')}
+                >
+                  Nhanh
+                </Button>
+                <Button
+                  size="small"
+                  type={formMode === 'full' ? 'primary' : 'default'}
+                  onClick={() => setFormMode('full')}
+                >
+                  Đầy đủ
+                </Button>
+              </Space>
+            )}
           </Space>
         }
         open={open}
         onCancel={() => setOpen(false)}
         onOk={onSubmit}
-        width={1040}
+        width={formMode === 'quick' && !editing ? 760 : 1040}
         destroyOnHidden
         forceRender
         okText={editing ? 'Lưu thay đổi' : 'Tạo câu hỏi'}
@@ -1802,7 +2290,10 @@ export default function QuestionsPage() {
           colon={false}
           onValuesChange={(changed, all) => {
             if (Object.prototype.hasOwnProperty.call(changed, 'categoryId')) {
-              form.setFieldsValue({ topicId: undefined });
+              form.setFieldsValue({ topicId: undefined, chapterId: undefined });
+            }
+            if (Object.prototype.hasOwnProperty.call(changed, 'topicId')) {
+              form.setFieldsValue({ chapterId: undefined });
             }
             if (Object.prototype.hasOwnProperty.call(changed, 'type')) {
               const t = all.type;
@@ -1841,16 +2332,33 @@ export default function QuestionsPage() {
             <Col xs={24} md={12}>
               <Form.Item
                 name="topicId"
-                label={<span style={{ fontWeight: 500 }}>Chủ đề</span>}
-                rules={[{ required: true, message: 'Chọn chủ đề' }]}
+                label={<span style={{ fontWeight: 500 }}>Môn học</span>}
+                rules={[{ required: true, message: 'Chọn môn học' }]}
               >
                 <Select
                   size="large"
                   showSearch
                   optionFilterProp="label"
                   options={topicOptionsForForm}
-                  placeholder={formCategoryId ? 'Chọn chủ đề' : 'Chọn danh mục trước'}
+                  placeholder={formCategoryId ? 'Chọn môn học' : 'Chọn danh mục trước'}
                   disabled={!formCategoryId}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item
+                name="chapterId"
+                label={<span style={{ fontWeight: 500 }}>Chương <Typography.Text type="secondary">(tuỳ chọn — để trống = Chưa phân loại)</Typography.Text></span>}
+                tooltip='Trống → tự gán vào chương "Chưa phân loại" của môn học'
+              >
+                <Select
+                  size="large"
+                  showSearch
+                  allowClear
+                  optionFilterProp="label"
+                  options={chapterOptions}
+                  placeholder={formTopicId ? (chaptersLoading ? 'Đang tải chương...' : 'Chọn chương') : 'Chọn môn học trước'}
+                  disabled={!formTopicId || chaptersLoading}
                 />
               </Form.Item>
             </Col>
@@ -2199,34 +2707,125 @@ export default function QuestionsPage() {
           <Divider style={{ margin: '22px 0 14px' }} />
 
           <Typography.Text type="secondary" strong style={{ fontSize: 13, letterSpacing: '0.02em' }}>
-            Tùy chọn — Rubric, giải thích, nhãn
+            Tùy chọn — Tiêu chí chấm AI, lời giải, nhãn
           </Typography.Text>
           <Typography.Paragraph type="secondary" style={{ margin: '6px 0 12px', fontSize: 12 }}>
             {showSampleAnswer
-              ? 'Đáp án mẫu / rubric dùng khi chấm tự luận; lời giải và tag tuỳ chọn.'
-              : 'Lời giải và tag có thể bỏ trống. Rubric chỉ hiện với loại tự luận.'}
+              ? 'Đáp án mẫu + Rubric viết chung trong 1 ô. Lời giải và tag là tuỳ chọn.'
+              : 'Lời giải và tag có thể bỏ trống. Tiêu chí chấm AI chỉ hiện với loại tự luận.'}
           </Typography.Paragraph>
           {showSampleAnswer && (
-            <Form.Item
-              name="sampleAnswer"
-              label={<span style={{ fontWeight: 500 }}>Đáp án mẫu / Rubric (tự luận)</span>}
-            >
-              <Input.TextArea rows={3} placeholder="Gợi ý chấm điểm hoặc đáp án tham khảo…" />
-            </Form.Item>
+            <>
+              <Form.Item
+                name="sampleAnswer"
+                label={
+                  <Space size={8} wrap>
+                    <span style={{ fontWeight: 500 }}>
+                      Tiêu chí chấm AI
+                      <span style={{ color: '#f5222d', marginLeft: 4 }}>*</span>
+                    </span>
+                    <Tag color="purple" style={{ fontSize: 10, lineHeight: '16px', margin: 0 }}>
+                      Đáp án mẫu + Rubric
+                    </Tag>
+                    <Button
+                      size="small"
+                      type="link"
+                      style={{ padding: 0, height: 'auto', fontSize: 12 }}
+                      onClick={() => {
+                        const tpl = `**Đáp án mẫu:**\n[Mô tả ngắn gọn bài làm hoàn hảo trông như thế nào — ý chính, cấu trúc, điểm nhấn]\n\n**Rubric chấm điểm (10 điểm):**\n- **Tiêu chí 1 (4 điểm):** [Mô tả tiêu chí và yêu cầu]\n- **Tiêu chí 2 (3 điểm):** [Mô tả tiêu chí và yêu cầu]\n- **Tiêu chí 3 (3 điểm):** [Mô tả tiêu chí và yêu cầu]`;
+                        const cur = form.getFieldValue('sampleAnswer');
+                        if (cur && cur.trim() && !window.confirm('Ghi đè nội dung hiện tại bằng mẫu?')) return;
+                        form.setFieldValue('sampleAnswer', tpl);
+                      }}
+                    >
+                      📋 Chèn mẫu rubric
+                    </Button>
+                  </Space>
+                }
+                extra={
+                  <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                    Bắt buộc nếu đề thi có bật <strong>AI tự động chấm</strong>. Viết cả đáp án mẫu lẫn tiêu chí chấm vào ô này (markdown). Câu thiếu rubric sẽ rơi sang chế độ chấm tay.
+                  </Typography.Text>
+                }
+              >
+                <Input.TextArea
+                  rows={6}
+                  placeholder={`**Đáp án mẫu:** Bài làm hoàn hảo cần ...\n\n**Rubric chấm điểm (10 điểm):**\n- **Cấu trúc (3 điểm):** ...\n- **Nội dung (4 điểm):** ...\n- **Diễn đạt (3 điểm):** ...`}
+                  style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 13, lineHeight: 1.5 }}
+                />
+              </Form.Item>
+
+              {/* Live quality check — heuristic warning when rubric is too thin for AI grading */}
+              <Form.Item
+                noStyle
+                shouldUpdate={(p, c) => p.sampleAnswer !== c.sampleAnswer}
+              >
+                {({ getFieldValue }) => {
+                  const text: string = (getFieldValue('sampleAnswer') as string) || '';
+                  const trimmed = text.trim();
+                  if (!trimmed) {
+                    return (
+                      <Alert
+                        type="error"
+                        showIcon
+                        style={{ marginTop: -8, marginBottom: 16 }}
+                        message="Chưa nhập tiêu chí chấm AI"
+                        description="Câu này sẽ KHÔNG được AI tự động chấm. Khi học viên nộp bài, hệ thống sẽ chuyển sang chờ giáo viên chấm tay."
+                      />
+                    );
+                  }
+                  // Heuristic: rubric is "good enough" if length ≥ 80 chars AND contains
+                  // (rubric/tiêu chí/điểm) keyword OR a markdown list (line starting with -)
+                  const hasKeyword = /(rubric|tiêu chí|trọng số|thang điểm|\b\d+\s*điểm)/i.test(trimmed);
+                  const hasList = /^\s*[-*•]/m.test(trimmed);
+                  const tooShort = trimmed.length < 80;
+                  if (tooShort || (!hasKeyword && !hasList)) {
+                    return (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        style={{ marginTop: -8, marginBottom: 16 }}
+                        message="Tiêu chí có vẻ chưa đủ chi tiết để AI chấm chính xác"
+                        description={
+                          <span>
+                            Khuyến nghị thêm: rubric với <strong>các tiêu chí cụ thể + thang điểm</strong> (vd: &quot;Cấu trúc bài (3 điểm)&quot;).
+                            Bấm <strong>📋 Chèn mẫu rubric</strong> để có sẵn cấu trúc.
+                            {tooShort && ` Hiện chỉ ${trimmed.length} ký tự — tối thiểu khoảng 80 ký tự để AI chấm tốt.`}
+                          </span>
+                        }
+                      />
+                    );
+                  }
+                  return (
+                    <Alert
+                      type="success"
+                      showIcon
+                      style={{ marginTop: -8, marginBottom: 16 }}
+                      message="Tiêu chí chấm hợp lệ — AI có thể chấm tự động câu này"
+                    />
+                  );
+                }}
+              </Form.Item>
+            </>
           )}
-          <Form.Item name="explanation" label={<span style={{ fontWeight: 500 }}>Lời giải chi tiết</span>}>
-            <Input.TextArea rows={3} placeholder="Hiển thị sau khi nộp bài (nếu cấu hình đề cho phép)…" />
-          </Form.Item>
-          <Form.Item name="tagIds" label={<span style={{ fontWeight: 500 }}>Tags</span>}>
-            <Select
-              mode="multiple"
-              allowClear
-              size="large"
-              options={tags.map((t) => ({ value: t.id, label: t.name }))}
-              placeholder="Gắn nhãn để lọc và báo cáo"
-              optionFilterProp="label"
-            />
-          </Form.Item>
+          {/* P-C: Tags + Giải thích chỉ hiện ở Chế độ Đầy đủ hoặc khi edit */}
+          {(formMode === 'full' || editing) && (
+            <>
+              <Form.Item name="explanation" label={<span style={{ fontWeight: 500 }}>Lời giải chi tiết</span>}>
+                <Input.TextArea rows={3} placeholder="Hiển thị sau khi nộp bài (nếu cấu hình đề cho phép)…" />
+              </Form.Item>
+              <Form.Item name="tagIds" label={<span style={{ fontWeight: 500 }}>Tags</span>}>
+                <Select
+                  mode="multiple"
+                  allowClear
+                  size="large"
+                  options={tags.map((t) => ({ value: t.id, label: t.name }))}
+                  placeholder="Gắn nhãn để lọc và báo cáo"
+                  optionFilterProp="label"
+                />
+              </Form.Item>
+            </>
+          )}
         </Form>
       </Modal>
 
@@ -2594,9 +3193,9 @@ export default function QuestionsPage() {
         <Space direction="vertical" size={14} style={{ width: '100%' }}>
           <div>
             <Space size={10} wrap>
-              <Typography.Text strong>Danh mục &amp; chủ đề (bắt buộc)</Typography.Text>
+              <Typography.Text strong>Danh mục &amp; môn học (bắt buộc)</Typography.Text>
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                Chọn danh mục trước, rồi chọn chủ đề — toàn bộ câu trong file sẽ gán vào chủ đề đó.
+                Chọn danh mục trước, rồi chọn môn học — toàn bộ câu trong file sẽ gán vào môn học đó.
               </Typography.Text>
             </Space>
             <Row gutter={[12, 12]} style={{ marginTop: 8 }}>
@@ -2619,7 +3218,7 @@ export default function QuestionsPage() {
               <Col xs={24} md={12}>
                 <Select
                   style={{ width: '100%' }}
-                  placeholder={importCategoryId ? 'Chọn chủ đề' : 'Chọn danh mục trước'}
+                  placeholder={importCategoryId ? 'Chọn môn học' : 'Chọn danh mục trước'}
                   options={topicOptionsForImport}
                   showSearch
                   optionFilterProp="label"
@@ -2633,7 +3232,7 @@ export default function QuestionsPage() {
             </Row>
             {!importCategoryId || !importTopicId ? (
               <Typography.Text type="danger" style={{ fontSize: 12, display: 'block', marginTop: 6 }}>
-                Bắt buộc chọn danh mục và chủ đề trước khi import.
+                Bắt buộc chọn danh mục và môn học trước khi import.
               </Typography.Text>
             ) : null}
           </div>
@@ -3024,7 +3623,7 @@ export default function QuestionsPage() {
                         <Col xs={24} sm={12}>
                           <Select
                             allowClear
-                            placeholder={dupCategoryId ? 'Chủ đề' : 'Chọn danh mục trước'}
+                            placeholder={dupCategoryId ? 'Môn học' : 'Chọn danh mục trước'}
                             style={{ width: '100%' }}
                             disabled={!dupCategoryId}
                             options={topicOptionsForDup}
@@ -3038,10 +3637,10 @@ export default function QuestionsPage() {
                     </Form.Item>
                     <Typography.Text type="secondary" style={{ display: 'block', marginTop: -2, fontSize: 12 }}>
                       {!dupCategoryId && !dupTopicId
-                        ? 'Đang quét toàn bộ ngân hàng câu hỏi. Chọn danh mục + chủ đề để thu hẹp phạm vi.'
+                        ? 'Đang quét toàn bộ ngân hàng câu hỏi. Chọn danh mục + môn học để thu hẹp phạm vi.'
                         : dupTopicId
-                          ? 'Đang quét theo chủ đề bạn chọn.'
-                          : 'Đã chọn danh mục — chọn chủ đề để quét, hoặc xóa danh mục để quét toàn bộ.'}
+                          ? 'Đang quét theo môn học bạn chọn.'
+                          : 'Đã chọn danh mục — chọn môn học để quét, hoặc xóa danh mục để quét toàn bộ.'}
                     </Typography.Text>
                   </Col>
                   <Col xs={24} md={8}>
@@ -3087,7 +3686,7 @@ export default function QuestionsPage() {
                 </Typography.Text>
                 <Tag color="orange">Lưu ý</Tag>
                 <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: 'normal' }}>
-                  Nên lọc theo chủ đề trước khi quét để kết quả chính xác và dễ kiểm tra hơn.
+                  Nên lọc theo môn học trước khi quét để kết quả chính xác và dễ kiểm tra hơn.
                 </Typography.Text>
               </Space>
             </Space>
@@ -3098,7 +3697,7 @@ export default function QuestionsPage() {
               type="warning"
               showIcon
               message="Dữ liệu quét đã bị giới hạn"
-              description={`Chỉ quét ${dupResult.meta.scanned}/${dupResult.meta.maxN} câu gần nhất. Hãy lọc theo chủ đề để quét chính xác hơn.`}
+              description={`Chỉ quét ${dupResult.meta.scanned}/${dupResult.meta.maxN} câu gần nhất. Hãy lọc theo môn học để quét chính xác hơn.`}
             />
           ) : null}
 
@@ -3361,6 +3960,39 @@ export default function QuestionsPage() {
         ) : (
           <Typography.Text type="secondary">Chọn một nhóm trùng ID để resolve.</Typography.Text>
         )}
+      </Modal>
+
+      {/* Phase 3 — Move chapter modal (single + bulk) */}
+      <Modal
+        title={
+          moveChapterTargets.length === 1
+            ? 'Chuyển chương — 1 câu hỏi'
+            : `Chuyển chương — ${moveChapterTargets.length} câu hỏi`
+        }
+        open={moveChapterOpen}
+        onCancel={() => setMoveChapterOpen(false)}
+        onOk={submitMoveChapter}
+        okText="Chuyển"
+        okButtonProps={{ disabled: !moveChapterTargetId, loading: moveChapterLoading }}
+        destroyOnHidden
+      >
+        <Typography.Paragraph type="secondary" style={{ fontSize: 13 }}>
+          Chọn chương đích trong cùng môn học. Backend sẽ ghi audit log{' '}
+          <code>QUESTION_MOVED</code> cho mỗi câu.
+        </Typography.Paragraph>
+        <Form layout="vertical">
+          <Form.Item label="Chương đích" required>
+            <Select
+              showSearch
+              optionFilterProp="label"
+              value={moveChapterTargetId}
+              onChange={setMoveChapterTargetId}
+              options={moveChapterOptions}
+              placeholder={moveChapterLoading ? 'Đang tải chương...' : 'Chọn chương đích'}
+              disabled={moveChapterLoading}
+            />
+          </Form.Item>
+        </Form>
       </Modal>
     </div>
   );

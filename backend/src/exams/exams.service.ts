@@ -1,18 +1,18 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ExamStatus, ExamType, Prisma } from '@prisma/client';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { userCanAccessExamByDepartments } from '../common/utils/exam-access.util';
-import { parseMatrixRows } from '../common/utils/matrix-config.util';
+import { userCanAccessExamByCourses } from '../common/utils/exam-access.util';
+// Phase X — parseMatrixRows removed; matrix-config legacy gone.
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AddExamQuestionDto } from './dto/add-exam-question.dto';
 import { CreateExamDto } from './dto/create-exam.dto';
 import { CreateExamSectionDto } from './dto/create-section.dto';
-import { CreateQuestionGroupDto } from './dto/create-question-group.dto';
-import { PatchQuestionGroupDto } from './dto/patch-question-group.dto';
+// Phase X — CreateQuestionGroupDto / PatchQuestionGroupDto retired with pool model.
 import { UpdateExamDto } from './dto/update-exam.dto';
 import { UpdateExamSectionDto } from './dto/update-section.dto';
-import { ExamTopicStatsService } from './exam-topic-stats.service';
+import { ExamSubjectStatsService } from './exam-topic-stats.service';
+import { ExamCompositionService } from './exam-composition.service';
 
 /**
  * Phase C — Ngưỡng share% để xếp 1 đề vào "đề liên quan" của topic.
@@ -26,7 +26,7 @@ import { ExamTopicStatsService } from './exam-topic-stats.service';
 const RELATED_THRESHOLD_PCT = 25;
 
 /**
- * Phase E — Ngưỡng để 1 topic xuất hiện trong `topicStats` eager-load của
+ * Phase E — Ngưỡng để 1 topic xuất hiện trong `subjectStats` eager-load của
  * exam list. Bỏ qua topic "bụi" (vd 1 câu trong đề 50 câu) để chip phân bổ
  * không bị nhiễu. FE `ExamCard.tsx` cũng filter lại với cùng ngưỡng để
  * an toàn (server source-of-truth, FE chỉ phòng hờ).
@@ -55,28 +55,27 @@ const EXAM_CARD_SELECT = {
   availableFrom: true,
   availableUntil: true,
   displayMode: true,
-  isDynamic: true,
   revealAnswersAfterSubmit: true,
   revealAnswersAt: true,
-  primaryTopicId: true,
+  primarySubjectId: true,
   createdAt: true,
   updatedAt: true,
   createdBy: { select: { id: true, fullName: true, email: true } },
-  examDepartments: {
-    select: { department: { select: { id: true, name: true } } },
+  examCourses: {
+    select: { course: { select: { id: true, name: true } } },
   },
   _count: { select: { attempts: true } },
   // Phase E — top topic theo share%, dùng để hiển thị chip phân bổ
   // ("Tiếng Anh 60% · CNTT 30% · BH 10%") trên ExamCard cho đề tổng hợp.
   // Bỏ dust topics qua DUST_TOPIC_THRESHOLD_PCT.
-  topicStats: {
+  subjectStats: {
     where: { sharePct: { gte: DUST_TOPIC_THRESHOLD_PCT } },
     orderBy: { sharePct: 'desc' as const },
     take: TOP_TOPIC_CHIPS,
     select: {
       sharePct: true,
       questionCount: true,
-      topic: { select: { id: true, name: true, slug: true } },
+      subject: { select: { id: true, name: true, slug: true } },
     },
   },
 } as const satisfies Prisma.ExamSelect;
@@ -97,14 +96,20 @@ export class ExamsService {
      * sẽ trigger `recomputeSafely(examId)` để cache `exam_topic_stats`
      * và auto-pick `primary_topic_id` luôn đồng bộ với thực tế.
      */
-    private readonly examTopicStats: ExamTopicStatsService,
+    private readonly examSubjectStats: ExamSubjectStatsService,
+    /**
+     * Exam Composition Redesign — validate section config + sample logic.
+     * Inject để addSection/updateSection check mode + per-mode config,
+     * và để publish validate toàn bộ section (đủ pool, đủ mix).
+     */
+    private readonly examComposition: ExamCompositionService,
   ) {}
 
-  private async assertDepartmentIdsExist(ids: string[]) {
+  private async assertCourseIdsExist(ids: string[]) {
     if (!ids.length) return;
     const uniq = [...new Set(ids)];
-    const n = await this.prisma.department.count({ where: { id: { in: uniq } } });
-    if (n !== uniq.length) throw new BadRequestException('Một hoặc nhiều đơn vị không tồn tại');
+    const n = await this.prisma.course.count({ where: { id: { in: uniq } } });
+    if (n !== uniq.length) throw new BadRequestException('Một hoặc nhiều khoá học không tồn tại');
   }
 
   async findAllForUser(
@@ -119,13 +124,13 @@ export class ExamsService {
     where.contestId = null;
     if (user.role === 'STUDENT') {
       where.status = ExamStatus.PUBLISHED;
-      if (user.departmentId) {
+      if (user.courseId) {
         where.OR = [
-          { examDepartments: { none: {} } },
-          { examDepartments: { some: { departmentId: user.departmentId } } },
+          { examCourses: { none: {} } },
+          { examCourses: { some: { courseId: user.courseId } } },
         ];
       } else {
-        where.examDepartments = { none: {} };
+        where.examCourses = { none: {} };
       }
       // Học viên chỉ xem được PRACTICE + MOCK. CONTEST-type exams giờ là
       // internal (đã bị filter ở contestId=null phía trên), nên nhánh này
@@ -137,9 +142,9 @@ export class ExamsService {
       }
       // Phase 3 — visibility filter:
       //   PUBLIC: ai cũng thấy (default cho đề legacy)
-      //   DEPARTMENT: chỉ user cùng dept
+      //   COURSE: chỉ user cùng khoá học
       //   PRIVATE: chỉ creator (nhưng học viên đã bị giới hạn ở danh sách này)
-      where.visibility = { in: ['PUBLIC', 'DEPARTMENT'] as const };
+      where.visibility = { in: ['PUBLIC', 'COURSE'] as const };
     } else if (status) {
       where.status = status;
     }
@@ -147,46 +152,37 @@ export class ExamsService {
       where.type = type;
     }
 
-    // Phase 4 — Topic Follow personalization. When `followedOnly=true`, keep
-    // only exams where AT LEAST ONE direct ExamQuestion's question.topicId
-    // belongs to a topic the user follows. Group-question subtree is a TODO
-    // (rare in practice; group exams typically share topic with their parent
+    // Topic Follow personalization. When `followedOnly=true`, keep
+    // only exams where AT LEAST ONE direct ExamQuestion's question subject
+    // belongs to a topic the user follows. Group-question subtree skipped
+    // (rare in practice; group exams typically share topic với parent
     // ExamQuestion). Falls back gracefully: if user follows 0 topics, return
     // empty rather than the full catalog — the FE toggles back to "Tất cả"
     // on its own when this returns 0 rows.
     if (opts?.followedOnly) {
-      const followedTopicIds = await this.prisma.userTopicFollow.findMany({
+      const followedTopicIds = await this.prisma.userSubjectFollow.findMany({
         where: { userId: user.id },
-        select: { topicId: true },
+        select: { subjectId: true },
       });
-      const ids = followedTopicIds.map((r) => r.topicId);
+      const ids = followedTopicIds.map((r) => r.subjectId);
       if (ids.length === 0) {
         // No follows → return empty deterministically.
         return [];
       }
+      // Phase X — pool group join retired; chỉ filter qua questionId.
+      // subject derive qua chapter chain
       where.examQuestions = {
-        some: {
-          OR: [
-            { question: { topicId: { in: ids } } },
-            {
-              group: {
-                members: {
-                  some: { question: { topicId: { in: ids } } },
-                },
-              },
-            },
-          ],
-        },
+        some: { question: { chapter: { subjectId: { in: ids } } } },
       };
     }
 
     // Phase E — "Đề tổng hợp" filter. Một đề được coi là đề tổng hợp khi:
     //   1. Có ít nhất 1 câu hỏi (loại bỏ đề rỗng — đề rỗng cũng có
-    //      primaryTopicId NULL vì recompute không có gì để pick)
-    //   2. primaryTopicId NULL — không topic nào đạt ngưỡng 40% HOẶC
+    //      primarySubjectId NULL vì recompute không có gì để pick)
+    //   2. primarySubjectId NULL — không topic nào đạt ngưỡng 40% HOẶC
     //      admin chủ động không set primary
     if (opts?.mixedOnly) {
-      where.primaryTopicId = null;
+      where.primarySubjectId = null;
       where.examQuestions = where.examQuestions ?? { some: {} };
     }
 
@@ -201,7 +197,7 @@ export class ExamsService {
 
   /**
    * Phase C — Trả danh sách đề cho trang topic detail. Logic cốt lõi:
-   *   - `as=primary`  → đề có primaryTopicId = topic này (canonical home).
+   *   - `as=primary`  → đề có primarySubjectId = topic này (canonical home).
    *   - `as=related`  → đề CHƯA chọn topic này làm primary nhưng vẫn có
    *                     ≥ `RELATED_THRESHOLD_PCT`% câu thuộc topic này
    *                     (nguồn từ exam_topic_stats cache).
@@ -233,7 +229,7 @@ export class ExamsService {
     if (as === 'primary') {
       const where: Prisma.ExamWhereInput = {
         ...baseWhere,
-        primaryTopicId: topicId,
+        primarySubjectId: topicId,
       };
       const [items, total] = await Promise.all([
         this.prisma.exam.findMany({
@@ -253,13 +249,13 @@ export class ExamsService {
       // 1. Lấy ID đề "liên quan" qua bảng cache.
       // 2. Lọc lại theo visibility + loại bỏ đề đã primary của topic này.
       // 3. Trả thêm `topicShare` để FE hiển thị chip phân bổ.
-      const stats = await this.prisma.examTopicStat.findMany({
+      const stats = await this.prisma.examSubjectStat.findMany({
         where: {
-          topicId,
+          subjectId: topicId,
           sharePct: { gte: RELATED_THRESHOLD_PCT },
           exam: {
             ...baseWhere,
-            primaryTopicId: { not: topicId },
+            primarySubjectId: { not: topicId },
           },
         },
         orderBy: { sharePct: 'desc' },
@@ -305,18 +301,18 @@ export class ExamsService {
     }
 
     // as === 'all': union, primary trước. Vì 2 set không bao giờ overlap
-    // (primaryTopicId != topicId trong related set), nên không cần dedupe.
+    // (primarySubjectId != topicId trong related set), nên không cần dedupe.
     // Đơn giản: gọi 2 lần và ghép, áp pagination tổng.
     const primaryWhere: Prisma.ExamWhereInput = {
       ...baseWhere,
-      primaryTopicId: topicId,
+      primarySubjectId: topicId,
     };
     const primaryTotal = await this.prisma.exam.count({ where: primaryWhere });
-    const relatedStats = await this.prisma.examTopicStat.findMany({
+    const relatedStats = await this.prisma.examSubjectStat.findMany({
       where: {
-        topicId,
+        subjectId: topicId,
         sharePct: { gte: RELATED_THRESHOLD_PCT },
-        exam: { ...baseWhere, primaryTopicId: { not: topicId } },
+        exam: { ...baseWhere, primarySubjectId: { not: topicId } },
       },
       orderBy: { sharePct: 'desc' },
       select: {
@@ -385,27 +381,41 @@ export class ExamsService {
     const { user, topicId } = args;
     const baseWhere = this.buildVisibilityWhere(user);
 
-    const [primaryCount, relatedCount, questionAgg] = await Promise.all([
+    const [primaryCount, relatedCount, questionAgg, bankCount] = await Promise.all([
       this.prisma.exam.count({
-        where: { ...baseWhere, primaryTopicId: topicId },
+        where: { ...baseWhere, primarySubjectId: topicId },
       }),
-      this.prisma.examTopicStat.count({
+      this.prisma.examSubjectStat.count({
         where: {
-          topicId,
+          subjectId: topicId,
           sharePct: { gte: RELATED_THRESHOLD_PCT },
-          exam: { ...baseWhere, primaryTopicId: { not: topicId } },
+          exam: { ...baseWhere, primarySubjectId: { not: topicId } },
         },
       }),
-      this.prisma.examTopicStat.aggregate({
-        where: { topicId, exam: baseWhere },
+      this.prisma.examSubjectStat.aggregate({
+        where: { subjectId: topicId, exam: baseWhere },
         _sum: { questionCount: true },
       }),
+      // Đếm trực tiếp từ ngân hàng câu hỏi — bao gồm câu hỏi chưa gắn đề.
+      // pickQuestions() cũng dùng trực tiếp bảng Question nên con số này
+      // phản ánh đúng số câu thực tế có thể luyện tập.
+      this.prisma.question.count({
+        where: {
+          chapter: { subjectId: topicId },
+          lifecycleState: { in: ['APPROVED', 'IN_REVIEW'] },
+        },
+      }),
     ]);
+
+    // Ưu tiên con số lớn hơn: exam-derived (cho biết coverage trong đề)
+    // vs bank-direct (cho biết câu nào thực sự có thể luyện).
+    const examDerivedCount = questionAgg._sum.questionCount ?? 0;
+    const totalQuestions = Math.max(examDerivedCount, bankCount);
 
     return {
       primaryCount,
       relatedCount,
-      totalQuestions: questionAgg._sum.questionCount ?? 0,
+      totalQuestions,
     };
   }
 
@@ -418,34 +428,47 @@ export class ExamsService {
     const where: Prisma.ExamWhereInput = { contestId: null };
     if (user.role === 'STUDENT') {
       where.status = ExamStatus.PUBLISHED;
-      if (user.departmentId) {
+      if (user.courseId) {
         where.OR = [
-          { examDepartments: { none: {} } },
-          { examDepartments: { some: { departmentId: user.departmentId } } },
+          { examCourses: { none: {} } },
+          { examCourses: { some: { courseId: user.courseId } } },
         ];
       } else {
-        where.examDepartments = { none: {} };
+        where.examCourses = { none: {} };
       }
       where.type = { in: [ExamType.PRACTICE, ExamType.MOCK] };
-      where.visibility = { in: ['PUBLIC', 'DEPARTMENT'] as const };
+      where.visibility = { in: ['PUBLIC', 'COURSE'] as const };
     }
     return where;
   }
 
   /** Helper: gắn cờ `isBookmarked` cho danh sách đề. */
+  /**
+   * Phase X — Bulk-attach `isBookmarked` + `questionCount` cho list exams.
+   * `questionCount` là expected count theo mode mỗi section (xem
+   * ExamCompositionService.expectedQuestionCountBulk). Tránh N+1.
+   */
   private async attachBookmarks<T extends { id: string }>(
     userId: string,
     exams: T[],
-  ): Promise<(T & { isBookmarked: boolean })[]> {
+  ): Promise<(T & { isBookmarked: boolean; questionCount: number })[]> {
     if (!exams.length) {
-      return exams.map((e) => ({ ...e, isBookmarked: false }));
+      return exams.map((e) => ({ ...e, isBookmarked: false, questionCount: 0 }));
     }
-    const bookmarks = await this.prisma.examBookmark.findMany({
-      where: { userId, examId: { in: exams.map((e) => e.id) } },
-      select: { examId: true },
-    });
-    const set = new Set(bookmarks.map((b) => b.examId));
-    return exams.map((e) => ({ ...e, isBookmarked: set.has(e.id) }));
+    const ids = exams.map((e) => e.id);
+    const [bookmarks, counts] = await Promise.all([
+      this.prisma.examBookmark.findMany({
+        where: { userId, examId: { in: ids } },
+        select: { examId: true },
+      }),
+      this.examComposition.expectedQuestionCountBulk(ids),
+    ]);
+    const bookmarkSet = new Set(bookmarks.map((b) => b.examId));
+    return exams.map((e) => ({
+      ...e,
+      isBookmarked: bookmarkSet.has(e.id),
+      questionCount: counts.get(e.id) ?? 0,
+    }));
   }
 
   /** Wrap thành response paginated chuẩn. */
@@ -493,16 +516,16 @@ export class ExamsService {
    * (tương tự findAllForUser). Đề đã ARCHIVED/DRAFT hay ngoài department sẽ ẩn.
    */
   async listBookmarks(user: AuthUser) {
-    const deptFilter: Prisma.ExamWhereInput =
+    const courseFilter: Prisma.ExamWhereInput =
       user.role === 'STUDENT'
-        ? user.departmentId
+        ? user.courseId
           ? {
               OR: [
-                { examDepartments: { none: {} } },
-                { examDepartments: { some: { departmentId: user.departmentId } } },
+                { examCourses: { none: {} } },
+                { examCourses: { some: { courseId: user.courseId } } },
               ],
             }
-          : { examDepartments: { none: {} } }
+          : { examCourses: { none: {} } }
         : {};
 
     const rows = await this.prisma.examBookmark.findMany({
@@ -511,7 +534,7 @@ export class ExamsService {
         exam: {
           contestId: null,
           ...(user.role === 'STUDENT' ? { status: ExamStatus.PUBLISHED } : {}),
-          ...deptFilter,
+          ...courseFilter,
         },
       },
       orderBy: { createdAt: 'desc' },
@@ -529,11 +552,10 @@ export class ExamsService {
             availableFrom: true,
             availableUntil: true,
             displayMode: true,
-            isDynamic: true,
             updatedAt: true,
             createdBy: { select: { id: true, fullName: true, email: true } },
-            examDepartments: {
-              select: { department: { select: { id: true, name: true } } },
+            examCourses: {
+              select: { course: { select: { id: true, name: true } } },
             },
             _count: { select: { attempts: true } },
           },
@@ -553,28 +575,20 @@ export class ExamsService {
     const exam = await this.prisma.exam.findUnique({
       where: { id },
       include: {
-        examDepartments: { include: { department: { select: { id: true, name: true } } } },
+        examCourses: { include: { course: { select: { id: true, name: true } } } },
         createdBy: { select: { id: true, fullName: true, email: true } },
         sections: {
           orderBy: { orderIndex: 'asc' },
           include: {
-            examQuestionGroups: {
-              orderBy: { code: 'asc' },
-              include: {
-                members: {
-                  include: {
-                    question: { select: { id: true, content: true, type: true } },
-                  },
-                },
-              },
-            },
+            // Phase 3 — eager load random refs để FE hiển thị name (không chỉ id).
+            randomSubject: { select: { id: true, name: true } },
+            randomChapter: { select: { id: true, name: true, code: true, subjectId: true } },
           },
         },
         examQuestions: {
           orderBy: [{ section: { orderIndex: 'asc' } }, { orderIndex: 'asc' }],
           include: {
             question: { select: { id: true, type: true, content: true, difficulty: true } },
-            group: { select: { id: true, code: true, pickCount: true } },
             section: { select: { id: true, code: true, title: true, orderIndex: true } },
           },
         },
@@ -585,16 +599,19 @@ export class ExamsService {
       if (exam.status !== ExamStatus.PUBLISHED) {
         throw new ForbiddenException('Đề chưa được xuất bản');
       }
-      if (!userCanAccessExamByDepartments(user.departmentId, exam.examDepartments)) {
-        throw new ForbiddenException('Bạn không thuộc đơn vị được phép thi đề này');
+      if (!userCanAccessExamByCourses(user.courseId, exam.examCourses)) {
+        throw new ForbiddenException('Bạn không thuộc khoá học được phép thi đề này');
       }
     }
-    return exam;
+    // Phase X — questionCount là expected count theo mode (single source of
+    // truth cho UI). examQuestions.length sai cho RANDOM_SUBJECT sections.
+    const questionCount = await this.examComposition.expectedQuestionCount(id);
+    return { ...exam, questionCount };
   }
 
   async create(dto: CreateExamDto, createdById: string) {
-    const deptIds = [...new Set(dto.departmentIds ?? [])];
-    await this.assertDepartmentIdsExist(deptIds);
+    const courseIds = [...new Set(dto.courseIds ?? [])];
+    await this.assertCourseIdsExist(courseIds);
     return this.prisma.exam.create({
       data: {
         title: dto.title,
@@ -604,18 +621,20 @@ export class ExamsService {
         maxAttemptsPerUser: dto.maxAttemptsPerUser ?? null,
         availableFrom: dto.availableFrom ? new Date(dto.availableFrom) : null,
         availableUntil: dto.availableUntil ? new Date(dto.availableUntil) : null,
-        isDynamic: dto.isDynamic ?? false,
-        matrixConfig: dto.matrixConfig as Prisma.InputJsonValue | undefined,
+        // Phase X cleanup — Section + Mode replaces isDynamic/matrixConfig.
+        // Default false/null; schema giữ field cho legacy data đến khi drop.
         displayMode: dto.displayMode ?? 'ONE_BY_ONE',
         revealAnswersAfterSubmit: dto.revealAnswersAfterSubmit ?? true,
         revealAnswersAt: dto.revealAnswersAt ? new Date(dto.revealAnswersAt) : null,
+        aiAutoGradeEssay: dto.aiAutoGradeEssay ?? false,
+        themePreset: dto.themePreset ?? null,
         createdById,
-        examDepartments: deptIds.length
-          ? { create: deptIds.map((departmentId) => ({ departmentId })) }
+        examCourses: courseIds.length
+          ? { create: courseIds.map((courseId) => ({ courseId })) }
           : undefined,
       },
       include: {
-        examDepartments: { include: { department: { select: { id: true, name: true } } } },
+        examCourses: { include: { course: { select: { id: true, name: true } } } },
       },
     });
   }
@@ -638,7 +657,7 @@ export class ExamsService {
     questionIds: string[];
     timeLimitMins?: number | null;
     revealAnswersAfterSubmit?: boolean;
-    visibility?: 'PRIVATE' | 'DEPARTMENT' | 'PUBLIC';
+    visibility?: 'PRIVATE' | 'COURSE' | 'PUBLIC';
   }) {
     if (args.questionIds.length < 1) {
       throw new BadRequestException('Đề phải có ít nhất 1 câu.');
@@ -700,9 +719,12 @@ export class ExamsService {
 
   /**
    * Liệt kê đề user đã tự tạo (USER_CUSTOM + creator = userId).
+   * Phase X — `questionCount` là expected count theo mode (STATIC slots +
+   * RANDOM_SUBJECT randomCount + RANDOM_CURATED pickCount), không phải
+   * `_count.examQuestions` trần (sai cho RANDOM_SUBJECT).
    */
   async listMyCreatedExams(userId: string) {
-    return this.prisma.exam.findMany({
+    const rows = await this.prisma.exam.findMany({
       where: {
         createdById: userId,
         type: ExamType.USER_CUSTOM,
@@ -717,9 +739,16 @@ export class ExamsService {
         revealAnswersAfterSubmit: true,
         createdAt: true,
         updatedAt: true,
-        _count: { select: { examQuestions: true, attempts: true } },
+        _count: { select: { attempts: true } },
       },
     });
+    const counts = await this.examComposition.expectedQuestionCountBulk(
+      rows.map((r) => r.id),
+    );
+    return rows.map((r) => ({
+      ...r,
+      questionCount: counts.get(r.id) ?? 0,
+    }));
   }
 
   /** Xoá đề user tự tạo (chỉ creator được xoá). */
@@ -747,50 +776,28 @@ export class ExamsService {
     });
     if (!before) throw new NotFoundException('Không tìm thấy đề');
 
-    const turningOffDynamic = dto.isDynamic === false && before.isDynamic === true;
+    // Phase X cleanup — isDynamic/matrixConfig toggle gone (DTO no longer
+    // accepts those fields). Section + Mode is the sole composition system.
 
-    // Tắt đề động: chỉ khi ma trận không còn dòng chủ đề; sau đó xóa phần AUTO do hệ thống tạo.
-    if (turningOffDynamic) {
-      const effectiveRows =
-        dto.matrixConfig !== undefined
-          ? parseMatrixRows(dto.matrixConfig)
-          : parseMatrixRows(before.matrixConfig);
-      if (effectiveRows.length > 0) {
-        throw new BadRequestException('Xóa hết dòng ma trận (chủ đề) trước khi tắt đề động.');
-      }
+    if (dto.courseIds !== undefined) {
+      const courseIds = [...new Set(dto.courseIds)];
+      await this.assertCourseIdsExist(courseIds);
     }
 
-    // Chỉ áp khi *bật* đề động lần đầu (false → true). Khi đã động + đã có section AUTO, vẫn cho PATCH ma trận.
-    if (dto.isDynamic === true && before.isDynamic === false) {
-      if (before._count.sections > 0) {
-        throw new BadRequestException(
-          'Đề đã có phần thi. Xóa hết phần thi (và pool/slot liên quan) trước khi bật đề động.',
-        );
-      }
-      if (before._count.examQuestions > 0) {
-        throw new BadRequestException('Đang có slot câu trong đề. Xóa hết slot trước khi bật đề động.');
-      }
-    }
-
-    if (dto.departmentIds !== undefined) {
-      const deptIds = [...new Set(dto.departmentIds)];
-      await this.assertDepartmentIdsExist(deptIds);
-    }
-
-    // Phase B — primaryTopicId:
+    // Phase B — primarySubjectId:
     //   - null  → admin chọn "Hệ thống tự chọn"; recompute sẽ auto-pick.
     //   - UUID  → admin override; phải là topic tồn tại + ACTIVE.
     //
     // Không yêu cầu topic phải XUẤT HIỆN trong đề — admin có thể set primary
     // sang một topic chưa có câu nào (UI cảnh báo nhưng không block) để
     // chuẩn bị trước khi thêm câu hỏi.
-    if (dto.primaryTopicId !== undefined && dto.primaryTopicId !== null) {
-      const topic = await this.prisma.topic.findUnique({
-        where: { id: dto.primaryTopicId },
+    if (dto.primarySubjectId !== undefined && dto.primarySubjectId !== null) {
+      const topic = await this.prisma.subject.findUnique({
+        where: { id: dto.primarySubjectId },
         select: { id: true, status: true },
       });
       if (!topic) {
-        throw new BadRequestException('primaryTopicId không tồn tại');
+        throw new BadRequestException('primarySubjectId không tồn tại');
       }
       if (topic.status !== 'ACTIVE') {
         throw new BadRequestException(
@@ -804,20 +811,17 @@ export class ExamsService {
       type: dto.type,
       instruction: dto.instruction,
       timeLimitMins: dto.timeLimitMins,
-      isDynamic: dto.isDynamic,
-      matrixConfig: turningOffDynamic
-        ? Prisma.JsonNull
-        : (dto.matrixConfig as Prisma.InputJsonValue | undefined),
+      // Phase X — isDynamic/matrixConfig không còn updatable qua API.
       displayMode: dto.displayMode,
       status: dto.status,
     };
     if (dto.maxAttemptsPerUser !== undefined) {
       data.maxAttemptsPerUser = dto.maxAttemptsPerUser;
     }
-    if (dto.primaryTopicId !== undefined) {
+    if (dto.primarySubjectId !== undefined) {
       // Khác undefined → admin chủ động set/clear; truyền xuống Prisma rõ ràng.
-      data.primaryTopic = dto.primaryTopicId
-        ? { connect: { id: dto.primaryTopicId } }
+      data.primarySubject = dto.primarySubjectId
+        ? { connect: { id: dto.primarySubjectId } }
         : { disconnect: true };
     }
     if (dto.availableFrom !== undefined) {
@@ -832,69 +836,56 @@ export class ExamsService {
     if (dto.revealAnswersAt !== undefined) {
       data.revealAnswersAt = dto.revealAnswersAt ? new Date(dto.revealAnswersAt) : null;
     }
+    if (dto.aiAutoGradeEssay !== undefined) {
+      data.aiAutoGradeEssay = dto.aiAutoGradeEssay;
+    }
+    if (dto.themePreset !== undefined) {
+      data.themePreset = dto.themePreset || null;
+    }
 
-    // Run exam update and department replacement atomically so a partial
-    // failure (e.g. an invalid departmentId) never leaves the exam in an
+    // Run exam update and course replacement atomically so a partial
+    // failure (e.g. an invalid courseId) never leaves the exam in an
     // inconsistent state.
-    const { isDynamic: isDynamicAfter } = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.exam.update({ where: { id }, data });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.exam.update({ where: { id }, data });
 
-      if (dto.departmentIds !== undefined) {
-        const deptIds = [...new Set(dto.departmentIds)];
-        await tx.examDepartment.deleteMany({ where: { examId: id } });
-        if (deptIds.length) {
-          await tx.examDepartment.createMany({
-            data: deptIds.map((departmentId) => ({ examId: id, departmentId })),
+      if (dto.courseIds !== undefined) {
+        const courseIds = [...new Set(dto.courseIds)];
+        await tx.examCourse.deleteMany({ where: { examId: id } });
+        if (courseIds.length) {
+          await tx.examCourse.createMany({
+            data: courseIds.map((courseId) => ({ examId: id, courseId })),
           });
         }
       }
-
-      return updated;
     });
+    // Phase X — turningOffDynamic / ensureDefaultDynamicSection paths đã xoá.
+    // Section + Mode là composition system duy nhất; không có "AUTO section".
 
-    if (turningOffDynamic) {
-      await this.deleteAutoDynamicSections(id);
-    }
-
-    if (isDynamicAfter) {
-      const n = await this.prisma.examSection.count({ where: { examId: id } });
-      if (n === 0) {
-        await this.ensureDefaultDynamicSection(id);
-      }
-    }
-
-    // Phase B — khi admin đổi `primaryTopicId` (đặc biệt set về null = "auto"),
+    // Phase B — khi admin đổi `primarySubjectId` (đặc biệt set về null = "auto"),
     // chạy recompute để hệ thống tự pick topic mới ngay, thay vì chờ tới
     // mutation tiếp theo. Recompute respect primary admin đã set không null.
-    if (dto.primaryTopicId !== undefined) {
-      this.examTopicStats.recomputeSafely(id);
+    if (dto.primarySubjectId !== undefined) {
+      this.examSubjectStats.recomputeSafely(id);
     }
 
     return this.prisma.exam.findUniqueOrThrow({
       where: { id },
       include: {
-        examDepartments: { include: { department: { select: { id: true, name: true } } } },
+        examCourses: { include: { course: { select: { id: true, name: true } } } },
         createdBy: { select: { id: true, fullName: true, email: true } },
         sections: {
           orderBy: { orderIndex: 'asc' },
           include: {
-            examQuestionGroups: {
-              orderBy: { code: 'asc' },
-              include: {
-                members: {
-                  include: {
-                    question: { select: { id: true, content: true, type: true } },
-                  },
-                },
-              },
-            },
+            // Phase 3 — eager load random refs để FE hiển thị name (không chỉ id).
+            randomSubject: { select: { id: true, name: true } },
+            randomChapter: { select: { id: true, name: true, code: true, subjectId: true } },
           },
         },
         examQuestions: {
           orderBy: [{ section: { orderIndex: 'asc' } }, { orderIndex: 'asc' }],
           include: {
             question: { select: { id: true, type: true, content: true, difficulty: true } },
-            group: { select: { id: true, code: true, pickCount: true } },
             section: { select: { id: true, code: true, title: true, orderIndex: true } },
           },
         },
@@ -908,44 +899,86 @@ export class ExamsService {
     return { ok: true };
   }
 
-  async publish(id: string) {
-    let exam = await this.prisma.exam.findUnique({
+  /**
+   * Phase 6 — Kiểm tra đề có publish được không + warnings.
+   * Endpoint /exams/:id/validate-publish gọi method này trước khi gọi publish
+   * → admin xem được pool depth warnings + lỗi cần fix.
+   */
+  async validateForPublish(id: string) {
+    const exam = await this.prisma.exam.findUnique({
       where: { id },
-      include: { sections: { select: { id: true } } },
+      select: { id: true, status: true, reviewState: true },
     });
     if (!exam) throw new NotFoundException('Không tìm thấy đề');
-    const count = await this.prisma.examQuestion.count({ where: { examId: id } });
-    const matrixRows = parseMatrixRows(exam.matrixConfig);
-    if (exam.isDynamic && matrixRows.length > 0 && exam.sections.length === 0) {
-      await this.ensureDefaultDynamicSection(exam.id);
-      exam = await this.prisma.exam.findUnique({
-        where: { id },
-        include: { sections: { select: { id: true } } },
-      });
-      if (!exam) throw new NotFoundException('Không tìm thấy đề');
+
+    const errors: string[] = [];
+    const warnings: string[] = [];
+
+    if (exam.status === 'PUBLISHED') {
+      errors.push('Đề đã PUBLISHED — không cần kiểm tra lại.');
     }
-    const okDynamic = exam.isDynamic && matrixRows.length > 0 && exam.sections.length > 0;
-    if (count === 0 && !okDynamic) {
-      throw new BadRequestException(
-        'Cần ít nhất một slot câu trong đề, hoặc đề động có matrix_config.rows và ít nhất một phần thi',
+    if (exam.reviewState !== 'APPROVED') {
+      errors.push(
+        `Đề chưa được duyệt (reviewState = ${exam.reviewState}). Hãy submit + duyệt trước.`,
       );
     }
+    const result = await this.examComposition.validateExamForPublish(id);
+    if (!result.ok) errors.push(...result.errors);
+    if (result.warnings) warnings.push(...result.warnings);
+
+    return {
+      ok: errors.length === 0,
+      errors,
+      warnings,
+    };
+  }
+
+  async publish(id: string) {
+    const exam = await this.prisma.exam.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!exam) throw new NotFoundException('Không tìm thấy đề');
+    // Phase X — Single composition validator. Mỗi section phải hợp lệ theo
+    // mode (STATIC ≥1 câu / RANDOM_SUBJECT có topic+count+pool / RANDOM_CURATED
+    // có pickCount+pool). Errors block; warnings (pool depth) là soft signal.
+    const result = await this.examComposition.validateExamForPublish(exam.id);
+    if (!result.ok) {
+      throw new BadRequestException(
+        `Không thể xuất bản đề:\n  • ${result.errors.join('\n  • ')}`,
+      );
+    }
+
+    // Phase 5 — governance gate: đề chỉ publish được sau khi qua review.
+    // Lấy lại exam (đã có đủ field reviewState) — `exam` lúc trên chỉ select
+    // sections; cần read full để check reviewState.
+    const reviewCheck = await this.prisma.exam.findUnique({
+      where: { id },
+      select: { reviewState: true },
+    });
+    if (reviewCheck?.reviewState !== 'APPROVED') {
+      throw new BadRequestException(
+        `Đề chưa được duyệt (reviewState = ${reviewCheck?.reviewState}). ` +
+          `Hãy submit đề để duyệt trước khi xuất bản.`,
+      );
+    }
+
     const published = await this.prisma.exam.update({
       where: { id: exam.id },
       data: { status: ExamStatus.PUBLISHED },
       include: {
-        examDepartments: { select: { departmentId: true } },
+        examCourses: { select: { courseId: true } },
       },
     });
 
     // Fan-out thông báo tới học viên được quyền thấy đề này.
-    // Nếu không gán đơn vị nào → mọi học viên; có gán → chỉ các đơn vị đó.
-    const deptIds = published.examDepartments.map((x) => x.departmentId);
+    // Nếu không gán khoá học nào → mọi học viên; có gán → chỉ các khoá đó.
+    const courseIds = published.examCourses.map((x) => x.courseId);
     const recipients = await this.prisma.user.findMany({
       where: {
         role: 'STUDENT',
         status: 'ACTIVE',
-        ...(deptIds.length > 0 ? { departmentId: { in: deptIds } } : {}),
+        ...(courseIds.length > 0 ? { courseId: { in: courseIds } } : {}),
       },
       select: { id: true },
     });
@@ -964,7 +997,7 @@ export class ExamsService {
 
     // Phase A — recompute topic distribution & auto-pick primary topic.
     // Fire-and-forget: lỗi recompute không được phép rollback publish.
-    this.examTopicStats.recomputeSafely(published.id);
+    this.examSubjectStats.recomputeSafely(published.id);
 
     return published;
   }
@@ -972,31 +1005,202 @@ export class ExamsService {
   async addSection(examId: string, dto: CreateExamSectionDto) {
     const ex = await this.prisma.exam.findUnique({
       where: { id: examId },
-      select: { isDynamic: true },
+      select: { id: true },
     });
     if (!ex) throw new NotFoundException('Không tìm thấy đề');
-    if (ex.isDynamic) {
+    // Phase X — `isDynamic` deprecated. addSection works for all exams.
+
+    // Mode mặc định STATIC. Nếu admin gửi mode, validate config khớp.
+    const mode = dto.mode ?? 'STATIC';
+    if (dto.mode) {
+      this.examComposition.validateSectionConfig({
+        mode,
+        shuffleOrder: dto.shuffleOrder,
+        pickCount: dto.pickCount,
+        randomSubjectId: dto.randomSubjectId,
+        randomChapterId: dto.randomChapterId,
+        randomType: dto.randomType,
+        randomCount: dto.randomCount,
+        difficultyMix: dto.difficultyMix,
+      });
+    }
+
+    // Phase X — Auto-gen `code` nếu admin không nhập. Quy tắc: 2 chữ cái đầu
+    // ASCII (uppercase) của title; nếu trùng thì append 00..99. Tách thành
+    // helper để dùng được ở update sau này nếu cần.
+    const code = (dto.code ?? '').trim() || (await this.generateSectionCode(examId, dto.title));
+
+    // Phase X — Inline question picker: validate trước khi mở transaction.
+    // RANDOM_SUBJECT sample tại runtime → không nhận questionIds.
+    const wantsQuestions = (dto.questionIds?.length ?? 0) > 0;
+    if (wantsQuestions && mode === 'RANDOM_SUBJECT') {
       throw new BadRequestException(
-        'Đề động chỉ dùng một phần thi do hệ thống tạo (AUTO). Không thêm phần thi thủ công.',
+        'Mode RANDOM_SUBJECT không nhận questionIds — câu được random tại runtime.',
       );
     }
-    return this.prisma.examSection.create({
-      data: {
-        examId,
-        orderIndex: dto.orderIndex,
-        code: dto.code,
-        title: dto.title,
-        instruction: dto.instruction,
-        timeLimitMins: dto.timeLimitMins ?? null,
-        maxScore: dto.maxScore != null ? new Prisma.Decimal(dto.maxScore) : null,
-      },
+    if (wantsQuestions) {
+      await this.assertQuestionsApproved(dto.questionIds!);
+    }
+    const points = new Prisma.Decimal(dto.pointsPerQuestion ?? 1);
+
+    const section = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.examSection.create({
+        data: {
+          examId,
+          orderIndex: dto.orderIndex,
+          code,
+          title: dto.title,
+          instruction: dto.instruction,
+          timeLimitMins: dto.timeLimitMins ?? null,
+          maxScore: dto.maxScore != null ? new Prisma.Decimal(dto.maxScore) : null,
+          mode,
+          shuffleOrder: dto.shuffleOrder ?? false,
+          pickCount: mode === 'RANDOM_CURATED' ? dto.pickCount ?? null : null,
+          randomSubjectId: mode === 'RANDOM_SUBJECT' ? dto.randomSubjectId ?? null : null,
+          randomChapterId: mode === 'RANDOM_CHAPTER' ? dto.randomChapterId ?? null : null,
+          randomType:
+            mode === 'RANDOM_SUBJECT' || mode === 'RANDOM_CHAPTER' ? dto.randomType ?? null : null,
+          randomCount:
+            mode === 'RANDOM_SUBJECT' || mode === 'RANDOM_CHAPTER' ? dto.randomCount ?? null : null,
+          difficultyMix:
+            (mode === 'RANDOM_SUBJECT' || mode === 'RANDOM_CHAPTER' || mode === 'RANDOM_CURATED') &&
+            dto.difficultyMix
+              ? (dto.difficultyMix as Prisma.InputJsonValue)
+              : Prisma.JsonNull,
+        },
+      });
+
+      if (wantsQuestions) {
+        await tx.examQuestion.createMany({
+          data: dto.questionIds!.map((qid, idx) => ({
+            examId,
+            sectionId: created.id,
+            orderIndex: idx,
+            points,
+            questionId: qid,
+          })),
+        });
+      }
+      return created;
     });
+
+    // Phase X — Mọi addSection ảnh hưởng phân bổ topic (kể cả RANDOM_SUBJECT
+    // không có questionIds, nó vẫn đóng góp `randomCount` câu vào topic đó).
+    this.examSubjectStats.recomputeSafely(examId);
+    return section;
+  }
+
+  /**
+   * Phase X — Auto-gen `code` cho section khi admin để trống.
+   *
+   * Quy tắc:
+   *   1. Strip dấu tiếng Việt → ASCII (vd "Đọc hiểu" → "Doc hieu").
+   *   2. Lấy 2 chữ cái A-Z đầu tiên (uppercase). Nếu < 2 ký tự, fallback "PN".
+   *   3. Nếu prefix chưa bị dùng trong đề → trả prefix.
+   *   4. Nếu trùng → thử prefix + "00".."99" cho tới khi tìm được code free.
+   *   5. Nếu vẫn trùng (có 100 section trùng prefix — rất hiếm) → throw để
+   *      admin tự nhập tay.
+   */
+  private async generateSectionCode(examId: string, title: string): Promise<string> {
+    // Bước 1: Strip dấu. NFD + chặn combining marks U+0300–U+036F + đ/Đ.
+    const ascii = title
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D');
+
+    // Bước 2: Lấy 2 chữ cái A-Z đầu tiên.
+    const letters = (ascii.match(/[A-Za-z]/g) ?? [])
+      .slice(0, 2)
+      .join('')
+      .toUpperCase();
+    const prefix = letters.length >= 2 ? letters : 'PN'; // PN = "Phần"
+
+    // Bước 3-4: Tìm code free trong đề.
+    const existing = await this.prisma.examSection.findMany({
+      where: { examId },
+      select: { code: true },
+    });
+    const used = new Set(existing.map((s) => s.code));
+    if (!used.has(prefix)) return prefix;
+    for (let i = 0; i < 100; i++) {
+      const candidate = `${prefix}${String(i).padStart(2, '0')}`;
+      if (!used.has(candidate)) return candidate;
+    }
+    throw new BadRequestException(
+      `Không sinh được mã phần tự động (${prefix}/${prefix}00–99 đều đã dùng). Hãy nhập "Mã phần" thủ công.`,
+    );
+  }
+
+  /**
+   * Phase X — Helper: chặn câu chưa APPROVED (governance gate, áp dụng mọi
+   * inline picker — addSection / updateSection / addExamQuestion).
+   */
+  private async assertQuestionsApproved(questionIds: string[]) {
+    if (!questionIds.length) return;
+    const found = await this.prisma.question.findMany({
+      where: { id: { in: questionIds } },
+      select: { id: true, lifecycleState: true, content: true },
+    });
+    if (found.length !== questionIds.length) {
+      throw new BadRequestException('Có câu hỏi không tồn tại trong ngân hàng');
+    }
+    const notApproved = found.filter((q) => q.lifecycleState !== 'APPROVED');
+    if (notApproved.length) {
+      throw new BadRequestException(
+        `Chỉ thêm được câu APPROVED. ${notApproved.length} câu đang ở state khác (${notApproved
+          .slice(0, 3)
+          .map((q) => q.lifecycleState)
+          .join(', ')}${notApproved.length > 3 ? '…' : ''}).`,
+      );
+    }
   }
 
   async updateSection(sectionId: string, dto: UpdateExamSectionDto) {
     const sec = await this.prisma.examSection.findUnique({ where: { id: sectionId } });
     if (!sec) throw new NotFoundException('Không tìm thấy phần thi');
-    return this.prisma.examSection.update({
+
+    // Composition redesign: nếu admin gửi mode khác mode hiện tại, delegate
+    // sang ExamCompositionService.updateSectionMode (xử lý wipe + validate
+    // trong transaction). Nếu chỉ đổi metadata (title, time...), update trực tiếp.
+    const isModeChange = dto.mode != null && dto.mode !== sec.mode;
+    const hasModeConfig =
+      dto.shuffleOrder !== undefined ||
+      dto.pickCount !== undefined ||
+      dto.randomSubjectId !== undefined ||
+      dto.randomChapterId !== undefined ||
+      dto.randomType !== undefined ||
+      dto.randomCount !== undefined ||
+      dto.difficultyMix !== undefined;
+
+    if (isModeChange || (dto.mode != null && hasModeConfig)) {
+      // Đổi mode hoặc cập nhật mode config trên cùng mode → delegate
+      await this.examComposition.updateSectionMode(sectionId, {
+        mode: dto.mode ?? sec.mode,
+        shuffleOrder: dto.shuffleOrder,
+        pickCount: dto.pickCount,
+        randomSubjectId: dto.randomSubjectId,
+        randomChapterId: dto.randomChapterId,
+        randomType: dto.randomType,
+        randomCount: dto.randomCount,
+        difficultyMix: dto.difficultyMix,
+      });
+    }
+
+    // Phase X — diff questionIds nếu admin gửi (inline picker).
+    // Mode hiện tại sau khi update (có thể đã đổi qua updateSectionMode).
+    if (dto.questionIds !== undefined) {
+      const finalMode = dto.mode ?? sec.mode;
+      if (finalMode === 'RANDOM_SUBJECT') {
+        throw new BadRequestException(
+          'Mode RANDOM_SUBJECT không nhận questionIds — câu được random tại runtime.',
+        );
+      }
+      await this.syncSectionQuestions(sectionId, sec.examId, dto.questionIds, dto.pointsPerQuestion ?? 1);
+    }
+
+    // Update các field metadata không liên quan mode
+    const updated = await this.prisma.examSection.update({
       where: { id: sectionId },
       data: {
         orderIndex: dto.orderIndex,
@@ -1007,6 +1211,69 @@ export class ExamsService {
         maxScore: dto.maxScore != null ? new Prisma.Decimal(dto.maxScore) : undefined,
       },
     });
+    // Phase X — Mode/topic/count change ảnh hưởng phân bổ topic của đề.
+    // Trigger recompute (best-effort, async).
+    this.examSubjectStats.recomputeSafely(sec.examId);
+    return updated;
+  }
+
+  /**
+   * Phase X — Diff danh sách câu của 1 section vs danh sách mới:
+   *   - Câu mới (chưa có) → tạo ExamQuestion với points = pointsPerQuestion
+   *   - Câu cũ không còn trong list → xoá ExamQuestion
+   *   - Câu cũ vẫn còn → giữ nguyên (không reset orderIndex/points để tránh
+   *     mất state nếu admin đã sắp thứ tự / chỉnh điểm riêng)
+   *   - Slot legacy chỉ có groupId (pool model cũ) → wipe luôn cùng group:
+   *     model pool đã được thay bằng RANDOM_CURATED mode, slot groupId-only
+   *     là rác cũ, không được tính bởi pre-publish validator → gây bug
+   *     "Phần X chưa có câu hỏi nào" dù section trông có data.
+   * Validate questionIds đã APPROVED trước khi diff.
+   */
+  private async syncSectionQuestions(
+    sectionId: string,
+    examId: string,
+    desired: string[],
+    pointsPerQuestion: number,
+  ) {
+    // Phase X — Sau khi schema dropped groupId + ExamQuestionGroup, mọi
+    // ExamQuestion đều phải có questionId. Diff trở nên đơn giản hơn:
+    if (desired.length) {
+      await this.assertQuestionsApproved(desired);
+    }
+    const existing = await this.prisma.examQuestion.findMany({
+      where: { sectionId },
+      select: { id: true, questionId: true },
+    });
+    const existingWithQ = existing.filter((e) => e.questionId);
+    const existingIds = new Set(existingWithQ.map((e) => e.questionId!) as string[]);
+    const desiredSet = new Set(desired);
+    const toAdd = desired.filter((qid) => !existingIds.has(qid));
+    const toRemoveSlots = existingWithQ.filter((e) => !desiredSet.has(e.questionId!));
+
+    if (!toAdd.length && !toRemoveSlots.length) return;
+
+    const points = new Prisma.Decimal(pointsPerQuestion);
+    await this.prisma.$transaction(async (tx) => {
+      if (toRemoveSlots.length) {
+        await tx.examQuestion.deleteMany({
+          where: { id: { in: toRemoveSlots.map((s) => s.id) } },
+        });
+      }
+      if (toAdd.length) {
+        // Append vào cuối — preserve order user gửi.
+        const baseOrder = existingWithQ.length - toRemoveSlots.length;
+        await tx.examQuestion.createMany({
+          data: toAdd.map((qid, idx) => ({
+            examId,
+            sectionId,
+            orderIndex: baseOrder + idx,
+            points,
+            questionId: qid,
+          })),
+        });
+      }
+    });
+    this.examSubjectStats.recomputeSafely(examId);
   }
 
   async reorderSections(examId: string, sectionIds: string[]) {
@@ -1041,109 +1308,40 @@ export class ExamsService {
   async removeSection(sectionId: string) {
     const sec = await this.prisma.examSection.findUnique({
       where: { id: sectionId },
-      include: {
-        exam: { select: { isDynamic: true } },
-        _count: { select: { examQuestionGroups: true, examQuestions: true } },
-      },
     });
     if (!sec) throw new NotFoundException('Không tìm thấy phần thi');
-    if (sec.exam.isDynamic) {
-      throw new BadRequestException(
-        'Đề động dùng phần thi do hệ thống tạo. Tắt đề động trước nếu cần xóa phần thi.',
-      );
-    }
-    if (sec._count.examQuestionGroups > 0) {
-      throw new BadRequestException('Hãy xóa hết pool trong phần thi trước.');
-    }
-    if (sec._count.examQuestions > 0) {
-      throw new BadRequestException('Hãy xóa hết slot câu trong phần trước.');
-    }
+    // Phase X — Section editor là single source-of-truth: user không có cách
+    // xoá pool/slot riêng lẻ qua UI nữa, nên removeSection phải xoá luôn data
+    // bên trong. Schema đã có onDelete: Cascade cho ExamSection→ExamQuestion +
+    // ExamQuestion​Group, nên prisma.delete() đủ — Postgres tự cascade. Lịch
+    // sử attempt giữ nguyên (ExamAttemptQuestion.examQuestionId → SetNull).
+    const examId = sec.examId;
     await this.prisma.examSection.delete({ where: { id: sectionId } });
+    this.examSubjectStats.recomputeSafely(examId);
     return { ok: true };
   }
 
-  /** Xóa pool: xóa slot trỏ tới pool trước, rồi xóa group. */
-  async removeQuestionGroup(groupId: string) {
-    const g = await this.prisma.examQuestionGroup.findUnique({
-      where: { id: groupId },
-    });
-    if (!g) throw new NotFoundException('Không tìm thấy pool');
-    // Capture exam(s) BEFORE delete cascade so recompute biết đề nào ảnh hưởng
-    const affected = await this.prisma.examQuestion.findMany({
-      where: { groupId },
-      select: { examId: true },
-      distinct: ['examId'],
-    });
-    await this.prisma.examQuestion.deleteMany({ where: { groupId } });
-    await this.prisma.examQuestionGroupMember.deleteMany({ where: { groupId } });
-    await this.prisma.examQuestionGroup.delete({ where: { id: groupId } });
-    for (const e of affected) this.examTopicStats.recomputeSafely(e.examId);
-    return { ok: true };
-  }
+  // Phase X — Pool group CRUD (addQuestionGroup / addGroupMember /
+  // removeGroupMember / removeQuestionGroup / patchQuestionGroup) đã xoá.
+  // Mode RANDOM_CURATED + section editor mới thay thế: section.questionIds[]
+  // là pool candidates, section.pickCount là số câu lấy mỗi lượt thi.
 
-  async addQuestionGroup(sectionId: string, dto: CreateQuestionGroupDto) {
-    const sec = await this.prisma.examSection.findUnique({ where: { id: sectionId } });
-    if (!sec) throw new NotFoundException('Không tìm thấy phần thi');
-    // Group rỗng vừa tạo chưa ảnh hưởng phân bổ — addGroupMember sẽ tự trigger sau.
-    return this.prisma.examQuestionGroup.create({
-      data: {
-        sectionId,
-        code: dto.code,
-        pickCount: dto.pickCount,
-      },
-    });
-  }
-
-  async addGroupMember(groupId: string, questionId: string) {
-    await this.prisma.examQuestionGroup.findUniqueOrThrow({ where: { id: groupId } });
-    const result = await this.prisma.examQuestionGroupMember.create({
-      data: { groupId, questionId },
-    });
-    await this.recomputeForGroup(groupId);
-    return result;
-  }
-
-  async removeGroupMember(groupId: string, questionId: string) {
-    await this.prisma.examQuestionGroupMember.delete({
-      where: { groupId_questionId: { groupId, questionId } },
-    });
-    await this.recomputeForGroup(groupId);
-    return { ok: true };
-  }
-
-  async patchQuestionGroup(groupId: string, dto: PatchQuestionGroupDto) {
-    const g = await this.prisma.examQuestionGroup.findUnique({ where: { id: groupId } });
-    if (!g) throw new NotFoundException('Không tìm thấy pool');
-    const updated = await this.prisma.examQuestionGroup.update({
-      where: { id: groupId },
-      data: {
-        pickCount: dto.pickCount ?? undefined,
-      },
-      select: { id: true, code: true, pickCount: true },
-    });
-    // pickCount thay đổi → trọng số phân bổ thay đổi, recompute đề liên quan.
-    if (dto.pickCount != null) {
-      await this.recomputeForGroup(groupId);
-    }
-    return updated;
-  }
-
+  /**
+   * Phase X — Backward-compat endpoint: cho phép thêm 1 ExamQuestion với
+   * questionId vào section (STATIC hoặc RANDOM_CURATED). UI mới không gọi
+   * (section editor đã handle qua questionIds[]). Pool slot legacy (groupId)
+   * không còn được nhận — DTO sẽ throw nếu gửi.
+   */
   async addExamQuestion(examId: string, dto: AddExamQuestionDto) {
     const exam = await this.ensureExam(examId);
     const section = await this.prisma.examSection.findFirst({
       where: { id: dto.sectionId, examId: exam.id },
     });
     if (!section) throw new BadRequestException('section_id không thuộc đề này');
-
-    if (dto.groupId && dto.questionId) {
-      throw new BadRequestException('Chỉ đặt groupId hoặc questionId, không cả hai cho slot pool');
+    if (!dto.questionId) {
+      throw new BadRequestException('questionId là bắt buộc — pool slot legacy đã retired.');
     }
-    if (dto.groupId) {
-      const g = await this.prisma.examQuestionGroup.findFirst({
-        where: { id: dto.groupId, sectionId: section.id },
-      });
-      if (!g) throw new BadRequestException('group_id không thuộc phần này');
-    }
+    await this.assertQuestionsApproved([dto.questionId]);
 
     const created = await this.prisma.examQuestion.create({
       data: {
@@ -1151,27 +1349,22 @@ export class ExamsService {
         sectionId: dto.sectionId,
         orderIndex: dto.orderIndex,
         points: new Prisma.Decimal(dto.points),
-        questionId: dto.questionId ?? null,
-        groupId: dto.groupId ?? null,
+        questionId: dto.questionId,
       },
-      include: {
-        question: { select: { id: true, type: true, content: true } },
-        group: true,
-      },
+      include: { question: { select: { id: true, type: true, content: true } } },
     });
-    this.examTopicStats.recomputeSafely(examId);
+    this.examSubjectStats.recomputeSafely(examId);
     return created;
   }
 
-  async updateExamQuestionSlot(slotId: string, body: { orderIndex?: number; points?: number; snapshot?: unknown }) {
+  async updateExamQuestionSlot(slotId: string, body: { orderIndex?: number; points?: number }) {
     await this.prisma.examQuestion.findUniqueOrThrow({ where: { id: slotId } });
-    // orderIndex/points/snapshot không ảnh hưởng phân bổ topic → KHÔNG recompute.
+    // orderIndex/points không ảnh hưởng phân bổ topic → KHÔNG recompute.
     return this.prisma.examQuestion.update({
       where: { id: slotId },
       data: {
         orderIndex: body.orderIndex,
         points: body.points != null ? new Prisma.Decimal(body.points) : undefined,
-        snapshot: body.snapshot as Prisma.InputJsonValue | undefined,
       },
     });
   }
@@ -1183,23 +1376,11 @@ export class ExamsService {
       select: { examId: true },
     });
     await this.prisma.examQuestion.delete({ where: { id: slotId } });
-    if (slot) this.examTopicStats.recomputeSafely(slot.examId);
+    if (slot) this.examSubjectStats.recomputeSafely(slot.examId);
     return { ok: true };
   }
 
-  /**
-   * Helper: tìm các đề có slot trỏ tới group này, gọi recompute cho từng đề.
-   * Một group thuộc đúng 1 section → 1 exam, nhưng query bằng distinct để
-   * an toàn nếu schema thay đổi sau này.
-   */
-  private async recomputeForGroup(groupId: string) {
-    const affected = await this.prisma.examQuestion.findMany({
-      where: { groupId },
-      select: { examId: true },
-      distinct: ['examId'],
-    });
-    for (const e of affected) this.examTopicStats.recomputeSafely(e.examId);
-  }
+  // Phase X — recomputeForGroup helper removed (no pool group CRUD anymore).
 
   private async ensureExam(id: string) {
     const exam = await this.prisma.exam.findUnique({ where: { id } });
@@ -1207,23 +1388,6 @@ export class ExamsService {
     return exam;
   }
 
-  /** Một phần thi mặc định cho đề động (đủ điều kiện publish/start). */
-  private async ensureDefaultDynamicSection(examId: string) {
-    return this.prisma.examSection.create({
-      data: {
-        examId,
-        orderIndex: 0,
-        code: 'AUTO',
-        title: 'Phần tự động',
-        instruction: null,
-      },
-    });
-  }
-
-  /** Phần thi do hệ thống tạo khi bật đề động (mã cố định AUTO). */
-  private async deleteAutoDynamicSections(examId: string) {
-    await this.prisma.examSection.deleteMany({
-      where: { examId, code: 'AUTO' },
-    });
-  }
+  // Phase X — ensureDefaultDynamicSection / deleteAutoDynamicSections removed
+  // (đề động + section AUTO retired). Section + Mode handles all composition.
 }

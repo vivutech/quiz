@@ -54,6 +54,26 @@ enum QuestionDifficulty {
   @@map("question_difficulty")
 }
 
+/**
+ * Exam Composition Redesign — Mỗi ExamSection có đúng 1 mode quyết định
+ * câu hỏi đến từ đâu. Thay thế 3 model cũ (static slot / pool group /
+ * dynamic matrix) bằng cách diễn đạt thống nhất.
+ * STATIC          — Admin pick từng câu cụ thể (giữ thứ tự)
+ * RANDOM_TOPIC    — Filter {topic, type?}, system sample N câu
+ * RANDOM_CURATED  — Admin curate pool M câu, system pick K trong M
+ * Cả RANDOM_TOPIC và RANDOM_CURATED đều support `difficultyMix` optional
+ * (object { EASY, MEDIUM, HARD: number } sum = total count).
+ * Xem docs/exam-composition-redesign.md.
+ */
+enum ExamSectionMode {
+  STATIC
+  RANDOM_SUBJECT
+  RANDOM_CURATED
+  RANDOM_CHAPTER
+
+  @@map("exam_section_mode")
+}
+
 enum ExamDisplayMode {
   ONE_BY_ONE
   ALL_IN_ONE
@@ -67,6 +87,44 @@ enum ExamStatus {
   ARCHIVED
 
   @@map("exam_status")
+}
+
+/**
+ * Phase 5 — Quy trình duyệt đề (governance). State riêng với `ExamStatus`:
+ * - ExamStatus là trạng thái VẬN HÀNH (nháp / đã publish / lưu trữ)
+ * - ExamReviewState là trạng thái KIỂM DUYỆT (qua tổ trưởng / phòng đào tạo)
+ * Flow:
+ * DRAFT → IN_REVIEW → APPROVED → (publish) → ExamStatus.PUBLISHED
+ * ↓
+ * REJECTED → (về DRAFT để sửa) → IN_REVIEW → ...
+ * Đề chỉ publish được khi reviewState = APPROVED. Backfill: tất cả
+ * exam đang PUBLISHED → APPROVED (giữ behavior cũ); DRAFT → DRAFT.
+ */
+enum ExamReviewState {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  REJECTED
+
+  @@map("exam_review_state")
+}
+
+/**
+ * Phase 5 — Vòng đời câu hỏi. Tách khỏi Question.usageCount/correctRate
+ * (đó là metric); đây là state hành chính.
+ * DRAFT       — author mới soạn, đang chỉnh sửa, KHÔNG dùng cho đề mới
+ * IN_REVIEW   — đã submit, chờ tổ trưởng review
+ * APPROVED    — duyệt xong, dùng được trong đề mới
+ * RETIRED     — đã lộ / có lỗi → ngừng dùng cho đề mới (đề cũ giữ nguyên)
+ * Backfill: tất cả câu hỏi hiện có → APPROVED (giả định đã dùng được).
+ */
+enum QuestionLifecycleState {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  RETIRED
+
+  @@map("question_lifecycle_state")
 }
 
 enum ExamAttemptStatus {
@@ -112,9 +170,10 @@ enum ExamVisibility {
    */
   PRIVATE
   /**
-   * Cùng phòng ban thấy.
+   * Cùng khoá học thấy (đổi tên từ DEPARTMENT). Tên enum value cũ vẫn
+   * có thể tồn tại trong DB cho đến khi migration ALTER TYPE chạy.
    */
-  DEPARTMENT
+  COURSE
   /**
    * Mọi học viên thấy (admin/teacher set khi muốn share).
    */
@@ -132,26 +191,20 @@ enum ContestStatus {
 }
 
 /**
- * Phân loại phiên ôn luyện (khác đề thi).
- * Active values: TOPIC, WRONG_REVIEW, DAILY_QUEST.
- * Reserved values (no active code path; kept for safety / legacy rows):
- * - DIFFICULTY_LADDER — proposed lộ trình dễ→trung bình→khó (Phase 1 design,
- * never wired). Drop in a future migration after
- * confirming no rows reference it.
- * - CUSTOM            — replaced by TOPIC (createCustomSession was removed
- * in commit 3cb1416 — cleanup pass). Same drop note.
+ * Phân loại phiên ôn luyện.
+ * TOPIC        — Tự chọn topic ôn
+ * WRONG_REVIEW — Ôn lại câu user đã sai
+ * DAILY_QUEST  — Câu hỏi gắn với daily quest
+ * Reserved (deprecated, 0 rows in production): DIFFICULTY_LADDER, CUSTOM.
+ * Giữ trong enum để khớp DB; service không expose, không nhận giá trị mới.
  */
 enum PracticeMode {
   TOPIC
-  /**
-   * @deprecated never wired; reserve until a clean migration removes it
-   */
+  /// @deprecated never wired
   DIFFICULTY_LADDER
   WRONG_REVIEW
   DAILY_QUEST
-  /**
-   * @deprecated replaced by TOPIC; service method removed
-   */
+  /// @deprecated replaced by TOPIC
   CUSTOM
 
   @@map("practice_mode")
@@ -236,15 +289,70 @@ enum NotificationType {
   @@map("notification_type")
 }
 
-model Department {
-  id    String @id @default(uuid()) @db.Uuid
-  name  String @db.VarChar(255)
-  users User[]
+/**
+ * Course — chương trình học (đổi tên từ Department, "đơn vị/khoa").
+ * Một Course chứa nhiều Class (lớp/khoá học chạy ở các đợt khác nhau).
+ * User có thể được gán trực tiếp vào Course (courseId) hoặc vào Class
+ * cụ thể trong Course đó (classId — finer-grained, optional).
+ */
+model Course {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @db.VarChar(255)
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  examDepartments      ExamDepartment[]
-  examAttemptsSnapshot ExamAttempt[]    @relation("ExamAttemptDepartmentSnapshot")
+  users                User[]
+  classes              Class[]
+  examCourses          ExamCourse[]
+  examAttemptsSnapshot ExamAttempt[]          @relation("ExamAttemptCourseSnapshot")
+  assignments          ExamCourseAssignment[]
+  weeklyPlans          CourseWeeklyPlan[]
 
-  @@map("departments")
+  @@map("courses")
+}
+
+/**
+ * Class — lớp (kỳ học) thuộc một Course. Cùng curriculum nhưng chạy ở
+ * thời điểm khác nhau cho các nhóm học viên khác nhau (cohort).
+ */
+model Class {
+  id          String    @id @default(uuid()) @db.Uuid
+  courseId    String    @map("course_id") @db.Uuid
+  name        String    @db.VarChar(255)
+  description String?
+  startsAt    DateTime? @map("starts_at") @db.Timestamptz(6)
+  endsAt      DateTime? @map("ends_at") @db.Timestamptz(6)
+  status      String    @default("ACTIVE") @db.VarChar(32)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  course               Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  members              ClassMember[]
+  users                User[]        @relation("UserPrimaryClass")
+  examAttemptsSnapshot ExamAttempt[] @relation("ExamAttemptClassSnapshot")
+
+  @@index([courseId])
+  @@index([status])
+  @@map("classes")
+}
+
+/**
+ * ClassMember — pivot user ↔ class. Một user có thể là thành viên của
+ * nhiều class (xuyên suốt nhiều course), khác với `User.classId` chỉ
+ * giữ class "chính" hiện tại.
+ */
+model ClassMember {
+  classId  String   @map("class_id") @db.Uuid
+  userId   String   @map("user_id") @db.Uuid
+  joinedAt DateTime @default(now()) @map("joined_at") @db.Timestamptz(6)
+
+  class Class @relation(fields: [classId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([classId, userId])
+  @@index([userId])
+  @@map("class_members")
 }
 
 model User {
@@ -257,7 +365,16 @@ model User {
    * Legacy role enum (giữ để tương thích). RBAC mới dùng `userRoles`.
    */
   role         UserRole
-  departmentId String?    @map("department_id") @db.Uuid
+  /**
+   * Course mà user thuộc về (đổi từ `departmentId`). Cột DB cũng rename
+   * thành `course_id`. Là "khoá học chính" — coarse-grained membership.
+   */
+  courseId     String?    @map("course_id") @db.Uuid
+  /**
+   * Class mà user đang theo học (finer-grained — optional). Một user
+   * có thể không gắn class cụ thể nào, chỉ gắn course.
+   */
+  classId      String?    @map("class_id") @db.Uuid
   status       UserStatus @default(ACTIVE)
 
   // ── Hồ sơ cá nhân mở rộng ──────────────────────────────────────────────
@@ -275,6 +392,12 @@ model User {
 
   // ── Gamification (Phase 2) ─────────────────────────────────────────────
   /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
    * Tổng điểm kinh nghiệm tích luỹ (cộng dồn từ daily quest, ôn tập, etc).
    */
   totalXp        Int       @default(0) @map("total_xp")
@@ -293,6 +416,12 @@ model User {
 
   // ── Topic onboarding (Phase 3 — topic follow system) ──────────────────
   /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
    * True khi user đã hoàn tất bước chọn ≥3 chủ đề lần đầu. False = lần đăng
    * nhập kế tiếp sẽ bị redirect tới /onboarding/topics. Dùng flag riêng
    * thay vì derive `COUNT(UserTopicFollow) >= 3` để cho phép user về sau
@@ -303,29 +432,52 @@ model User {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  department           Department?           @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  userRoles            UserRoleLink[]
-  systemLogs           SystemLog[]
-  feedbacks            Feedback[]            @relation("FeedbackOwner")
-  feedbacksReplied     Feedback[]            @relation("FeedbackRepliedBy")
-  examsCreated         Exam[]                @relation("ExamCreatedBy")
-  contestsCreated      Contest[]             @relation("ContestCreatedBy")
-  contestRegistrations ContestRegistration[]
-  examAttempts         ExamAttempt[]
-  submissionFiles      SubmissionFile[]
-  media                Media[]
-  mediaFolders         MediaFolder[]
-  notifications        Notification[]
-  examBookmarks        ExamBookmark[]
-  practiceSessions     PracticeSession[]
-  questionMastery      UserQuestionMastery[]
-  tagMastery           UserTagMastery[]
-  dailyQuests          DailyQuest[]
-  topicFollows         UserTopicFollow[]
+  course                    Course?                @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  primaryClass              Class?                 @relation("UserPrimaryClass", fields: [classId], references: [id], onDelete: SetNull)
+  classMemberships          ClassMember[]
+  userRoles                 UserRoleLink[]
+  systemLogs                SystemLog[]
+  feedbacks                 Feedback[]             @relation("FeedbackOwner")
+  feedbacksReplied          Feedback[]             @relation("FeedbackRepliedBy")
+  examsCreated              Exam[]                 @relation("ExamCreatedBy")
+  examsReviewed             Exam[]                 @relation("ExamReviewedBy")
+  questionsReviewed         Question[]             @relation("QuestionReviewedBy")
+  contestsCreated           Contest[]              @relation("ContestCreatedBy")
+  contestRegistrations      ContestRegistration[]
+  examAttempts              ExamAttempt[]
+  examAttemptsGraded        ExamAttempt[]          @relation("ExamAttemptGradedBy")
+  courseAssignmentsAssigned ExamCourseAssignment[] @relation("ExamCourseAssignmentAssignedBy")
+  submissionFiles           SubmissionFile[]
+  media                     Media[]
+  mediaFolders              MediaFolder[]
+  notifications             Notification[]
+  examBookmarks             ExamBookmark[]
+  practiceSessions          PracticeSession[]
+  questionMastery           UserQuestionMastery[]
+  tagMastery                UserTagMastery[]
+  dailyQuests               DailyQuest[]
+  subjectFollows            UserSubjectFollow[]
+  refreshTokens             RefreshToken[]
 
-  @@index([departmentId])
+  @@index([courseId])
+  @@index([classId])
   @@index([role])
   @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  token     String    @unique @db.VarChar(512)
+  userId    String    @map("user_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
 }
 
 model Role {
@@ -397,6 +549,8 @@ model SystemLog {
   userId    String   @map("user_id") @db.Uuid
   action    String   @db.VarChar(100)
   endpoint  String   @db.VarChar(500)
+  /// Optional payload — used by config-change audit to capture before/after diff.
+  payload   Json?
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -438,9 +592,9 @@ model Feedback {
 }
 
 model Category {
-  id     String  @id @default(uuid()) @db.Uuid
-  name   String  @db.VarChar(255)
-  topics Topic[]
+  id       String    @id @default(uuid()) @db.Uuid
+  name     String    @db.VarChar(255)
+  subjects Subject[]
 
   @@map("categories")
 }
@@ -453,7 +607,7 @@ model Category {
  * - ARCHIVED : ẩn hoàn toàn + force-unfollow tất cả followers. Dùng cho topic
  * obsolete (vd "Excel 2003"). Không xoá data lịch sử.
  */
-enum TopicStatus {
+enum SubjectStatus {
   ACTIVE
   HIDDEN
   ARCHIVED
@@ -461,7 +615,14 @@ enum TopicStatus {
   @@map("topic_status")
 }
 
-model Topic {
+/**
+ * Subject (Môn học). DB table giữ tên `topics` để tương thích.
+ * Đổi semantic: trước đây Topic làm cả 2 việc "môn học" và "chương" —
+ * giờ Subject chỉ là "môn học" (cấp 1). Chương là model Chapter mới.
+ *
+ * @see docs/domain-model.md
+ */
+model Subject {
   id         String  @id @default(uuid()) @db.Uuid
   categoryId String  @map("category_id") @db.Uuid
   /**
@@ -472,6 +633,12 @@ model Topic {
 
   // ── Topic Follow System (Phase 1) ────────────────────────────────────
   /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
    * Slug cho URL `/learn/topics/[slug]`. Global unique, auto-suffix khi conflict.
    */
   slug          String?     @unique @db.VarChar(255)
@@ -484,29 +651,84 @@ model Topic {
    */
   imageUrl      String?     @map("image_url") @db.VarChar(500)
   /**
+   * Mã icon (theo catalog `frontend/{cms,website}/lib/topic-icons.ts`).
+   * Dùng làm ảnh đại diện inline (không cần upload). Admin chọn từ picker
+   * trong CMS. null = dùng emoji 📚 fallback.
+   * Ví dụ: "BookOutlined", "ReadOutlined", "ExperimentOutlined".
+   */
+  iconCode      String?     @map("icon_code") @db.VarChar(64)
+  /**
    * Cached counter để tránh COUNT() runtime mỗi request. Update qua atomic
    * increment/decrement trong cùng transaction follow/unfollow. Cron tuần
    * re-sync để tránh drift.
    */
-  followerCount Int         @default(0) @map("follower_count")
-  status        TopicStatus @default(ACTIVE)
-  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  followerCount Int           @default(0) @map("follower_count")
+  status        SubjectStatus @default(ACTIVE)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  category  Category          @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  questions Question[]
-  followers UserTopicFollow[]
+  category  Category            @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  // Phase 5b: relation `questions Question[]` đã remove. Câu hỏi thuộc Chapter;
+  // count qua chapters[].questions hoặc direct query với chapter.subjectId filter.
+  chapters  Chapter[]
+  followers UserSubjectFollow[]
 
-  // ── Exam ↔ Topic (Phase A) ─────────────────────────────────────────────
-  // Đề thi có "nhà chính" là topic này (NULL = đề tổng hợp / mix-content).
-  primaryExams   Exam[]          @relation("ExamPrimaryTopic")
-  // Cache phân bổ câu hỏi của topic này trên các đề (nguồn cho "đề liên quan").
-  examTopicStats ExamTopicStat[]
+  // ── Exam ↔ Subject (renamed from Topic) ───────────────────────────────
+  primaryExams     Exam[]            @relation("ExamPrimarySubject")
+  examSubjectStats ExamSubjectStat[]
+  randomSections   ExamSection[]     @relation("ExamSectionRandomSubject")
 
   @@index([categoryId])
-  @@index([status]) // public list filter status=ACTIVE
-  @@index([followerCount]) // sort explore page by popular
-  @@map("topics")
+  @@index([status])
+  @@index([followerCount])
+  @@map("topics") // KHÔNG đổi — giữ DB compatibility
+}
+
+/**
+ * Chương trong một Môn học. 1 Subject có nhiều Chapter.
+ * Mỗi Subject tự động có 1 chapter mặc định (is_default=true) để chứa câu
+ * hỏi chưa phân loại sau khi migrate từ Topic cũ.
+ *
+ * Question.chapterId là FK chính (Phase 4 SET NOT NULL).
+ * @see tasks/2026-05-16-content-taxonomy-subject-chapter/tech-design.md
+ */
+model Chapter {
+  id          String        @id @default(uuid()) @db.Uuid
+  subjectId   String        @map("subject_id") @db.Uuid
+  /** Mã chương (CH01, CH02, ...). NOT NULL — auto-gen nếu user blank. Unique trong subject. */
+  code        String        @db.VarChar(32)
+  name        String        @db.VarChar(255)
+  description String?       @db.Text
+  /** Ordering trong UI list. Default 0 = chưa sắp xếp. */
+  orderIndex  Int           @default(0) @map("order_index")
+  /**
+   * True = chapter "Chưa phân loại" auto-tạo cho mỗi Subject.
+   * Invariant: tối đa 1 default chapter per subject (enforced bằng partial unique index — raw SQL).
+   */
+  isDefault   Boolean       @default(false) @map("is_default")
+  status      ChapterStatus @default(ACTIVE)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  subject   Subject    @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  questions Question[]
+
+  // ── Exam composition ────────────────────────────────────────────────
+  randomSections   ExamSection[]     @relation("ExamSectionRandomChapter")
+  examChapterStats ExamChapterStat[]
+
+  @@unique([subjectId, code])
+  @@index([subjectId, status])
+  @@index([subjectId, orderIndex])
+  @@map("chapters")
+}
+
+enum ChapterStatus {
+  ACTIVE
+  HIDDEN
+  ARCHIVED
+
+  @@map("chapter_status")
 }
 
 /**
@@ -517,23 +739,23 @@ model Topic {
  * - Topic xoá → tất cả follow bị xoá (Topic onDelete: Cascade)
  * (Topic.questions vẫn Restrict — không cho xoá nếu còn câu hỏi)
  */
-model UserTopicFollow {
+model UserSubjectFollow {
   userId    String   @map("user_id") @db.Uuid
-  topicId   String   @map("topic_id") @db.Uuid
+  subjectId String   @map("topic_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  topic Topic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
 
-  @@id([userId, topicId])
-  @@index([userId]) // "topics I follow"
-  @@index([topicId]) // "users following this topic"
+  @@id([userId, subjectId])
+  @@index([userId])
+  @@index([subjectId])
   @@map("user_topic_follows")
 }
 
 model Tag {
-  id           String        @id @default(uuid()) @db.Uuid
-  name         String        @unique @db.VarChar(100)
+  id           String           @id @default(uuid()) @db.Uuid
+  name         String           @unique @db.VarChar(100)
   questionTags QuestionTag[]
   userMastery  UserTagMastery[]
 
@@ -565,7 +787,12 @@ model UserTagMastery {
 model Question {
   id               String             @id @default(uuid()) @db.Uuid
   type             QuestionType
-  topicId          String             @map("topic_id") @db.Uuid
+  /**
+   * Chapter chứa câu hỏi — SINGLE SOURCE OF TRUTH cho phân loại.
+   * Subject derive qua `chapter.subject` chain. NOT NULL từ Phase 4.
+   * Phase 5b (2026-05-17): `topicId` column đã DROP — chỉ còn chapter chain.
+   */
+  chapterId        String             @map("chapter_id") @db.Uuid
   content          String
   /**
    * Mã câu theo nguồn import (ví dụ PAR001). Optional nhưng nếu có thì phải duy nhất trong hệ thống.
@@ -580,24 +807,68 @@ model Question {
   options          Json?              @db.JsonB
   correctAnswer    Json?              @map("correct_answer") @db.JsonB
   sampleAnswer     String?            @map("sample_answer")
+  /**
+   * Rubric chấm câu tự luận — JSON mảng tiêu chí:
+   * [{ criterion: string, weight: number, description?: string }]
+   * Tổng weight nên = 1.0 (hoặc 100). AI dùng field này để chấm điểm.
+   */
+  gradingRubric    Json?              @map("grading_rubric") @db.JsonB
   explanation      String?
   usageCount       Int                @default(0) @map("usage_count")
   correctRate      Decimal?           @map("correct_rate") @db.Decimal(5, 4)
-  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  topic                    Topic                     @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  // ── Phase 5 — Question lifecycle (governance) ──────────────────────────
+  /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * Vòng đời câu hỏi. Backfill toàn bộ existing → APPROVED để không phá đề cũ.
+   * Tham khảo `QuestionLifecycleState` enum cho semantics từng state.
+   */
+  lifecycleState QuestionLifecycleState @default(DRAFT) @map("lifecycle_state")
+  /**
+   * Người gần nhất chuyển state (ai approve/reject/retire). Audit trail.
+   */
+  reviewedById   String?                @map("reviewed_by") @db.Uuid
+  reviewedAt     DateTime?              @map("reviewed_at") @db.Timestamptz(6)
+  /**
+   * Comment khi reject về DRAFT. Tổ trưởng nhập lý do, author đọc + sửa.
+   */
+  reviewComment  String?                @map("review_comment")
+
+  // ── Phase 6 — Anti-cheat ───────────────────────────────────────────────
+  /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * Nếu true, options A/B/C/D được random thứ tự khi học viên thi.
+   * Default true (an toàn cho hầu hết câu); admin tắt cho câu có context
+   * như "câu thứ ba dưới đây..." (option vị trí có ý nghĩa).
+   */
+  shuffleOptions Boolean @default(true) @map("shuffle_options")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  chapter                  Chapter                   @relation(fields: [chapterId], references: [id], onDelete: Restrict)
+  reviewedBy               User?                     @relation("QuestionReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
   questionTags             QuestionTag[]
   examQuestions            ExamQuestion[]
-  examQuestionGroupMembers ExamQuestionGroupMember[]
   examAttemptQuestions     ExamAttemptQuestion[]
   attemptDetails           AttemptDetail[]
   submissionFiles          SubmissionFile[]
   practiceSessionQuestions PracticeSessionQuestion[]
   userMastery              UserQuestionMastery[]
 
-  @@index([topicId])
+  @@index([chapterId])
   @@index([type])
+  @@index([lifecycleState])
   @@map("questions")
 }
 
@@ -614,48 +885,88 @@ model QuestionTag {
 }
 
 model Exam {
-  id                       String          @id @default(uuid()) @db.Uuid
-  title                    String          @db.VarChar(500)
-  instruction              String?
+  id                 String          @id @default(uuid()) @db.Uuid
+  title              String          @db.VarChar(500)
+  instruction        String?
   /**
    * Phân loại đề theo mục đích (ôn luyện / thi thử / cuộc thi).
    */
-  type                     ExamType        @default(PRACTICE)
-  timeLimitMins            Int?            @map("time_limit_mins")
+  type               ExamType        @default(PRACTICE)
+  timeLimitMins      Int?            @map("time_limit_mins")
   /**
    * null = không giới hạn số lượt / user
    */
-  maxAttemptsPerUser       Int?            @map("max_attempts_per_user")
+  maxAttemptsPerUser Int?            @map("max_attempts_per_user")
   /**
    * Cửa sổ cho phép bắt đầu lượt mới (null = không giới hạn)
    */
-  availableFrom            DateTime?       @map("available_from") @db.Timestamptz(6)
-  availableUntil           DateTime?       @map("available_until") @db.Timestamptz(6)
-  isDynamic                Boolean         @default(false) @map("is_dynamic")
-  matrixConfig             Json?           @map("matrix_config") @db.JsonB
-  displayMode              ExamDisplayMode @default(ONE_BY_ONE) @map("display_mode")
-  status                   ExamStatus      @default(DRAFT)
+  availableFrom      DateTime?       @map("available_from") @db.Timestamptz(6)
+  availableUntil     DateTime?       @map("available_until") @db.Timestamptz(6)
+  // Phase X — `isDynamic` + `matrixConfig` columns dropped via migration
+  // 20260430_phaseX_drop_legacy_exam_composition. Section + Mode replaces them.
+  displayMode        ExamDisplayMode @default(ONE_BY_ONE) @map("display_mode")
+  status             ExamStatus      @default(DRAFT)
+
+  // ── Phase 5 — Quy trình duyệt đề (governance) ───────────────────────
+  /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * Trạng thái duyệt đề. Tách khỏi `status` để rõ 2 axis:
+   * status      → vận hành (DRAFT/PUBLISHED/ARCHIVED)
+   * reviewState → kiểm duyệt (DRAFT/IN_REVIEW/APPROVED/REJECTED)
+   * Đề chỉ chuyển status → PUBLISHED khi reviewState = APPROVED.
+   * Backfill: đề đang PUBLISHED → reviewState = APPROVED (giả định đã duyệt).
+   */
+  reviewState   ExamReviewState @default(DRAFT) @map("review_state")
+  /**
+   * Người duyệt gần nhất + thời điểm. Audit.
+   */
+  reviewedById  String?         @map("reviewed_by") @db.Uuid
+  reviewedAt    DateTime?       @map("reviewed_at") @db.Timestamptz(6)
+  /**
+   * Comment khi reject. Author đọc + sửa rồi resubmit.
+   */
+  reviewComment String?         @map("review_comment")
+
   /**
    * Cho phép hiện đáp án đúng + giải thích sau khi học viên nộp bài.
    * `true` (mặc định): hiện ngay sau nộp.
    * `false`: ẩn hoàn toàn (trừ khi `revealAnswersAt` đã qua).
    */
-  revealAnswersAfterSubmit Boolean         @default(true) @map("reveal_answers_after_submit")
+  revealAnswersAfterSubmit Boolean        @default(true) @map("reveal_answers_after_submit")
+  /**
+   * AI tự động chấm các câu tự luận (ESSAY) sau khi học viên nộp bài.
+   * Khi true: backend gọi AiGradingService.gradeAttemptEssays() ngay sau submit,
+   * dùng provider mặc định trong AppSetting `ai_grading_config`.
+   * Yêu cầu: câu hỏi có sampleAnswer hoặc gradingRubric, và đã cấu hình API key.
+   */
+  aiAutoGradeEssay         Boolean        @default(false) @map("ai_auto_grade_essay")
+  /**
+   * Theme preset key cho màn làm bài (gradient + accent color).
+   * NULL = dùng default (slate calm). Giá trị hợp lệ: 'slate' | 'ocean' | 'forest'
+   * | 'sunset' | 'royal' | 'ruby' | 'emerald' | 'mono'.
+   * Frontend resolve key → CSS gradient qua util `lib/exam-theme-presets.ts`.
+   */
+  themePreset              String?        @map("theme_preset") @db.VarChar(32)
   /**
    * Thời điểm bắt đầu cho phép xem đáp án (null = không bao giờ nếu reveal=false).
    */
-  revealAnswersAt          DateTime?       @map("reveal_answers_at") @db.Timestamptz(6)
+  revealAnswersAt          DateTime?      @map("reveal_answers_at") @db.Timestamptz(6)
   /**
    * Phạm vi hiển thị (Phase 3 — chủ yếu cho USER_CUSTOM).
    * - PRIVATE: chỉ creator thấy ở `/learn/my-exams`
-   * - DEPARTMENT: cùng phòng ban thấy
+   * - COURSE: cùng khoá học thấy (đổi tên từ DEPARTMENT)
    * - PUBLIC: mọi học viên thấy
    * Mặc định: PUBLIC (giữ tương thích với đề admin/teacher cũ).
    */
-  visibility               ExamVisibility  @default(PUBLIC)
-  createdById              String          @map("created_by") @db.Uuid
-  createdAt                DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  visibility               ExamVisibility @default(PUBLIC)
+  createdById              String         @map("created_by") @db.Uuid
+  createdAt                DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   /**
    * ID Cuộc thi sở hữu đề này (internal). Khi set, đề này là *kho câu hỏi*
@@ -666,6 +977,12 @@ model Exam {
 
   // ── Exam ↔ Topic (Phase A) ─────────────────────────────────────────────
   /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
    * Topic "nhà chính" của đề — dùng để điều hướng, breadcrumb, và mục
    * "Đề thi của chủ đề" trên trang topic detail.
    * NULL = đề tổng hợp (mix-content) — không có topic chiếm ≥ 40% câu hỏi
@@ -673,24 +990,28 @@ model Exam {
    * Auto-derived khi publish (xem ExamTopicStatsService.recompute).
    * Restrict on delete: topic không thể xoá khi vẫn là primary của đề nào.
    */
-  primaryTopicId String? @map("primary_topic_id") @db.Uuid
+  primarySubjectId String? @map("primary_topic_id") @db.Uuid
 
-  createdBy       User             @relation("ExamCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  contest         Contest?         @relation("ContestInternalExam", fields: [contestId], references: [id], onDelete: Cascade)
-  primaryTopic    Topic?           @relation("ExamPrimaryTopic", fields: [primaryTopicId], references: [id], onDelete: Restrict)
-  sections        ExamSection[]
-  examQuestions   ExamQuestion[]
-  attempts        ExamAttempt[]
-  examDepartments ExamDepartment[]
-  bookmarks       ExamBookmark[]
-  topicStats      ExamTopicStat[]
+  createdBy         User                   @relation("ExamCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  reviewedBy        User?                  @relation("ExamReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  contest           Contest?               @relation("ContestInternalExam", fields: [contestId], references: [id], onDelete: Cascade)
+  primarySubject    Subject?               @relation("ExamPrimarySubject", fields: [primarySubjectId], references: [id], onDelete: Restrict)
+  sections          ExamSection[]
+  examQuestions     ExamQuestion[]
+  attempts          ExamAttempt[]
+  examCourses       ExamCourse[]
+  bookmarks         ExamBookmark[]
+  subjectStats      ExamSubjectStat[]
+  chapterStats      ExamChapterStat[]
+  courseAssignments ExamCourseAssignment[]
 
   @@index([createdById])
   @@index([status])
   @@index([type])
   @@index([availableFrom])
   @@index([availableUntil])
-  @@index([primaryTopicId]) // topic-page "Đề chính" lookup
+  @@index([primarySubjectId]) // subject-page "Đề chính" lookup
+  @@index([reviewState]) // admin queue "đề chờ duyệt"
   @@map("exams")
 }
 
@@ -698,35 +1019,52 @@ model Exam {
  * Cache phân bổ câu hỏi của một đề theo từng Topic — materialized view
  * tính từ ExamQuestion → Question.topicId (cộng với thành viên của
  * ExamQuestionGroup nếu slot là pool random).
- *
  * Dùng để:
- *   1. Trang topic detail: liệt kê "đề liên quan" (sharePct ≥ ngưỡng).
- *   2. Auto-pick `Exam.primaryTopicId` khi publish (top topic ≥ 40%).
- *   3. Hiển thị chip phân bổ "Tiếng Anh 60% · CNTT 40%" trên ExamCard.
- *
+ * 1. Trang topic detail: liệt kê "đề liên quan" (sharePct ≥ ngưỡng).
+ * 2. Auto-pick `Exam.primaryTopicId` khi publish (top topic ≥ 40%).
+ * 3. Hiển thị chip phân bổ "Tiếng Anh 60% · CNTT 40%" trên ExamCard.
  * Refresh khi:
- *   - Đề chuyển trạng thái (DRAFT ↔ PUBLISHED).
- *   - Thêm/xoá ExamQuestion hoặc ExamQuestionGroupMember.
- *   - Một câu hỏi đổi topicId.
- *   - Job cron nightly (an toàn — idempotent).
- *
+ * - Đề chuyển trạng thái (DRAFT ↔ PUBLISHED).
+ * - Thêm/xoá ExamQuestion hoặc ExamQuestionGroupMember.
+ * - Một câu hỏi đổi topicId.
+ * - Job cron nightly (an toàn — idempotent).
  * `sharePct` được lưu sẵn để tránh tính lại khi query topic page.
  * `computedAt` giúp debug khi nghi ngờ drift.
  */
-model ExamTopicStat {
+model ExamSubjectStat {
   examId        String   @map("exam_id") @db.Uuid
-  topicId       String   @map("topic_id") @db.Uuid
+  subjectId     String   @map("topic_id") @db.Uuid
   questionCount Int      @map("question_count")
   sharePct      Decimal  @map("share_pct") @db.Decimal(5, 2) // 0.00–100.00
   computedAt    DateTime @default(now()) @map("computed_at") @db.Timestamptz(6)
 
-  exam  Exam  @relation(fields: [examId], references: [id], onDelete: Cascade)
-  topic Topic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  exam    Exam    @relation(fields: [examId], references: [id], onDelete: Cascade)
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
 
-  @@id([examId, topicId])
-  @@index([topicId, sharePct(sort: Desc)]) // topic-page "đề liên quan" sort
+  @@id([examId, subjectId])
+  @@index([subjectId, sharePct(sort: Desc)]) // subject-page "đề liên quan" sort
   @@index([examId])
-  @@map("exam_topic_stats")
+  @@map("exam_topic_stats") // KHÔNG đổi DB table
+}
+
+/**
+ * Cache phân bổ câu hỏi của một đề theo từng Chapter — material analog với ExamSubjectStat.
+ * Recompute hooks tương tự khi: exam publish, đổi ExamSection, di chuyển question giữa chapters.
+ */
+model ExamChapterStat {
+  examId        String   @map("exam_id") @db.Uuid
+  chapterId     String   @map("chapter_id") @db.Uuid
+  questionCount Int      @map("question_count")
+  sharePct      Decimal  @map("share_pct") @db.Decimal(5, 2)
+  computedAt    DateTime @default(now()) @map("computed_at") @db.Timestamptz(6)
+
+  exam    Exam    @relation(fields: [examId], references: [id], onDelete: Cascade)
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@id([examId, chapterId])
+  @@index([chapterId, sharePct(sort: Desc)])
+  @@index([examId])
+  @@map("exam_chapter_stats")
 }
 
 /**
@@ -749,18 +1087,134 @@ model ExamBookmark {
 }
 
 /**
- * Đề thi áp dụng cho nhiều đơn vị. Rỗng = mọi đơn vị (và user chưa gán đơn vị vẫn thấy đề “mở”).
+ * Đề thi áp dụng cho nhiều khoá học. Rỗng = mọi khoá (và user chưa gán
+ * khoá vẫn thấy đề "mở"). Đổi tên từ `ExamDepartment` (cũ).
  */
-model ExamDepartment {
-  examId       String @map("exam_id") @db.Uuid
-  departmentId String @map("department_id") @db.Uuid
+model ExamCourse {
+  examId   String @map("exam_id") @db.Uuid
+  courseId String @map("course_id") @db.Uuid
 
-  exam       Exam       @relation(fields: [examId], references: [id], onDelete: Cascade)
-  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  exam   Exam   @relation(fields: [examId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
-  @@id([examId, departmentId])
-  @@index([departmentId])
-  @@map("exam_departments")
+  @@id([examId, courseId])
+  @@index([courseId])
+  @@map("exam_courses")
+}
+
+/**
+ * Loại giao đề cho lớp:
+ * - ASSIGNMENT: bài giao có deadline, có thể bắt buộc.
+ * - WEEKLY_PLAN: mục trong lộ trình tuần (gắn với ClassWeeklyPlan qua weekNumber).
+ * - PRACTICE_POOL: đề ôn tập tự chọn trong pool của lớp.
+ * - MOCK_SET: đề thi thử có lịch mở/đóng cho cả lớp.
+ */
+enum CourseAssignmentType {
+  ASSIGNMENT
+  WEEKLY_PLAN
+  PRACTICE_POOL
+  MOCK_SET
+
+  @@map("course_assignment_type")
+}
+
+/**
+ * Mode lịch của assignment:
+ * - ABSOLUTE: dùng startsAt/endsAt — mọi lớp trong khoá cùng deadline
+ * (vd: kỳ thi định kỳ chung, mock cuối khoá).
+ * - RELATIVE: dùng offsetStartDays/offsetEndDays — deadline = Class.startsAt + offset
+ * (vd: bài tập tuần — lớp khai giảng tháng 5 vs tháng 9 sẽ có deadline khác).
+ * - NONE: không có lịch (vd: PRACTICE_POOL — học viên tự chọn làm bất kỳ lúc).
+ */
+enum AssignmentScheduleMode {
+  ABSOLUTE
+  RELATIVE
+  NONE
+
+  @@map("assignment_schedule_mode")
+}
+
+/**
+ * Gán đề thi cho KHOÁ HỌC theo nhiều mục đích (assignment có deadline, lộ
+ * trình tuần, pool ôn tập, bộ đề mock). Một entity gộp 4 use case để
+ * tránh table-fragmentation; phân biệt qua field `type`.
+ * Tất cả các lớp (cohort) trong khoá đều inherit nội dung này. Lịch trình
+ * có thể tuyệt đối (ABSOLUTE) hoặc tương đối theo Class.startsAt (RELATIVE).
+ */
+model ExamCourseAssignment {
+  id         String               @id @default(uuid()) @db.Uuid
+  courseId   String               @map("course_id") @db.Uuid
+  examId     String               @map("exam_id") @db.Uuid
+  type       CourseAssignmentType
+  /**
+   * Override tên hiển thị (vd: "Bài tập tuần 3"). Nếu null → dùng exam.title.
+   */
+  title      String?              @db.VarChar(500)
+  isRequired Boolean              @default(false) @map("is_required")
+
+  // ── Lịch trình ──────────────────────────────────────────────────────────
+  scheduleMode    AssignmentScheduleMode @default(NONE) @map("schedule_mode")
+  /**
+   * Mode=ABSOLUTE: thời điểm mở. Null = mở ngay khi tạo.
+   */
+  startsAt        DateTime?              @map("starts_at") @db.Timestamptz(6)
+  /**
+   * Mode=ABSOLUTE: hạn / đóng. Null = không có hạn.
+   */
+  endsAt          DateTime?              @map("ends_at") @db.Timestamptz(6)
+  /**
+   * Mode=RELATIVE: số ngày tính từ Class.startsAt cho thời điểm mở.
+   * 0 = ngày khai giảng, 7 = một tuần sau.
+   */
+  offsetStartDays Int?                   @map("offset_start_days")
+  /**
+   * Mode=RELATIVE: số ngày deadline tính từ Class.startsAt.
+   */
+  offsetEndDays   Int?                   @map("offset_end_days")
+
+  weekNumber Int?     @map("week_number")
+  orderIndex Int      @default(0) @map("order_index")
+  note       String?
+  assignedBy String   @map("assigned_by") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+
+  course         Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  exam           Exam   @relation(fields: [examId], references: [id], onDelete: Cascade)
+  assignedByUser User   @relation("ExamCourseAssignmentAssignedBy", fields: [assignedBy], references: [id], onDelete: Restrict)
+
+  @@index([courseId, type])
+  @@index([endsAt])
+  @@index([examId])
+  @@index([courseId, weekNumber])
+  @@map("exam_course_assignments")
+}
+
+/**
+ * Metadata cho 1 tuần trong lộ trình của KHOÁ. Các ExamCourseAssignment
+ * type=WEEKLY_PLAN cùng (courseId, weekNumber) sẽ là nội dung của tuần đó.
+ * Default scheduleMode=RELATIVE: tuần 1 bắt đầu từ ngày khai giảng của
+ * mỗi lớp (lớp tháng 5 vs tháng 9 sẽ thấy tuần 1 ở ngày khác nhau).
+ * Nếu khoá có lịch cứng cho mọi lớp thì dùng ABSOLUTE với startsAt/endsAt.
+ */
+model CourseWeeklyPlan {
+  id              String                 @id @default(uuid()) @db.Uuid
+  courseId        String                 @map("course_id") @db.Uuid
+  weekNumber      Int                    @map("week_number")
+  title           String                 @db.VarChar(255)
+  description     String?
+  scheduleMode    AssignmentScheduleMode @default(RELATIVE) @map("schedule_mode")
+  startsAt        DateTime?              @map("starts_at") @db.Timestamptz(6)
+  endsAt          DateTime?              @map("ends_at") @db.Timestamptz(6)
+  offsetStartDays Int?                   @map("offset_start_days")
+  offsetEndDays   Int?                   @map("offset_end_days")
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, weekNumber])
+  @@index([courseId])
+  @@map("course_weekly_plans")
 }
 
 model ExamSection {
@@ -773,40 +1227,69 @@ model ExamSection {
   timeLimitMins Int?     @map("time_limit_mins")
   maxScore      Decimal? @map("max_score") @db.Decimal(10, 2)
 
-  exam               Exam                @relation(fields: [examId], references: [id], onDelete: Cascade)
-  examQuestions      ExamQuestion[]
-  examQuestionGroups ExamQuestionGroup[]
+  // ── Exam Composition Redesign — mode + per-mode config ───────────────
+  /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * Mode quyết định câu hỏi đến từ đâu. Default STATIC để giữ behavior cũ
+   * cho mọi section đang tồn tại (backfill = STATIC, shuffleOrder = false).
+   */
+  mode ExamSectionMode @default(STATIC)
+
+  /**
+   * STATIC + RANDOM_CURATED dùng chung bảng ExamQuestion (questionId list):
+   * STATIC          → render toàn bộ ExamQuestion theo orderIndex
+   * RANDOM_CURATED  → ExamQuestion là candidate pool; sample `pickCount` khi attempt start
+   * RANDOM_TOPIC    → KHÔNG dùng ExamQuestion lúc soạn; sample dynamic từ ngân hàng
+   * pickCount chỉ dùng khi mode = RANDOM_CURATED. NULL ở các mode khác.
+   * shuffleOrder áp dụng cho cả STATIC (trộn câu) và CURATED (auto-true).
+   */
+  pickCount    Int?    @map("pick_count")
+  shuffleOrder Boolean @default(false) @map("shuffle_order")
+
+  /**
+   * RANDOM_TOPIC config — chỉ có giá trị khi mode = RANDOM_TOPIC.
+   * randomTopicId  — REQUIRED (publish blocked nếu null)
+   * randomType     — optional filter (vd chỉ MCQ)
+   * randomCount    — REQUIRED số câu sample
+   * Topic relation onDelete: Restrict — không cho xoá topic đang được section dùng.
+   */
+  randomSubjectId String?       @map("random_topic_id") @db.Uuid // Cột DB giữ tên
+  /** RANDOM_CHAPTER config — chỉ có giá trị khi mode = RANDOM_CHAPTER */
+  randomChapterId String?       @map("random_chapter_id") @db.Uuid
+  randomType      QuestionType? @map("random_type")
+  randomCount     Int?          @map("random_count")
+  randomSubject   Subject?      @relation("ExamSectionRandomSubject", fields: [randomSubjectId], references: [id], onDelete: Restrict)
+  randomChapter   Chapter?      @relation("ExamSectionRandomChapter", fields: [randomChapterId], references: [id], onDelete: Restrict)
+
+  /**
+   * Phân bổ độ khó — áp dụng cho CẢ RANDOM_TOPIC và RANDOM_CURATED.
+   * null  → không phân bổ; sample random toàn pool (default)
+   * set   → object { EASY, MEDIUM, HARD: number }; tổng phải khớp randomCount/pickCount
+   * Lưu Json để khớp pattern PracticeSession.difficultyMix hiện có.
+   */
+  difficultyMix Json? @map("difficulty_mix") @db.JsonB
+
+  exam                 Exam                  @relation(fields: [examId], references: [id], onDelete: Cascade)
+  examQuestions        ExamQuestion[]
+  examAttemptQuestions ExamAttemptQuestion[]
+  // Phase X — `examQuestionGroups` relation removed (pool model retired).
 
   @@unique([examId, orderIndex])
   @@index([examId])
+  @@index([mode]) // filter "show me TOPIC sections" admin UI
+  @@index([randomSubjectId])
+  @@index([randomChapterId])
   @@map("exam_sections")
 }
 
-model ExamQuestionGroup {
-  id        String @id @default(uuid()) @db.Uuid
-  sectionId String @map("section_id") @db.Uuid
-  code      String @db.VarChar(50)
-  pickCount Int    @default(1) @map("pick_count")
-
-  section   ExamSection               @relation(fields: [sectionId], references: [id], onDelete: Cascade)
-  members   ExamQuestionGroupMember[]
-  examSlots ExamQuestion[]
-
-  @@index([sectionId])
-  @@map("exam_question_groups")
-}
-
-model ExamQuestionGroupMember {
-  groupId    String @map("group_id") @db.Uuid
-  questionId String @map("question_id") @db.Uuid
-
-  group    ExamQuestionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  question Question          @relation(fields: [questionId], references: [id], onDelete: Cascade)
-
-  @@id([groupId, questionId])
-  @@index([questionId])
-  @@map("exam_question_group_members")
-}
+// Phase X — Pool group models (ExamQuestionGroup + ExamQuestionGroupMember)
+// dropped via migration. Mode RANDOM_CURATED replaces functionality:
+// section.questionIds[] = pool candidates, section.pickCount = pull per attempt.
 
 model ExamQuestion {
   id         String  @id @default(uuid()) @db.Uuid
@@ -815,46 +1298,62 @@ model ExamQuestion {
   questionId String? @map("question_id") @db.Uuid
   orderIndex Int     @map("order_index")
   points     Decimal @db.Decimal(10, 4)
-  snapshot   Json?   @db.JsonB
-  groupId    String? @map("group_id") @db.Uuid
+  // Phase X — `snapshot` + `groupId` columns dropped (never used / pool retired).
 
-  exam     Exam               @relation(fields: [examId], references: [id], onDelete: Cascade)
-  section  ExamSection        @relation(fields: [sectionId], references: [id], onDelete: Cascade)
-  question Question?          @relation(fields: [questionId], references: [id], onDelete: Restrict)
-  group    ExamQuestionGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  exam     Exam        @relation(fields: [examId], references: [id], onDelete: Cascade)
+  section  ExamSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  question Question?   @relation(fields: [questionId], references: [id], onDelete: Restrict)
 
   examAttemptQuestions ExamAttemptQuestion[]
 
   @@index([examId])
   @@index([sectionId])
   @@index([questionId])
-  @@index([groupId])
   @@map("exam_questions")
 }
 
 model ExamAttempt {
-  id                    String            @id @default(uuid()) @db.Uuid
-  userId                String            @map("user_id") @db.Uuid
-  examId                String            @map("exam_id") @db.Uuid
-  status                ExamAttemptStatus @default(IN_PROGRESS)
-  answersState          Json              @default("{}") @map("answers_state") @db.JsonB
-  totalScore            Decimal?          @map("total_score") @db.Decimal(10, 4)
-  startTime             DateTime          @default(now()) @map("start_time") @db.Timestamptz(6)
-  endTime               DateTime?         @map("end_time") @db.Timestamptz(6)
+  id                String            @id @default(uuid()) @db.Uuid
+  userId            String            @map("user_id") @db.Uuid
+  examId            String            @map("exam_id") @db.Uuid
+  status            ExamAttemptStatus @default(IN_PROGRESS)
+  answersState      Json              @default("{}") @map("answers_state") @db.JsonB
+  totalScore        Decimal?          @map("total_score") @db.Decimal(10, 4)
+  startTime         DateTime          @default(now()) @map("start_time") @db.Timestamptz(6)
+  endTime           DateTime?         @map("end_time") @db.Timestamptz(6)
   /**
-   * Snapshot đơn vị của user tại thời điểm bắt đầu lượt (thống kê theo phòng ban ổn định).
+   * Snapshot khoá học của user tại thời điểm bắt đầu lượt (thống kê theo
+   * khoá ổn định). Đổi tên từ `departmentIdAtAttempt`.
    */
-  departmentIdAtAttempt String?           @map("department_id_at_attempt") @db.Uuid
+  courseIdAtAttempt String?           @map("course_id_at_attempt") @db.Uuid
+  /**
+   * Snapshot lớp học (finer-grained — optional). Null nếu user không
+   * gắn class cụ thể tại thời điểm thi.
+   */
+  classIdAtAttempt  String?           @map("class_id_at_attempt") @db.Uuid
   /**
    * Lượt thi "thử nghiệm" do giáo viên/admin chạy để kiểm tra đề. Loại
    * khỏi thống kê (BXH, completedAttempts, results-summary). STUDENT
    * không bao giờ có attempt với cờ này.
    */
-  isPreview             Boolean           @default(false) @map("is_preview")
+  isPreview         Boolean           @default(false) @map("is_preview")
+  /**
+   * Nhận xét chung của giáo viên về cả lượt thi (khác `teacherComment` per-câu).
+   * Hiển thị cho học viên ở trang kết quả như một feedback tổng hợp.
+   */
+  teacherFeedback   String?           @map("teacher_feedback")
+  /**
+   * Audit chấm điểm: ai chấm, chấm khi nào (set khi gradeAttempt thành công).
+   * Cho phép phân biệt bài đã chấm với bài tự động COMPLETED (MC).
+   */
+  gradedById        String?           @map("graded_by") @db.Uuid
+  gradedAt          DateTime?         @map("graded_at") @db.Timestamptz(6)
 
   user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   exam                 Exam                  @relation(fields: [examId], references: [id], onDelete: Restrict)
-  departmentAtAttempt  Department?           @relation("ExamAttemptDepartmentSnapshot", fields: [departmentIdAtAttempt], references: [id], onDelete: SetNull)
+  courseAtAttempt      Course?               @relation("ExamAttemptCourseSnapshot", fields: [courseIdAtAttempt], references: [id], onDelete: SetNull)
+  classAtAttempt       Class?                @relation("ExamAttemptClassSnapshot", fields: [classIdAtAttempt], references: [id], onDelete: SetNull)
+  gradedBy             User?                 @relation("ExamAttemptGradedBy", fields: [gradedById], references: [id], onDelete: SetNull)
   examAttemptQuestions ExamAttemptQuestion[]
   attemptDetails       AttemptDetail[]
   submissionFiles      SubmissionFile[]
@@ -862,8 +1361,10 @@ model ExamAttempt {
   @@index([userId])
   @@index([examId])
   @@index([status])
-  @@index([departmentIdAtAttempt])
+  @@index([courseIdAtAttempt])
+  @@index([classIdAtAttempt])
   @@index([isPreview])
+  @@index([gradedById, gradedAt(sort: Desc)])
   @@map("exam_attempts")
 }
 
@@ -871,19 +1372,48 @@ model ExamAttemptQuestion {
   id             String  @id @default(uuid()) @db.Uuid
   attemptId      String  @map("attempt_id") @db.Uuid
   examQuestionId String? @map("exam_question_id") @db.Uuid
+  /**
+   * Section nguyên gốc tại thời điểm sample. Cần thiết vì RANDOM_TOPIC /
+   * RANDOM_CURATED không tạo ExamQuestion slot — section sẽ "mất" nếu chỉ
+   * dựa vào examQuestion.section. Set ngay trong start() khi materialize.
+   * Nullable cho legacy data trước migration; FE fall back về
+   * examQuestion?.section khi null.
+   */
+  sectionId      String? @map("section_id") @db.Uuid
   questionId     String  @map("question_id") @db.Uuid
   orderIndex     Int     @map("order_index")
   snapshot       Json?   @db.JsonB
   points         Decimal @db.Decimal(10, 4)
 
+  // ── Phase 6 — Anti-cheat: option shuffle ─────────────────────────────
+  /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * Permutation của options A/B/C/D cho lượt thi này.
+   * null  → giữ thứ tự gốc (Question.shuffleOptions = false)
+   * array → mảng index 0-based vào `snapshot.options`
+   * Vd snapshot.options = ['A','B','C','D'] và optionOrder = [2,0,3,1]
+   * → học viên thấy: ['C','A','D','B']
+   * Lưu trên ExamAttemptQuestion (không trên ExamAttempt) vì:
+   * - mỗi câu có order riêng → flexible
+   * - chấm bài cần optionOrder để map answer → option gốc
+   */
+  optionOrder Json? @map("option_order") @db.JsonB
+
   attempt        ExamAttempt     @relation(fields: [attemptId], references: [id], onDelete: Cascade)
   examQuestion   ExamQuestion?   @relation(fields: [examQuestionId], references: [id], onDelete: SetNull)
+  section        ExamSection?    @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   question       Question        @relation(fields: [questionId], references: [id], onDelete: Restrict)
   attemptDetails AttemptDetail[]
 
   @@index([attemptId])
   @@index([questionId])
   @@index([examQuestionId])
+  @@index([sectionId])
   @@map("exam_attempt_questions")
 }
 
@@ -902,9 +1432,16 @@ model PracticeSession {
   userId         String                @map("user_id") @db.Uuid
   mode           PracticeMode
   /**
-   * Mảng UUID chủ đề được chọn (Topic.id). Có thể rỗng nếu mode=DAILY_QUEST.
+   * Mảng UUID Subject được chọn. Có thể rỗng nếu mode=DAILY_QUEST.
+   * Cột DB giữ tên `topic_ids` (backward compat).
    */
-  topicIds       String[]              @map("topic_ids") @db.Uuid
+  subjectIds     String[]              @map("topic_ids") @db.Uuid
+  /**
+   * Mảng UUID Chapter cụ thể. Nếu có giá trị (length > 0), override `subjectIds`
+   * (chapterIds takes precedence per DEC-13). Rule: nếu chapterIds.length > 0,
+   * pool = WHERE chapter_id IN chapterIds. Ngược lại pool = WHERE topic_id IN subjectIds.
+   */
+  chapterIds     String[]              @default([]) @map("chapter_ids") @db.Uuid
   /**
    * Phân bổ % độ khó: { EASY: 30, MEDIUM: 50, HARD: 20 }. Tổng phải = 100.
    */
@@ -1067,6 +1604,15 @@ model AttemptDetail {
   scoreEarned           Decimal? @map("score_earned") @db.Decimal(10, 4)
   teacherComment        String?  @map("teacher_comment")
 
+  // ── Snapshot taxonomy tại thời điểm attempt (DEC-9) ────────────────────
+  // KHÔNG có FK — snapshot lưu plain UUID + denormalized name. Nếu chapter
+  // bị xoá sau attempt, snapshot vẫn giữ name nguyên vẹn.
+  /** Chapter của câu hỏi tại thời điểm student làm bài. NULL = data cũ trước Phase 2.5 backfill. */
+  chapterIdAtAttempt    String?  @map("chapter_id_at_attempt") @db.Uuid
+  chapterNameSnapshot   String?  @map("chapter_name_snapshot") @db.VarChar(255)
+  subjectIdAtAttempt    String?  @map("subject_id_at_attempt") @db.Uuid
+  subjectNameSnapshot   String?  @map("subject_name_snapshot") @db.VarChar(255)
+
   attempt             ExamAttempt          @relation(fields: [attemptId], references: [id], onDelete: Cascade)
   question            Question             @relation(fields: [questionId], references: [id], onDelete: Restrict)
   examAttemptQuestion ExamAttemptQuestion? @relation(fields: [examAttemptQuestionId], references: [id], onDelete: SetNull)
@@ -1165,6 +1711,12 @@ model Contest {
 
   // --- Điều kiện tham gia ---
   /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
    * /** Level tối thiểu (null = không giới hạn).
    */
   minLevel           Int?     @map("min_level")
@@ -1173,9 +1725,10 @@ model Contest {
    */
   maxLevel           Int?     @map("max_level")
   /**
-   * Danh sách id đơn vị được phép tham gia (rỗng = tất cả đơn vị).
+   * Danh sách id khoá học được phép tham gia (rỗng = tất cả khoá).
+   * Đổi tên từ `departmentIds`.
    */
-  departmentIds      String[] @default([]) @map("department_ids") @db.Uuid
+  courseIds          String[] @default([]) @map("course_ids") @db.Uuid
   /**
    * Số lượt tham gia tối đa / user (null = không giới hạn).
    */
@@ -1195,6 +1748,12 @@ model Contest {
 
   // --- Cấu hình làm bài (đồng bộ xuống internal exam) ---
   /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
    * /** Thời gian làm bài (phút). null = không giới hạn.
    */
   timeLimitMins Int?            @map("time_limit_mins")
@@ -1210,6 +1769,12 @@ model Contest {
 
   // --- Ghi danh trước (pre-registration) ---
   /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
+   * /**
    * /** Cho phép học viên ghi danh trước khi cuộc thi bắt đầu.
    */
   allowPreRegister Boolean   @default(false) @map("allow_pre_register")
@@ -1295,4 +1860,172 @@ model Notification {
   @@index([userId, createdAt(sort: Desc)])
   @@index([userId, isRead])
   @@map("notifications")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SYSTEM CONFIG MODULE
+// Multi-tenant ready (tất cả bảng config đều scope theo tenantId).
+// Default tenant seed → khi single-tenant, tất cả config chia sẻ 1 tenant.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Tenant — đơn vị phân vùng cấu hình. Hiện hệ thống chạy single-tenant
+ * nhưng schema đã sẵn sàng cho multi-tenant: mọi bảng config có FK → tenants.
+ * Khi mở rộng sau này: thêm tenantId vào users/exams/courses để cô lập dữ liệu
+ * theo tenant. Hiện tại chỉ áp cho config tables.
+ */
+model Tenant {
+  id          String   @id @default(uuid()) @db.Uuid
+  /// Slug để identify tenant (vd "default", "client-a")
+  slug        String   @unique @db.VarChar(60)
+  name        String   @db.VarChar(255)
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  systemSettings SystemSetting[]
+  examThemes     ExamTheme[]
+  seoOverrides   SeoOverride[]
+  navMenus       NavMenu[]
+
+  @@map("tenants")
+}
+
+/**
+ * NavMenu — container cho 1 menu điều hướng (vd main, footer-1, mobile).
+ * Mỗi tenant có nhiều menu phân biệt theo `code`.
+ */
+model NavMenu {
+  id       String        @id @default(uuid()) @db.Uuid
+  tenantId String        @map("tenant_id") @db.Uuid
+  /// Định danh bất biến để frontend lookup (vd "main", "footer-1", "mobile")
+  code     String        @db.VarChar(60)
+  /// Tên hiển thị trong CMS
+  label    String        @db.VarChar(120)
+  isActive Boolean       @default(true) @map("is_active")
+  items    NavMenuItem[]
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, code])
+  @@index([tenantId, isActive])
+  @@map("nav_menus")
+}
+
+/**
+ * NavMenuItem — node trong cây menu (tối đa 1 cấp con).
+ * `parentId = null` → mục cấp 1; `parentId = <id cấp 1>` → cấp 2 (dropdown).
+ */
+model NavMenuItem {
+  id         String   @id @default(uuid()) @db.Uuid
+  menuId     String   @map("menu_id") @db.Uuid
+  parentId   String?  @map("parent_id") @db.Uuid
+  label      String   @db.VarChar(120)
+  href       String   @db.VarChar(500)
+  /// Key icon từ Lucide / Ant Design Icons (vd "home", "BookOutlined")
+  iconKey    String?  @map("icon_key") @db.VarChar(60)
+  /// "_self" | "_blank"
+  target     String   @default("_self") @db.VarChar(10)
+  orderIndex Int      @default(0) @map("order_index")
+  isActive   Boolean  @default(true) @map("is_active")
+  /// "ALL" | "GUEST" | "AUTH" | "ROLE:ADMIN"
+  visibility String   @default("ALL") @db.VarChar(30)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  menu     NavMenu       @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  parent   NavMenuItem?  @relation("NavItemTree", fields: [parentId], references: [id])
+  children NavMenuItem[] @relation("NavItemTree")
+
+  @@index([menuId, parentId, orderIndex])
+  @@map("nav_menu_items")
+}
+
+/**
+ * SystemSetting — KV store cho tất cả cấu hình "phẳng".
+ * key dạng `<category>.<sub_key>` (vd "general.site_name", "branding.logo_url",
+ * "seo.default_title", "maintenance.enabled"). value là JSON tự do để có thể
+ * lưu string/number/object.
+ * category dùng để filter nhanh khi load bulk theo trang admin.
+ */
+model SystemSetting {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  key       String   @db.VarChar(120)
+  value     Json
+  category  String   @db.VarChar(40) // 'general' | 'branding' | 'seo' | 'maintenance' | 'misc'
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, key])
+  @@index([tenantId, category])
+  @@map("system_settings")
+}
+
+/**
+ * ExamTheme — preset giao diện cho màn làm bài.
+ * 8 theme built-in (slate, ocean, forest, sunset, royal, ruby, emerald, mono)
+ * được seed với isBuiltIn=true. Admin có thể tạo theme custom thêm hoặc
+ * disable built-in (không xoá). Khi xoá theme đang được exam dùng → fallback
+ * 'slate' qua ExamThemesService.remove.
+ */
+model ExamTheme {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  /// Stable identifier để Exam.themePreset trỏ tới (vd "slate", "custom_ocean_v2")
+  key            String   @db.VarChar(40)
+  label          String   @db.VarChar(120)
+  description    String?
+  /// CSS linear-gradient string — luôn là layer nền cuối cùng
+  gradient       String
+  accentColor    String   @map("accent_color") @db.VarChar(20)
+  previewColor   String   @map("preview_color") @db.VarChar(20)
+  /// URL ảnh nền (optional). Layer trên gradient với opacity điều chỉnh.
+  bgImageUrl     String?  @map("bg_image_url")
+  /// Opacity của lớp ảnh nền 0..1 (default 0.3). Chỉ có ý nghĩa khi bgImageUrl set.
+  bgImageOpacity Float    @default(0.3) @map("bg_image_opacity")
+  isBuiltIn      Boolean  @default(false) @map("is_built_in")
+  isActive       Boolean  @default(true) @map("is_active")
+  sortOrder      Int      @default(0) @map("sort_order")
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, key])
+  @@index([tenantId, isActive, sortOrder])
+  @@map("exam_themes")
+}
+
+/**
+ * SeoOverride — override metadata SEO theo path. Match theo `pathPattern`
+ * (exact path; wildcard có thể thêm sau). Trang nào không match override →
+ * dùng default từ system_settings.seo.*
+ */
+model SeoOverride {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  pathPattern String   @map("path_pattern") @db.VarChar(255)
+  title       String?  @db.VarChar(255)
+  description String?
+  ogImage     String?  @map("og_image") @db.VarChar(500)
+  /// 'index,follow' | 'noindex,follow' | 'noindex,nofollow' | …
+  robots      String?  @db.VarChar(80)
+  /// JSON-LD object (Schema.org). Render trong <script type="application/ld+json">
+  jsonLd      Json?    @map("json_ld")
+  /// Custom HTML inject vào <head> (vd: pixel, GA, custom tags)
+  customHead  String?  @map("custom_head")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, pathPattern])
+  @@index([tenantId, isActive])
+  @@map("seo_overrides")
 }

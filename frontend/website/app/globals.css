@@ -4461,7 +4461,7 @@ body {
   padding: 18px;
 }
 
-/* ── Cover-card variant — "Chủ đề tôi theo dõi" tab ────────────────────
+/* ── Cover-card variant — "Môn học tôi theo dõi" tab ────────────────────
  * Mirrors the explore-page card on /learn/topics: 16:9 cover at top,
  * title + 1-line description, footer chip + follower count.
  * 4 cards × 1 row on desktop. Falls back to 3 → 2 → 1 col responsively. */

@@ -1,19 +1,15 @@
 'use client';
 
 /**
- * DailyActionsRow — 2-column home panel below TodayHero.
+ * DailyActionsRow — home panel below TodayHero.
  *
- * Layout (per user spec):
- *   ┌─────────────────────────┐  ┌──────────────────────────┐
- *   │ 📚 Ôn nhanh 10 câu     │  │ Tiến độ tổng quan       │
- *   │   (action shortcut)    │  │   3 stats + weekly goal │
- *   └─────────────────────────┘  └──────────────────────────┘
+ * Layout:
+ *   ┌────────────────┐  ┌────────────────┐  ┌──────────────────────────┐
+ *   │ ⚡ Quick Test  │  │ 📚 Ôn nhanh    │  │ Tiến độ tổng quan       │
+ *   │  5 câu 60s    │  │   10 câu       │  │   3 stats + weekly goal │
+ *   └────────────────┘  └────────────────┘  └──────────────────────────┘
  *
- * Quick Test is intentionally NOT here — it lives in the TodayHero state
- * machine (priority 3). Surfacing it twice on the same fold was redundant.
- *
- * Built with Phase 1 design tokens. Replaces the old qtWidget- and
- * practice10- prefixed CSS classes that were removed in Phase 5 cleanup.
+ * Built with Phase 1 design tokens.
  */
 
 import {
@@ -66,11 +62,12 @@ export function DailyActionsRow({
       aria-label="Hành động nhanh + Tiến độ tổng quan"
       style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
         gap: 'var(--space-3)',
         marginBottom: 'var(--space-6)',
       }}
     >
+      <QuickTestCard />
       <Practice10Card />
       <OverviewCard
         completedCount={completedCount}
@@ -80,6 +77,154 @@ export function DailyActionsRow({
         weeklyGoal={weeklyGoal}
       />
     </section>
+  );
+}
+
+// ── Card 0: Quick Test ────────────────────────────────────────────────────────
+
+function QuickTestCard() {
+  return (
+    <Link
+      href="/learn/quick-test"
+      style={{
+        position: 'relative',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 10,
+        padding: '12px 16px 14px',
+        borderRadius: 'var(--radius-lg)',
+        background: 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
+        border: '1px solid rgba(245,158,11,0.35)',
+        boxShadow: 'var(--shadow-flat)',
+        overflow: 'hidden',
+        textDecoration: 'none',
+        color: 'inherit',
+        transition: `box-shadow var(--duration-base) var(--ease-out),
+                     transform var(--duration-base) var(--ease-out),
+                     border-color var(--duration-base) var(--ease-out)`,
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.boxShadow = 'var(--shadow-raised)';
+        e.currentTarget.style.transform = 'translateY(-1px)';
+        e.currentTarget.style.borderColor = 'rgba(245,158,11,0.6)';
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.boxShadow = 'var(--shadow-flat)';
+        e.currentTarget.style.transform = 'translateY(0)';
+        e.currentTarget.style.borderColor = 'rgba(245,158,11,0.35)';
+      }}
+      onFocus={(e) => {
+        e.currentTarget.style.boxShadow = 'var(--shadow-raised)';
+        e.currentTarget.style.transform = 'translateY(-1px)';
+      }}
+      onBlur={(e) => {
+        e.currentTarget.style.boxShadow = 'var(--shadow-flat)';
+        e.currentTarget.style.transform = 'translateY(0)';
+      }}
+    >
+      {/* Decorative top stripe — amber */}
+      <div
+        aria-hidden
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 3,
+          background: 'linear-gradient(90deg, #f59e0b 0%, #ef4444 100%)',
+        }}
+      />
+
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+        }}
+      >
+        <span
+          style={{
+            fontSize: 11,
+            lineHeight: '14px',
+            fontWeight: 700,
+            letterSpacing: 1.4,
+            textTransform: 'uppercase',
+            color: '#b45309',
+          }}
+        >
+          Quick Test
+        </span>
+        <span
+          style={{
+            background: '#fef3c7',
+            color: '#92400e',
+            fontSize: 9,
+            fontWeight: 700,
+            padding: '2px 7px',
+            borderRadius: 'var(--radius-sm)',
+            letterSpacing: 0.5,
+            border: '1px solid rgba(245,158,11,0.30)',
+          }}
+        >
+          1 LẦN/NGÀY
+        </span>
+      </div>
+
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+          gap: 10,
+        }}
+      >
+        <Spec icon={<ThunderboltOutlined />} label="Số câu" value="5" unit="câu" valueColor="#f59e0b" />
+        <Spec icon={<ClockCircleOutlined />} label="Giới hạn" value="60" unit="giây" />
+        <Spec icon={<ThunderboltOutlined />} label="Tối đa" value="+50" unit="XP" valueColor="var(--accent-warm)" />
+      </div>
+
+      <div style={{ height: 1, background: 'rgba(245,158,11,0.18)', margin: '2px -2px 0' }} aria-hidden />
+
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          flexWrap: 'wrap',
+        }}
+      >
+        <span
+          style={{
+            fontSize: 'var(--text-caption)',
+            lineHeight: '16px',
+            color: '#a16207',
+            minWidth: 0,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
+          Hệ thống tự chọn câu · Reset lúc 0h mỗi ngày
+        </span>
+        <span
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            background: '#f59e0b',
+            color: '#fff',
+            fontSize: 'var(--text-caption)',
+            fontWeight: 700,
+            padding: '6px 12px',
+            borderRadius: 'var(--radius-md)',
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
+          }}
+        >
+          Bắt đầu ⚡
+        </span>
+      </div>
+    </Link>
   );
 }
 
@@ -205,7 +350,7 @@ function Practice10Card() {
             textOverflow: 'ellipsis',
           }}
         >
-          Chọn chủ đề bạn quan tâm · chấm + giải thích
+          Chọn môn học bạn quan tâm · chấm + giải thích
         </span>
         <span
           style={{

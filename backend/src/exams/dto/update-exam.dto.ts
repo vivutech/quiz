@@ -39,14 +39,8 @@ export class UpdateExamDto {
   @Min(1)
   timeLimitMins?: number;
 
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsBoolean()
-  isDynamic?: boolean;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  matrixConfig?: Record<string, unknown>;
+  // Phase X cleanup — `isDynamic` + `matrixConfig` removed from public API
+  // (see CreateExamDto comment). Schema giữ field; DTO không expose.
 
   @ApiPropertyOptional({ enum: ExamDisplayMode })
   @IsOptional()
@@ -58,11 +52,11 @@ export class UpdateExamDto {
   @IsEnum(ExamStatus)
   status?: ExamStatus;
 
-  @ApiPropertyOptional({ type: [String], description: 'Gửi [] để mở cho mọi đơn vị; không gửi = giữ nguyên.' })
+  @ApiPropertyOptional({ type: [String], description: 'Gửi [] để mở cho mọi khoá học; không gửi = giữ nguyên.' })
   @IsOptional()
   @IsArray()
   @IsUUID('4', { each: true })
-  departmentIds?: string[];
+  courseIds?: string[];
 
   @ApiPropertyOptional({ nullable: true, description: 'null = không giới hạn số lượt' })
   @IsOptional()
@@ -99,6 +93,20 @@ export class UpdateExamDto {
   @IsDateString()
   revealAnswersAt?: string | null;
 
+  @ApiPropertyOptional({
+    description: 'AI tự động chấm câu tự luận sau khi học viên nộp bài',
+  })
+  @IsOptional()
+  @IsBoolean()
+  aiAutoGradeEssay?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Theme preset cho màn làm bài (slate | ocean | forest | ...)',
+  })
+  @IsOptional()
+  @IsString()
+  themePreset?: string;
+
   /**
    * Phase B — Đề thi ↔ Chủ đề.
    * `null`     → để hệ thống tự chọn (auto-pick top topic ≥ 40% khi recompute,
@@ -113,5 +121,5 @@ export class UpdateExamDto {
   @IsOptional()
   @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsUUID('4')
-  primaryTopicId?: string | null;
+  primarySubjectId?: string | null;
 }

@@ -162,7 +162,7 @@ export default function TopicDetailPage() {
         if (msg.toLowerCase().includes('không tìm thấy') || msg.includes('404')) {
           setNotFound(true);
         } else {
-          message.error(msg || 'Không tải được chủ đề');
+          message.error(msg || 'Không tải được môn học');
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -178,7 +178,7 @@ export default function TopicDetailPage() {
       <PageShell>
         <div style={{ marginBottom: 12 }}>
           <Link href="/learn/topics" style={{ color: '#1d8fcf', fontSize: 13 }}>
-            <ArrowLeftOutlined /> Quay lại danh sách chủ đề
+            <ArrowLeftOutlined /> Quay lại danh sách môn học
           </Link>
         </div>
         <div
@@ -211,14 +211,14 @@ export default function TopicDetailPage() {
           }}
         >
           <Title level={4} style={{ margin: '0 0 8px' }}>
-            Không tìm thấy chủ đề
+            Không tìm thấy môn học
           </Title>
           <Paragraph type="secondary" style={{ margin: 0 }}>
-            Chủ đề có thể đã bị ẩn hoặc không tồn tại.
+            Môn học có thể đã bị ẩn hoặc không tồn tại.
           </Paragraph>
           <div style={{ marginTop: 18 }}>
             <Button type="primary" onClick={() => router.push('/learn/topics')}>
-              Khám phá chủ đề khác
+              Khám phá môn học khác
             </Button>
           </div>
         </div>
@@ -230,7 +230,7 @@ export default function TopicDetailPage() {
     <PageShell>
       <div style={{ marginBottom: 12 }}>
         <Link href="/learn/topics" style={{ color: '#1d8fcf', fontSize: 13 }}>
-          <ArrowLeftOutlined /> Quay lại danh sách chủ đề
+          <ArrowLeftOutlined /> Quay lại danh sách môn học
         </Link>
       </div>
 
@@ -350,9 +350,152 @@ export default function TopicDetailPage() {
         </div>
       </div>
 
-      {/* Phase C — Đề thi của chủ đề (primary + related). */}
+      {/* Phase 3 (taxonomy refactor) — Các chương trong môn học */}
+      <TopicChaptersSection topic={topic} />
+
+      {/* Phase C — Đề thi của môn học (primary + related). */}
       <TopicExamsSection topic={topic} />
     </PageShell>
+  );
+}
+
+// ─── Topic Chapters Section ─────────────────────────────────────────────────────
+//
+// Phase 3 (taxonomy refactor) — Hiển thị danh sách Chapter ACTIVE của môn này.
+// Mỗi chương click vào → mở /learn/practice/setup pre-fill chương đó.
+
+type ChapterCard = {
+  id: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  isDefault: boolean;
+  questionCount: number;
+};
+
+function TopicChaptersSection({ topic }: { topic: TopicDetail }) {
+  const [chapters, setChapters] = useState<ChapterCard[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!topic.id) return;
+    let cancelled = false;
+    setLoading(true);
+    apiFetch<{ items: ChapterCard[]; total: number }>(
+      `/chapters?subjectId=${topic.id}&status=ACTIVE`,
+    )
+      .then((res) => {
+        if (cancelled) return;
+        setChapters(res.items);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setChapters([]);
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [topic.id]);
+
+  // Ẩn section khi:
+  // - Đang loading lần đầu → skeleton
+  // - Không có chương nào → không hiển thị
+  // - Chỉ có 1 chương mặc định và 0 câu → không có gì để show
+  const visibleChapters = chapters.filter((c) => c.questionCount > 0);
+
+  if (loading) {
+    return (
+      <section style={{ marginTop: 32 }}>
+        <Skeleton active paragraph={{ rows: 3 }} />
+      </section>
+    );
+  }
+
+  if (visibleChapters.length === 0) return null;
+
+  return (
+    <section style={{ marginTop: 32 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
+        <Title level={4} style={{ margin: 0 }}>
+          Các chương trong môn này
+        </Title>
+        <Text type="secondary" style={{ fontSize: 14 }}>
+          {visibleChapters.length} chương · {visibleChapters.reduce((s, c) => s + c.questionCount, 0).toLocaleString('vi-VN')} câu hỏi
+        </Text>
+      </div>
+
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+          gap: 12,
+        }}
+      >
+        {visibleChapters.map((c) => (
+          <Link
+            key={c.id}
+            href={`/learn/practice/setup?topicId=${topic.id}&chapterId=${c.id}`}
+            style={{
+              display: 'block',
+              padding: '14px 16px',
+              border: '1px solid rgba(0, 0, 0, 0.08)',
+              borderRadius: 12,
+              background: '#fff',
+              transition: 'all 0.18s ease',
+              textDecoration: 'none',
+            }}
+            className="chapter-card"
+            onMouseEnter={(e) => {
+              const el = e.currentTarget;
+              el.style.borderColor = '#1d8fcf';
+              el.style.boxShadow = '0 4px 16px rgba(29, 143, 207, 0.15)';
+              el.style.transform = 'translateY(-2px)';
+            }}
+            onMouseLeave={(e) => {
+              const el = e.currentTarget;
+              el.style.borderColor = 'rgba(0, 0, 0, 0.08)';
+              el.style.boxShadow = 'none';
+              el.style.transform = 'none';
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <code
+                style={{
+                  background: c.isDefault ? '#f5f5f5' : 'rgba(29, 143, 207, 0.1)',
+                  color: c.isDefault ? '#999' : '#1d8fcf',
+                  padding: '2px 8px',
+                  borderRadius: 6,
+                  fontSize: 11,
+                  fontWeight: 600,
+                }}
+              >
+                {c.code}
+              </code>
+              <Text strong style={{ fontSize: 12, color: '#666' }}>
+                {c.questionCount} câu
+              </Text>
+            </div>
+            <Text strong style={{ fontSize: 15, color: 'rgba(0, 0, 0, 0.88)', display: 'block', marginBottom: 4 }}>
+              {c.name}
+            </Text>
+            {c.description && (
+              <Text type="secondary" style={{ fontSize: 12.5, display: 'block' }} ellipsis={{ tooltip: c.description }}>
+                {c.description}
+              </Text>
+            )}
+            <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 4, color: '#1d8fcf', fontSize: 12, fontWeight: 500 }}>
+              <PlayCircleFilled />
+              <span>Ôn tập chương này</span>
+              <RightOutlined style={{ fontSize: 10 }} />
+            </div>
+          </Link>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -396,7 +539,7 @@ function TopicExamsSection({ topic }: { topic: TopicDetail }) {
       } catch (e) {
         if (!cancelled) {
           message.error(
-            e instanceof Error ? e.message : 'Không tải được đề thi của chủ đề',
+            e instanceof Error ? e.message : 'Không tải được đề thi của môn học',
           );
         }
       } finally {
@@ -529,12 +672,12 @@ function TopicExamsSection({ topic }: { topic: TopicDetail }) {
             ),
             children: (
               <ExamGrid
-                emptyHint="Chủ đề này chưa có đề nào với primary là chủ đề này. Xem mục 'Đề liên quan' hoặc tạo phiên ôn luyện."
+                emptyHint="Môn học này chưa có đề nào với primary là môn học này. Xem mục 'Đề liên quan' hoặc tạo phiên ôn luyện."
                 items={primaryItems}
                 topic={topic}
                 attemptMap={examAttemptMap}
                 newIds={newExamIds}
-                subtitle={`${primaryItems.length} đề thi có chủ đề chính là "${topic.name}"`}
+                subtitle={`${primaryItems.length} đề thi có môn học chính là "${topic.name}"`}
               />
             ),
           },
@@ -554,12 +697,12 @@ function TopicExamsSection({ topic }: { topic: TopicDetail }) {
             // Khi backend thay đổi ngưỡng, sửa cả 2 chỗ.
             children: (
               <ExamGrid
-                emptyHint="Chưa có đề tổng hợp nào chứa ≥ 25% câu của chủ đề này."
+                emptyHint="Chưa có đề tổng hợp nào chứa ≥ 25% câu của môn học này."
                 items={relatedItems}
                 topic={topic}
                 attemptMap={examAttemptMap}
                 newIds={newExamIds}
-                subtitle="Đề tổng hợp có nội dung của chủ đề này (chiếm ≥ 25% số câu) — có chip phần trăm trên từng card."
+                subtitle="Đề tổng hợp có nội dung của môn học này (chiếm ≥ 25% số câu) — có chip phần trăm trên từng card."
               />
             ),
           },
@@ -718,8 +861,11 @@ function ExamGrid({
 /**
  * Phase D — Tab "Ôn luyện": 3 quick-start preset (5 / 15 / 30 câu) + một
  * link "Tuỳ chỉnh chi tiết" sang setup page để admin sâu hơn (chọn độ khó,
- * shuffle, v.v.). Mỗi preset truyền `topicId` và `totalQuestions` qua query
- * string — `app/learn/practice/setup/page.tsx` đã hỗ trợ sẵn 2 param này.
+ * shuffle, v.v.).
+ *
+ * "Ôn nhanh" (key='quick') dùng one-tap direct-start: bấm → gọi API tạo
+ * phiên ngay → redirect /practice/session/:id. Không qua setup page.
+ * Hai preset còn lại vẫn đi qua setup để user có thể tinh chỉnh.
  */
 function PracticeTab({
   topic,
@@ -728,6 +874,29 @@ function PracticeTab({
   topic: TopicDetail;
   hasQuestions: boolean;
 }) {
+  const router = useRouter();
+  const { message } = App.useApp();
+  const [startingKey, setStartingKey] = useState<string | null>(null);
+
+  const handleQuickStart = async (p: PracticePreset) => {
+    if (!hasQuestions || startingKey) return;
+    setStartingKey(p.key);
+    try {
+      const session = await apiFetch<{ id: string }>('/practice/sessions/by-topic', {
+        method: 'POST',
+        body: JSON.stringify({
+          topicIds: [topic.id],
+          totalQuestions: p.questions,
+          revealAnswers: true,
+        }),
+      });
+      router.push(`/learn/practice/session/${session.id}`);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không thể tạo phiên ôn luyện');
+      setStartingKey(null);
+    }
+  };
+
   return (
     <div style={{ paddingTop: 16 }}>
       {!hasQuestions && (
@@ -742,8 +911,8 @@ function PracticeTab({
             color: '#92400e',
           }}
         >
-          ⚠ Chủ đề này chưa có câu hỏi nào trong hệ thống. Vui lòng quay lại sau khi
-          ngân hàng câu hỏi được bổ sung — hoặc thử ôn luyện tổng hợp ở các chủ đề khác.
+          ⚠ Môn học này chưa có câu hỏi nào trong hệ thống. Vui lòng quay lại sau khi
+          ngân hàng câu hỏi được bổ sung — hoặc thử ôn luyện tổng hợp ở các môn học khác.
         </div>
       )}
       <div
@@ -753,21 +922,11 @@ function PracticeTab({
           gap: 14,
         }}
       >
-        {PRACTICE_PRESETS.map((p) => (
-          <Link
-            key={p.key}
-            href={
-              hasQuestions
-                ? `/learn/practice/setup?topicId=${topic.id}&totalQuestions=${p.questions}`
-                : '#'
-            }
-            style={{
-              textDecoration: 'none',
-              pointerEvents: hasQuestions ? 'auto' : 'none',
-              opacity: hasQuestions ? 1 : 0.5,
-            }}
-            aria-disabled={!hasQuestions}
-          >
+        {PRACTICE_PRESETS.map((p) => {
+          const isQuick = p.key === 'quick';
+          const isLoading = startingKey === p.key;
+          const disabled = !hasQuestions || (startingKey !== null && !isLoading);
+          const cardContent = (
             <div
               className="topicPracticeCard"
               style={{
@@ -781,6 +940,8 @@ function PracticeTab({
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 10,
+                cursor: disabled ? 'default' : 'pointer',
+                opacity: disabled ? 0.5 : 1,
               }}
             >
               {p.recommended && (
@@ -797,6 +958,22 @@ function PracticeTab({
                   }}
                 >
                   ĐỀ XUẤT
+                </Tag>
+              )}
+              {isQuick && (
+                <Tag
+                  color="green"
+                  style={{
+                    position: 'absolute',
+                    top: 12,
+                    right: 12,
+                    margin: 0,
+                    fontSize: 10,
+                    fontWeight: 700,
+                    letterSpacing: 0.4,
+                  }}
+                >
+                  1 CHẠM
                 </Tag>
               )}
               <div
@@ -833,17 +1010,76 @@ function PracticeTab({
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 6,
-                  color: '#1d8fcf',
+                  color: isQuick ? '#16a34a' : '#1d8fcf',
                   fontSize: 13,
                   fontWeight: 600,
                   paddingTop: 4,
                 }}
               >
-                Bắt đầu <RightOutlined style={{ fontSize: 10 }} />
+                {isLoading ? (
+                  <>
+                    <span
+                      style={{
+                        width: 12,
+                        height: 12,
+                        border: '2px solid currentColor',
+                        borderTopColor: 'transparent',
+                        borderRadius: '50%',
+                        display: 'inline-block',
+                        animation: 'spin 0.6s linear infinite',
+                      }}
+                    />
+                    Đang tạo phiên…
+                  </>
+                ) : isQuick ? (
+                  <>Bắt đầu ngay ⚡</>
+                ) : (
+                  <>Bắt đầu <RightOutlined style={{ fontSize: 10 }} /></>
+                )}
               </div>
             </div>
-          </Link>
-        ))}
+          );
+
+          // "Ôn nhanh" → one-tap direct start (no setup page)
+          if (isQuick) {
+            return (
+              <div
+                key={p.key}
+                role="button"
+                tabIndex={disabled ? -1 : 0}
+                onClick={() => { if (!disabled) void handleQuickStart(p); }}
+                onKeyDown={(e) => {
+                  if (!disabled && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    void handleQuickStart(p);
+                  }
+                }}
+                style={{ textDecoration: 'none', outline: 'none' }}
+              >
+                {cardContent}
+              </div>
+            );
+          }
+
+          // "Ôn tiêu chuẩn" + "Ôn sâu" → qua setup page để tinh chỉnh
+          return (
+            <Link
+              key={p.key}
+              href={
+                hasQuestions
+                  ? `/learn/practice/setup?topicId=${topic.id}&totalQuestions=${p.questions}`
+                  : '#'
+              }
+              style={{
+                textDecoration: 'none',
+                pointerEvents: hasQuestions ? 'auto' : 'none',
+              }}
+              aria-disabled={!hasQuestions}
+            >
+              {cardContent}
+            </Link>
+          );
+        })}
       </div>
 
       {/* Custom + spaced repetition links */}
@@ -870,6 +1106,16 @@ function PracticeTab({
           <HistoryOutlined /> Xem các phiên ôn luyện đã tạo
         </Link>
       </div>
+
+      <style jsx>{`
+        @keyframes spin {
+          to { transform: rotate(360deg); }
+        }
+        .topicPracticeCard:hover {
+          transform: translateY(-2px);
+          box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+        }
+      `}</style>
     </div>
   );
 }

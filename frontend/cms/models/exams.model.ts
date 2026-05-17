@@ -1,4 +1,6 @@
-export type Dept = { id: string; name: string };
+export type Course = { id: string; name: string };
+/** @deprecated Use `Course` */
+export type Dept = Course;
 
 /** Phân loại đề thi theo mục đích sử dụng (khớp enum backend). */
 export type ExamType = 'PRACTICE' | 'MOCK' | 'CONTEST';
@@ -13,7 +15,7 @@ export type ExamRow = {
   createdAt: string;
   createdBy: { fullName: string };
   _count: { attempts: number };
-  examDepartments?: { department: Dept }[];
+  examCourses?: { course: Course }[];
   maxAttemptsPerUser: number | null;
   availableFrom: string | null;
   availableUntil: string | null;
@@ -21,6 +23,6 @@ export type ExamRow = {
 
 export type ExamDetail = ExamRow & {
   instruction?: string | null;
-  _count?: { attempts: number; sections?: number; examQuestions?: number; examQuestionGroups?: number };
+  _count?: { attempts: number; sections?: number; examQuestions?: number };
   createdBy?: { fullName: string; email?: string };
 };

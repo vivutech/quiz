@@ -1,9 +1,9 @@
 /**
- * ExamTopicStatsService — Phase A của "Đề thi ↔ Chủ đề".
+ * ExamSubjectStatsService — Phase A của "Đề thi ↔ Chủ đề".
  *
  * Trách nhiệm duy nhất: tính lại phân bổ topic của một đề thi và
  * upsert vào bảng `exam_topic_stats`. Đồng thời tự auto-pick
- * `Exam.primaryTopicId` nếu admin chưa chọn thủ công.
+ * `Exam.primarySubjectId` nếu admin chưa chọn thủ công.
  *
  * Tại sao cần một service riêng (không nhét vào ExamsService):
  *   - ExamsService và QuestionsService đều cần gọi recompute.
@@ -11,9 +11,9 @@
  *     notifications, contest — chỉ làm 1 việc.
  *   - Backfill CLI có thể import standalone.
  *
- * Quy tắc auto-pick primaryTopicId (xem docs/exam-topic-architecture.md §G):
- *   - Top topic ≥ 40% → primaryTopicId = top topic.
- *   - Dưới 40% → đề tổng hợp (mix), primaryTopicId = NULL.
+ * Quy tắc auto-pick primarySubjectId (xem docs/exam-topic-architecture.md §G):
+ *   - Top topic ≥ 40% → primarySubjectId = top topic.
+ *   - Dưới 40% → đề tổng hợp (mix), primarySubjectId = NULL.
  *   - Admin set thủ công → tôn trọng (không override khi recompute).
  */
 
@@ -36,26 +36,25 @@ type RecomputeOptions = {
 type RecomputeResult = {
   examId: string;
   totalQuestions: number;
-  topicStats: { topicId: string; questionCount: number; sharePct: number }[];
-  primaryTopicId: string | null;
+  subjectStats: { topicId: string; questionCount: number; sharePct: number }[];
+  primarySubjectId: string | null;
   primaryAutoPicked: boolean;
 };
 
 @Injectable()
-export class ExamTopicStatsService {
-  private readonly logger = new Logger(ExamTopicStatsService.name);
+export class ExamSubjectStatsService {
+  private readonly logger = new Logger(ExamSubjectStatsService.name);
 
   constructor(private readonly prisma: PrismaService) {}
 
   /**
    * Tính lại phân bổ topic cho một đề + upsert vào exam_topic_stats.
    *
-   * Đi qua hai con đường:
-   *   1. Slot trực tiếp:  ExamQuestion.questionId → Question.topicId
-   *   2. Slot pool random: ExamQuestion.groupId → ExamQuestionGroupMember.questionId → Question.topicId
-   *      Mỗi slot pool đếm theo `pickCount` thay vì số member, vì khi học viên
-   *      làm bài chỉ rút ra `pickCount` câu trong nhóm. Để ước lượng phân bổ,
-   *      mỗi member góp `pickCount / |members|` đơn vị "câu kỳ vọng".
+   * Phase X — Section-aware. Mỗi mode đóng góp vào topicWeights khác nhau:
+   *   - STATIC + RANDOM_CURATED: count theo Question.topicId của các slot có
+   *     questionId (1 đơn vị / câu fixed; với CURATED, đếm pickCount/poolSize
+   *     để xấp xỉ "câu kỳ vọng" như trước).
+   *   - RANDOM_SUBJECT: section.randomCount đơn vị tất cả vào section.randomSubjectId.
    *
    * Toàn bộ logic chạy trong một transaction để tránh state nửa vời nếu DB hỏng.
    */
@@ -64,54 +63,57 @@ export class ExamTopicStatsService {
     options: RecomputeOptions = {},
   ): Promise<RecomputeResult> {
     return this.prisma.$transaction(async (tx) => {
-      // 1. Lấy snapshot toàn bộ slot của đề + thông tin group/member
-      const slots = await tx.examQuestion.findMany({
+      const sections = await tx.examSection.findMany({
         where: { examId },
         select: {
           id: true,
-          questionId: true,
-          groupId: true,
-          question: { select: { topicId: true } },
-          group: {
-            select: {
-              pickCount: true,
-              members: { select: { question: { select: { topicId: true } } } },
-            },
+          mode: true,
+          randomSubjectId: true,
+          randomCount: true,
+          pickCount: true,
+          examQuestions: {
+            where: { questionId: { not: null } },
+            select: { question: { select: { chapter: { select: { subjectId: true } } } } },
           },
         },
       });
 
-      // 2. Tính trọng số "câu kỳ vọng" cho từng topic
       const topicWeights = new Map<string, number>();
       let totalWeight = 0;
+      const addWeight = (topicId: string | null | undefined, w: number) => {
+        if (!topicId || w <= 0) return;
+        topicWeights.set(topicId, (topicWeights.get(topicId) ?? 0) + w);
+        totalWeight += w;
+      };
 
-      for (const slot of slots) {
-        if (slot.questionId && slot.question?.topicId) {
-          // Slot trực tiếp — đếm 1 đơn vị
-          topicWeights.set(
-            slot.question.topicId,
-            (topicWeights.get(slot.question.topicId) ?? 0) + 1,
-          );
-          totalWeight += 1;
-        } else if (slot.groupId && slot.group) {
-          const members = slot.group.members;
-          if (members.length === 0) continue;
-          const pick = Math.max(1, slot.group.pickCount);
-          const perMember = pick / members.length;
-          for (const m of members) {
-            const tid = m.question?.topicId;
-            if (!tid) continue;
-            topicWeights.set(tid, (topicWeights.get(tid) ?? 0) + perMember);
-            totalWeight += perMember;
+      for (const sec of sections) {
+        if (sec.mode === 'STATIC') {
+          // Mỗi slot 1 câu cố định
+          for (const eq of sec.examQuestions) {
+            addWeight(eq.question?.chapter?.subjectId, 1);
+          }
+        } else if (sec.mode === 'RANDOM_SUBJECT') {
+          // Cả section sample N câu từ 1 topic — gán toàn bộ count vào topic đó
+          addWeight(sec.randomSubjectId, sec.randomCount ?? 0);
+        } else if (sec.mode === 'RANDOM_CURATED') {
+          // Sample pickCount/poolSize câu từ pool — phân bổ trọng số theo
+          // tỉ lệ topic trong pool. Vd pool 10 câu (8 topic A, 2 topic B),
+          // pickCount=5 → topic A đóng góp 4, topic B đóng góp 1.
+          const pool = sec.examQuestions;
+          const pick = sec.pickCount ?? 0;
+          if (pool.length === 0 || pick <= 0) continue;
+          const perItem = pick / pool.length;
+          for (const eq of pool) {
+            addWeight(eq.question?.chapter?.subjectId, perItem);
           }
         }
       }
 
       // 3. Convert weights → sharePct & questionCount, build upsert plan
-      const topicStats: RecomputeResult['topicStats'] = [];
+      const subjectStats: RecomputeResult['subjectStats'] = [];
       if (totalWeight > 0) {
         for (const [topicId, weight] of topicWeights) {
-          topicStats.push({
+          subjectStats.push({
             topicId,
             questionCount: Math.round(weight),
             sharePct: round2((weight / totalWeight) * 100),
@@ -121,41 +123,41 @@ export class ExamTopicStatsService {
 
       // 4. Wipe stale stats trước, sau đó insert lại — đơn giản hơn diff/upsert
       //    và an toàn vì recompute luôn chạy trong transaction.
-      await tx.examTopicStat.deleteMany({ where: { examId } });
-      if (topicStats.length > 0) {
-        await tx.examTopicStat.createMany({
-          data: topicStats.map((s) => ({
+      await tx.examSubjectStat.deleteMany({ where: { examId } });
+      if (subjectStats.length > 0) {
+        await tx.examSubjectStat.createMany({
+          data: subjectStats.map((s) => ({
             examId,
-            topicId: s.topicId,
+            subjectId: s.topicId,
             questionCount: s.questionCount,
             sharePct: new Prisma.Decimal(s.sharePct),
           })),
         });
       }
 
-      // 5. Auto-pick primaryTopicId nếu admin chưa set (hoặc resetManualPrimary)
+      // 5. Auto-pick primarySubjectId nếu admin chưa set (hoặc resetManualPrimary)
       const exam = await tx.exam.findUnique({
         where: { id: examId },
-        select: { primaryTopicId: true },
+        select: { primarySubjectId: true },
       });
       if (!exam) {
         // Đề bị xoá song song — không sao, stats đã wipe ở bước 4
         return {
           examId,
           totalQuestions: Math.round(totalWeight),
-          topicStats,
-          primaryTopicId: null,
+          subjectStats,
+          primarySubjectId: null,
           primaryAutoPicked: false,
         };
       }
 
-      let primaryTopicId: string | null = exam.primaryTopicId;
+      let primarySubjectId: string | null = exam.primarySubjectId;
       let primaryAutoPicked = false;
 
-      const shouldAutoPick = !exam.primaryTopicId || options.resetManualPrimary;
+      const shouldAutoPick = !exam.primarySubjectId || options.resetManualPrimary;
 
       if (shouldAutoPick) {
-        const topByShare = [...topicStats].sort(
+        const topByShare = [...subjectStats].sort(
           (a, b) => b.sharePct - a.sharePct,
         );
         const top = topByShare[0];
@@ -163,28 +165,28 @@ export class ExamTopicStatsService {
           top && top.sharePct >= PRIMARY_AUTO_PICK_THRESHOLD_PCT
             ? top.topicId
             : null;
-        if (newPrimary !== exam.primaryTopicId) {
+        if (newPrimary !== exam.primarySubjectId) {
           await tx.exam.update({
             where: { id: examId },
-            data: { primaryTopicId: newPrimary },
+            data: { primarySubjectId: newPrimary },
           });
         }
-        primaryTopicId = newPrimary;
+        primarySubjectId = newPrimary;
         primaryAutoPicked = true;
-      } else if (exam.primaryTopicId) {
+      } else if (exam.primarySubjectId) {
         // Admin đã set primary — chỉ kiểm tra xem topic đó còn xuất hiện trong
         // đề không. Nếu admin đã xoá hết câu thuộc topic đó → reset về null
         // để FE không hiển thị "đề chính của chủ đề X" trong khi đề chẳng còn
         // câu nào của X.
-        const stillPresent = topicStats.some(
-          (s) => s.topicId === exam.primaryTopicId,
+        const stillPresent = subjectStats.some(
+          (s) => s.topicId === exam.primarySubjectId,
         );
         if (!stillPresent) {
           await tx.exam.update({
             where: { id: examId },
-            data: { primaryTopicId: null },
+            data: { primarySubjectId: null },
           });
-          primaryTopicId = null;
+          primarySubjectId = null;
           primaryAutoPicked = true;
         }
       }
@@ -192,8 +194,8 @@ export class ExamTopicStatsService {
       return {
         examId,
         totalQuestions: Math.round(totalWeight),
-        topicStats,
-        primaryTopicId,
+        subjectStats,
+        primarySubjectId,
         primaryAutoPicked,
       };
     });
@@ -204,11 +206,11 @@ export class ExamTopicStatsService {
    * trong getDistribution (lần 1 thông thường, lần 2 sau recompute nếu stale).
    */
   private fetchStatsWithTopic(examId: string) {
-    return this.prisma.examTopicStat.findMany({
+    return this.prisma.examSubjectStat.findMany({
       where: { examId },
       orderBy: { sharePct: 'desc' },
       include: {
-        topic: {
+        subject: {
           select: {
             id: true,
             name: true,
@@ -223,9 +225,8 @@ export class ExamTopicStatsService {
 
   /**
    * Recompute cho tất cả các đề có dùng một câu hỏi cụ thể. Gọi từ
-   * QuestionsService.update() khi `topicId` đổi. Walks qua cả group members
-   * (member có thể nằm trong nhiều group, mỗi group có thể được nhiều slot
-   * trỏ tới — đề bị ảnh hưởng = union của hai nhánh).
+   * QuestionsService.update() khi `topicId` đổi.
+   * Phase X — Pool group walking retired; chỉ qua direct ExamQuestion.
    */
   async recomputeForQuestion(questionId: string): Promise<string[]> {
     const directExamIds = await this.prisma.examQuestion.findMany({
@@ -234,21 +235,7 @@ export class ExamTopicStatsService {
       distinct: ['examId'],
     });
 
-    const groupExamIds = await this.prisma.examQuestion.findMany({
-      where: {
-        groupId: { not: null },
-        group: { members: { some: { questionId } } },
-      },
-      select: { examId: true },
-      distinct: ['examId'],
-    });
-
-    const examIds = Array.from(
-      new Set([
-        ...directExamIds.map((e) => e.examId),
-        ...groupExamIds.map((e) => e.examId),
-      ]),
-    );
+    const examIds = Array.from(new Set(directExamIds.map((e) => e.examId)));
 
     for (const id of examIds) {
       try {
@@ -273,7 +260,7 @@ export class ExamTopicStatsService {
    */
   async getDistribution(examId: string): Promise<{
     examId: string;
-    primaryTopicId: string | null;
+    primarySubjectId: string | null;
     totalQuestions: number;
     isStale: boolean;
     topics: Array<{
@@ -289,7 +276,7 @@ export class ExamTopicStatsService {
   }> {
     const exam = await this.prisma.exam.findUnique({
       where: { id: examId },
-      select: { id: true, primaryTopicId: true },
+      select: { id: true, primarySubjectId: true },
     });
     if (!exam) {
       throw new Error(`Exam ${examId} không tồn tại`);
@@ -315,19 +302,19 @@ export class ExamTopicStatsService {
     // Re-fetch primary sau recompute (có thể đã đổi)
     const after = await this.prisma.exam.findUnique({
       where: { id: examId },
-      select: { primaryTopicId: true },
+      select: { primarySubjectId: true },
     });
-    const primaryTopicId = after?.primaryTopicId ?? null;
+    const primarySubjectId = after?.primarySubjectId ?? null;
 
     const topics = stats.map((s) => ({
-      topicId: s.topicId,
-      name: s.topic.name,
-      slug: s.topic.slug,
-      categoryId: s.topic.categoryId,
-      categoryName: s.topic.category.name,
+      topicId: s.subjectId,
+      name: s.subject.name,
+      slug: s.subject.slug,
+      categoryId: s.subject.categoryId,
+      categoryName: s.subject.category.name,
       questionCount: s.questionCount,
-      sharePct: Number(s.sharePct), // Decimal → number cho JSON
-      isPrimary: s.topicId === primaryTopicId,
+      sharePct: Number(s.sharePct),
+      isPrimary: s.subjectId === primarySubjectId,
     }));
 
     const totalQuestions = topics.reduce(
@@ -337,7 +324,7 @@ export class ExamTopicStatsService {
 
     return {
       examId,
-      primaryTopicId,
+      primarySubjectId,
       totalQuestions,
       isStale,
       topics,

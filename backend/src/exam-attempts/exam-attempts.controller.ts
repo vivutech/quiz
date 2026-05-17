@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
@@ -45,6 +45,30 @@ export class ExamAttemptsController {
     return this.attempts.listPendingGrading();
   }
 
+  @Get('attempts/graded')
+  @Permissions('grading:read')
+  @ApiOperation({
+    summary: 'Danh sách lượt đã chấm tay (tab "Đã chấm" trong CMS)',
+  })
+  listGraded(
+    @CurrentUser('id') userId: string,
+    @Query('graderId') graderId?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+  ) {
+    // graderId='me' → resolve thành current user; ngược lại pass through
+    // (admin có thể xem của giáo viên khác). undefined = không filter.
+    const resolvedGrader =
+      graderId === 'me' ? userId : graderId && graderId.length > 0 ? graderId : undefined;
+    return this.attempts.listGraded({
+      graderId: resolvedGrader,
+      page: page ? Number(page) : undefined,
+      limit: limit ? Number(limit) : undefined,
+      search: search?.trim() || undefined,
+    });
+  }
+
   @Get('attempts/:id')
   @ApiOperation({ summary: 'Chi tiết lượt thi' })
   findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
@@ -59,7 +83,19 @@ export class ExamAttemptsController {
     @Body() dto: GradeAttemptDto,
     @CurrentUser('id') graderId: string,
   ) {
-    return this.attempts.gradeAttempt(id, dto.details, graderId);
+    return this.attempts.gradeAttempt(id, dto.details, graderId, dto.teacherFeedback);
+  }
+
+  @Patch('attempts/:id/feedback')
+  @Permissions('grading:write')
+  @ApiOperation({
+    summary: 'Lưu nhận xét chung của giáo viên cho lượt thi (không đổi điểm/status)',
+  })
+  saveFeedback(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { teacherFeedback: string },
+  ) {
+    return this.attempts.saveTeacherFeedback(id, body.teacherFeedback ?? '');
   }
 
   @Post('exams/:examId/attempts/start')

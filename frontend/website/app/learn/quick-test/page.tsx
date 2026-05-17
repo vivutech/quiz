@@ -384,7 +384,7 @@ export default function QuickTestLandingPage() {
       >
         <strong style={{ color: '#0f172a' }}>💡 Cách hoạt động:</strong>
         <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
-          <li>Hệ thống tự chọn 5 câu từ chủ đề bạn quan tâm + 1 chủ đề mới để khám phá</li>
+          <li>Hệ thống tự chọn 5 câu từ môn học bạn quan tâm + 1 môn học mới để khám phá</li>
           <li>Trả lời nhanh trong 60 giây — sai không bị trừ điểm</li>
           <li>Mỗi câu đúng được +10 XP cộng vào tài khoản</li>
           <li>Reset lúc 0h mỗi ngày</li>

@@ -10,7 +10,13 @@ export const ROUTE_PERMISSIONS: Record<string, CmsPermission[]> = {
   '/dashboard/change-password': [],
 
   '/dashboard/categories': ['categories:read'],
+  // /dashboard/topics is renamed UX-wise to "Môn học" (Subject) — backend permission key keeps `topics:read` for backward compat.
   '/dashboard/topics': ['topics:read'],
+  '/dashboard/subjects': ['topics:read'], // alias route (future-friendly URL)
+  // Chapter CRUD gộp dưới subjects:write per DEC-10.
+  '/dashboard/chapters': ['topics:read'],
+  // P-B: trang chi tiết môn (subject detail) — kế thừa quyền của /dashboard/topics
+  // (kiểm tra theo prefix nên không cần liệt kê riêng [id])
   '/dashboard/tags': ['tags:read'],
   '/dashboard/questions': ['questions:read'],
   '/dashboard/import': ['questions:write'],
@@ -19,13 +25,25 @@ export const ROUTE_PERMISSIONS: Record<string, CmsPermission[]> = {
   '/dashboard/contests': ['contests:view'],
   '/dashboard/grading': ['grading:read'],
 
-  '/dashboard/departments': ['departments:read'],
+  '/dashboard/courses': ['departments:read'],
   '/dashboard/media': ['media:read'],
   '/dashboard/feedbacks': ['feedbacks:read'],
 
   '/dashboard/users': ['users:read'],
   '/dashboard/system-logs': ['systemLogs:read'],
   '/dashboard/roles': ['rbac:read'],
+
+  // AI grading is admin-only feature: gated by rbac:read (same as roles page,
+  // since AI keys are sensitive system-level config).
+  '/dashboard/settings/ai-grading': ['rbac:read'],
+
+  // System configuration pages — gated by settings:read for view, settings:write
+  // for save, settings:delete for theme deletion (handled inside the pages).
+  '/dashboard/settings/general': ['settings:read'],
+  '/dashboard/settings/branding': ['settings:read'],
+  '/dashboard/settings/seo': ['settings:read'],
+  '/dashboard/settings/maintenance': ['settings:read'],
+  '/dashboard/settings/exam-themes': ['settings:read'],
 };
 
 export function hasPerms(perms: string[] | undefined, required: CmsPermission[]): boolean {

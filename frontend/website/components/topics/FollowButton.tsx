@@ -139,7 +139,7 @@ export function FollowButton({
       }
       style={style}
       aria-pressed={followed}
-      aria-label={followed ? `Đang theo dõi (nhấn để bỏ)` : `Theo dõi chủ đề`}
+      aria-label={followed ? `Đang theo dõi (nhấn để bỏ)` : `Theo dõi môn học`}
     >
       {label}
     </Button>

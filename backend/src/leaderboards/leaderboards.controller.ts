@@ -28,15 +28,15 @@ export class LeaderboardsController {
   overall(
     @CurrentUser('id') userId: string,
     @Query('period') period: string = 'all',
-    @Query('departmentId') departmentId?: string,
+    @Query('courseId') courseId?: string,
     @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number = 50,
   ) {
     const safePeriod = (['7d', '30d', 'all'] as const).includes(period as Period)
       ? (period as Period)
       : 'all';
-    const safeDept = departmentId && departmentId !== 'all' ? departmentId : null;
+    const safeCourse = courseId && courseId !== 'all' ? courseId : null;
     const safeLimit = Math.min(Math.max(limit, 1), 100);
-    return this.svc.getOverall(userId, safePeriod, safeDept, safeLimit);
+    return this.svc.getOverall(userId, safePeriod, safeCourse, safeLimit);
   }
 
   @Get('exams/:examId')
@@ -44,12 +44,12 @@ export class LeaderboardsController {
   byExam(
     @CurrentUser('id') userId: string,
     @Param('examId', ParseUUIDPipe) examId: string,
-    @Query('departmentId') departmentId?: string,
+    @Query('courseId') courseId?: string,
     @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number = 50,
   ) {
-    const safeDept = departmentId && departmentId !== 'all' ? departmentId : null;
+    const safeCourse = courseId && courseId !== 'all' ? courseId : null;
     const safeLimit = Math.min(Math.max(limit, 1), 100);
-    return this.svc.getByExam(userId, examId, safeDept, safeLimit);
+    return this.svc.getByExam(userId, examId, safeCourse, safeLimit);
   }
 
   @Get('contests/:contestId')

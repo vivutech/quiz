@@ -80,7 +80,7 @@ export class TopicsFeedController {
   @Roles('STUDENT')
   @ApiOperation({
     summary:
-      'Complete topic onboarding — body { topicIds: [≥3 UUIDs] }. Sets hasCompletedTopicOnboarding=true. Student-only.',
+      'Complete topic onboarding — body { subjectIds: [≥3 UUIDs] }. Sets hasCompletedTopicOnboarding=true. Student-only.',
   })
   completeOnboarding(
     @CurrentUser('id') userId: string,

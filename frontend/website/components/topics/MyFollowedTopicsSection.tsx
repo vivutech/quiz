@@ -79,7 +79,7 @@ export function MyFollowedTopicsSection() {
       title={
         <span style={{ fontSize: 14, fontWeight: 600 }}>
           <CheckCircleFilled style={{ color: '#1d8fcf', marginRight: 6 }} />
-          Chủ đề tôi theo dõi
+          Môn học tôi theo dõi
           {!loading && rows.length > 0 && (
             <Tag
               bordered={false}
@@ -113,13 +113,13 @@ export function MyFollowedTopicsSection() {
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={
               <Text type="secondary" style={{ fontSize: 13 }}>
-                Bạn chưa theo dõi chủ đề nào
+                Bạn chưa theo dõi môn học nào
               </Text>
             }
           >
             <Link href="/learn/topics">
               <Button type="primary" size="small" style={{ background: '#1d8fcf', borderColor: '#1d8fcf' }}>
-                Khám phá chủ đề
+                Khám phá môn học
               </Button>
             </Link>
           </Empty>

@@ -10,6 +10,32 @@ import { App, ConfigProvider } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import React from 'react';
 
+// ──────────────────────────────────────────────────────────────────────────
+// Suppress known harmless warnings in dev mode (StrictMode + AntD CSS-in-JS).
+// "You are registering a cleanup function after unmount" — fires when React
+// Strict Mode double-renders conditional <Tag>/<Card> subtrees.
+// Patch v5-patch-for-react-19 reduces but doesn't eliminate on Next 16 Turbopack.
+// The warning has zero runtime effect (cleanup of dead StrictMode instance) —
+// it's pure dev noise. Suppress only the specific warning string.
+// ──────────────────────────────────────────────────────────────────────────
+if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'production') {
+  const SUPPRESS_PATTERNS = [
+    'Ant Design CSS-in-JS] You are registering a cleanup function after unmount',
+  ];
+  const originalWarn = console.warn.bind(console);
+  const originalError = console.error.bind(console);
+  const shouldSuppress = (args: unknown[]) =>
+    args.some((a) => typeof a === 'string' && SUPPRESS_PATTERNS.some((p) => a.includes(p)));
+  console.warn = (...args: unknown[]) => {
+    if (shouldSuppress(args)) return;
+    originalWarn(...args);
+  };
+  console.error = (...args: unknown[]) => {
+    if (shouldSuppress(args)) return;
+    originalError(...args);
+  };
+}
+
 /**
  * AntD theme tokens — đồng bộ với CSS custom properties trong globals.css.
  * fontFamily đọc từ biến --font-sans (next/font) nên các component AntD

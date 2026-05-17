@@ -28,7 +28,7 @@ export class UpdateUserDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsUUID()
-  departmentId?: string | null;
+  courseId?: string | null;
 
   @ApiPropertyOptional({ type: [String], description: 'roleIds (RBAC)' })
   @IsOptional()

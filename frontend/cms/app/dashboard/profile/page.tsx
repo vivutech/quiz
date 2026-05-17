@@ -14,7 +14,7 @@ import {
   Typography,
 } from 'antd';
 import { useEffect, useState } from 'react';
-import { apiFetch, getSessionUser, setSessionUser } from '@/lib/api';
+import { apiFetch } from '@/lib/api';
 
 type MeRes = {
   id: string;
@@ -22,7 +22,7 @@ type MeRes = {
   fullName: string;
   phone?: string | null;
   role: string;
-  department?: { id: string; name: string } | null;
+  course?: { id: string; name: string } | null;
 };
 
 function initials(name: string) {
@@ -68,11 +68,6 @@ export default function ProfilePage() {
         }),
       });
       setMe(updated);
-      // Sync localStorage session so topbar name updates immediately
-      const session = getSessionUser();
-      if (session) {
-        setSessionUser({ ...session, fullName: updated.fullName, email: updated.email });
-      }
       message.success('Đã lưu thông tin');
     } catch (err: unknown) {
       message.error(err instanceof Error ? err.message : 'Lưu thất bại');
@@ -198,10 +193,10 @@ export default function ProfilePage() {
                 <Input placeholder="0901 234 567" />
               </Form.Item>
             </Col>
-            {me?.department && (
+            {me?.course && (
               <Col xs={24} sm={12}>
-                <Form.Item label="Phòng ban">
-                  <Input value={me.department.name} disabled />
+                <Form.Item label="Khoá học">
+                  <Input value={me.course.name} disabled />
                 </Form.Item>
               </Col>
             )}

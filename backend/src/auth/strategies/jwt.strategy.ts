@@ -20,67 +20,30 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     });
   }
 
+  /**
+   * Được gọi sau khi JWT đã được verify (chữ ký hợp lệ, chưa hết hạn).
+   *
+   * Chỉ kiểm tra user.status từ DB (security — phát hiện tài khoản bị khoá ngay lập tức).
+   * Roles & permissions đọc thẳng từ payload JWT để tránh DB JOIN trên mỗi request.
+   */
   async validate(payload: JwtPayload) {
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: {
-        id: true,
-        email: true,
-        role: true,
-        fullName: true,
-        status: true,
-        departmentId: true,
-        userRoles: {
-          select: {
-            role: {
-              select: {
-                code: true,
-                name: true,
-                rolePermissions: { select: { permission: { select: { key: true } } } },
-              },
-            },
-          },
-        },
-      },
+      select: { status: true },
     });
     if (!user || user.status !== 'ACTIVE') {
       throw new UnauthorizedException();
     }
-    // When a user has no UserRoleLink records yet (e.g. created before RBAC migration,
-    // or imported without explicit role assignment), fall back to the legacy User.role
-    // enum by looking up the matching Role record so we can still load permissions.
-    let effectiveRoles = user.userRoles ?? [];
-    if (effectiveRoles.length === 0 && user.role) {
-      const legacyRole = await this.prisma.role.findFirst({
-        where: { code: user.role },
-        select: {
-          code: true,
-          name: true,
-          rolePermissions: { select: { permission: { select: { key: true } } } },
-        },
-      });
-      if (legacyRole) {
-        effectiveRoles = [{ role: legacyRole }];
-      }
-    }
-
-    const roles = effectiveRoles.map((x) => x.role.code);
-    const permissions = Array.from(
-      new Set(
-        effectiveRoles
-          .flatMap((x) => x.role.rolePermissions ?? [])
-          .map((rp) => rp.permission.key),
-      ),
-    );
     return {
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      fullName: user.fullName,
+      id: payload.sub,
+      email: payload.email,
+      role: payload.role,
+      fullName: payload.fullName,
       status: user.status,
-      departmentId: user.departmentId,
-      roles,
-      permissions,
+      courseId: payload.courseId ?? null,
+      classId: payload.classId ?? null,
+      roles: payload.roles ?? [],
+      permissions: payload.permissions ?? [],
     };
   }
 }

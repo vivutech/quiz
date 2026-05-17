@@ -39,7 +39,7 @@ type QuestionSnapshot = {
    * Format trong DB: array of strings (legacy) hoặc array of `{ key, label }` (newer).
    * Backend đã chấm theo letter (A/B/C...) — nên ta chuyển string[] → { key: letterAt(i), label: s }.
    */
-  options?: string[] | { key: string; label: string }[] | null;
+  options?: string[] | { key: string; label: string }[] | { id: string; text: string }[] | null;
   correctAnswer?: unknown;
   explanation?: string | null;
 };
@@ -669,7 +669,7 @@ function SummaryView({
       </Card>
 
       {summary.byTopic.length > 0 && (
-        <Card title="Phân tích theo chủ đề" style={{ borderRadius: 16, marginBottom: 16 }}>
+        <Card title="Phân tích theo môn học" style={{ borderRadius: 16, marginBottom: 16 }}>
           {summary.byTopic.map((t) => (
             <div key={t.topicId} style={{ marginBottom: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>

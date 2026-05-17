@@ -23,7 +23,7 @@ type Row = {
   endTime: string | null;
   totalScore: string | null;
   exam: { title: string };
-  departmentAtAttempt?: { id: string; name: string } | null;
+  courseAtAttempt?: { id: string; name: string } | null;
 };
 
 function fmtTime(s: string | null | undefined): string {
@@ -435,9 +435,9 @@ export default function HistoryPage() {
                         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                           Thời lượng: {durationMins(r.startTime, r.endTime)}
                         </Typography.Text>
-                        {r.departmentAtAttempt?.name ? (
+                        {r.courseAtAttempt?.name ? (
                           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                            Đơn vị: {r.departmentAtAttempt.name}
+                            Khoá học: {r.courseAtAttempt.name}
                           </Typography.Text>
                         ) : null}
                       </Space>

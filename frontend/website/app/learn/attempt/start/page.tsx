@@ -31,13 +31,20 @@ type ExamSection = {
   title: string;
   instruction: string | null;
   timeLimitMins: number | null;
+  /**
+   * Phase X — section composition mode quyết định "câu hỏi đến từ đâu":
+   *   STATIC          → count = số ExamQuestion(questionId) trong section
+   *   RANDOM_TOPIC    → count = randomCount (sample tại runtime, không có slot)
+   *   RANDOM_CURATED  → count = pickCount (lấy K từ pool, không phải toàn pool)
+   */
+  mode: 'STATIC' | 'RANDOM_TOPIC' | 'RANDOM_CURATED';
+  pickCount: number | null;
+  randomCount: number | null;
 };
 
 type ExamQuestion = {
   id: string;
   questionId: string | null;
-  groupId: string | null;
-  group?: { id: string; code: string; pickCount: number } | null;
   section?: { id: string; code: string; title: string } | null;
 };
 
@@ -53,6 +60,11 @@ type ExamInfo = {
   contestId: string | null;
   sections: ExamSection[];
   examQuestions: ExamQuestion[];
+  /**
+   * Phase X — backend trả về expected count (section-aware). Source-of-truth
+   * cho hiển thị tổng số câu, không tính từ examQuestions.length.
+   */
+  questionCount: number;
 };
 
 type AttemptItem = {
@@ -91,18 +103,39 @@ function displayModeLabel(mode: string): string {
   }
 }
 
+/**
+ * Phase X — Đếm số câu mà thí sinh sẽ THẤY trong section (= "câu kỳ vọng"):
+ *   STATIC          → count slot có questionId (đề cố định)
+ *   RANDOM_TOPIC    → randomCount (sample từ topic tại runtime)
+ *   RANDOM_CURATED  → pickCount (lấy K từ pool M, K ≤ M)
+ *
+ * KHÔNG đếm theo `examQuestions.length` của section vì:
+ *   - RANDOM_TOPIC không có examQuestion rows → sai = 0
+ *   - RANDOM_CURATED count toàn pool (M) → over-count, đáng ra chỉ K mỗi lượt
+ */
 function countQuestionsForSection(
-  sectionId: string,
+  section: ExamSection,
   allQuestions: ExamQuestion[],
 ): number {
-  return allQuestions
-    .filter((q) => q.section?.id === sectionId)
-    .reduce((acc, q) => acc + (q.questionId ? 1 : q.group?.pickCount ?? 0), 0);
+  if (section.mode === 'STATIC') {
+    return allQuestions.filter(
+      (q) => q.section?.id === section.id && q.questionId,
+    ).length;
+  }
+  if (section.mode === 'RANDOM_TOPIC') {
+    return section.randomCount ?? 0;
+  }
+  if (section.mode === 'RANDOM_CURATED') {
+    return section.pickCount ?? 0;
+  }
+  return 0;
 }
 
 function totalQuestions(exam: ExamInfo): number {
-  return exam.examQuestions.reduce(
-    (acc, q) => acc + (q.questionId ? 1 : q.group?.pickCount ?? 0),
+  // Backend là source-of-truth; fallback tính client-side phòng khi field thiếu.
+  if (typeof exam.questionCount === 'number') return exam.questionCount;
+  return exam.sections.reduce(
+    (acc, sec) => acc + countQuestionsForSection(sec, exam.examQuestions),
     0,
   );
 }
@@ -356,12 +389,23 @@ function StartInner() {
             </div>
             <div className="examWelcomeSectionList">
               {examInfo.sections.map((sec, idx) => {
-                const n = countQuestionsForSection(sec.id, examInfo.examQuestions);
+                const n = countQuestionsForSection(sec, examInfo.examQuestions);
+                const modeHint =
+                  sec.mode === 'RANDOM_TOPIC'
+                    ? 'Random theo môn học'
+                    : sec.mode === 'RANDOM_CURATED'
+                      ? `Bốc ngẫu nhiên ${sec.pickCount ?? '?'} câu trong pool`
+                      : null;
                 return (
                   <div key={sec.id} className="examWelcomeSectionRow">
                     <span className="examWelcomeSectionIdx">{idx + 1}</span>
                     <div className="examWelcomeSectionBody">
                       <span className="examWelcomeSectionName">{sec.title}</span>
+                      {modeHint && (
+                        <span className="examWelcomeSectionDesc" style={{ color: 'var(--ink-500)', fontStyle: 'italic' }}>
+                          {modeHint}
+                        </span>
+                      )}
                       {sec.instruction && (
                         <span className="examWelcomeSectionDesc">{sec.instruction}</span>
                       )}

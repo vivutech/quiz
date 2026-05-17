@@ -13,7 +13,7 @@ export type ContestRow = {
   endAt: string;
   minLevel: number | null;
   maxLevel: number | null;
-  departmentIds: string[];
+  courseIds: string[];
   maxAttemptsPerUser: number | null;
   pickMode: ContestPickMode;
   leaderboardEnabled: boolean;

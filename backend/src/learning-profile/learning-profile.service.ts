@@ -113,20 +113,18 @@ export type LearningRecommendationsResponse = {
     id: string;
     title: string;
     timeLimitMins: number | null;
-    isDynamic: boolean;
   }>;
   suggestedExamsByTag?: Array<{
     id: string;
     title: string;
     timeLimitMins: number | null;
-    isDynamic: boolean;
   }>;
   note: string | null;
 };
 
-export type DepartmentLearningOverviewResponse = {
-  departmentId: string;
-  departmentName: string;
+export type CourseLearningOverviewResponse = {
+  courseId: string;
+  courseName: string;
   windowDays: number;
   summary: {
     completedAttempts: number;
@@ -356,7 +354,9 @@ export class LearningProfileService {
       from attempt_details ad
       join exam_attempts ea on ea.id = ad.attempt_id
       join questions q on q.id = ad.question_id
-      join topics t on t.id = q.topic_id
+      -- q.topic_id dropped — derive subject via chapters.subject_id
+      join chapters ch on ch.id = q.chapter_id
+      join topics t on t.id = ch.subject_id
       join categories c on c.id = t.category_id
       left join exam_attempt_questions eaq on eaq.id = ad.exam_attempt_question_id
       where ea.user_id = ${userId}::uuid
@@ -567,7 +567,23 @@ export class LearningProfileService {
       const wrongOldIds = [...wrongOldSet];
 
       const masteryByTagId = new Map((profile.byTag ?? []).map((t) => [t.tagId, t]));
-      for (const tagId of practiceTagIds) {
+      // Batch lookup tag names cho các tag không có sẵn trong mastery cache —
+      // tránh N+1 (1 query/tag) trong loop dưới.
+      const missingTagIds = practiceTagIds.filter((id) => !masteryByTagId.get(id)?.tagName);
+      const fallbackTagNames = missingTagIds.length
+        ? new Map(
+            (
+              await this.prisma.tag.findMany({
+                where: { id: { in: missingTagIds } },
+                select: { id: true, name: true },
+              })
+            ).map((t) => [t.id, t.name]),
+          )
+        : new Map<string, string>();
+      // CQ-1: chạy parallel cho mọi tag — trước đó sequential O(tags × 6 queries).
+      // Mỗi tag vẫn cần fallback theo difficulty order (rec → other) nên giữ inner
+      // sequential bên trong builder; chỉ parallel ở chiều outer.
+      const buildForTag = async (tagId: string) => {
         const meta = masteryByTagId.get(tagId) ?? null;
         const r01 = meta ? Math.max(0, Math.min(1, (meta.masteryScore ?? 0) / 100)) : null;
         const recDiff = this.pickRecommendedDifficultyForTopic(r01).difficulty;
@@ -577,39 +593,43 @@ export class LearningProfileService {
         let rows: Array<{ id: string; content: string; type: string; difficulty: string }> = [];
         for (const d of fallbacks) {
           if (rows.length >= 6) break;
-          // Ưu tiên câu "chưa từng làm" trước.
           const need = 6 - rows.length;
-          const unseen = await this.prisma.question.findMany({
-            where: {
-              difficulty: d,
-              questionTags: { some: { tagId } },
-              ...(doneIds.length ? { id: { notIn: doneIds } } : {}),
-            },
-            orderBy: { createdAt: 'desc' },
-            take: need,
-            select: { id: true, content: true, type: true, difficulty: true },
-          });
-          rows = rows.concat(unseen.map((g) => ({ ...g, type: String(g.type), difficulty: String(g.difficulty) })));
-
-          // Nếu vẫn thiếu, lấy câu đã sai cũ (>7 ngày) để ôn lại.
-          if (rows.length < 6 && wrongOldIds.length) {
-            const need2 = 6 - rows.length;
-            const retry = await this.prisma.question.findMany({
+          // Trong cùng 1 difficulty tier: fetch unseen + (potential) retry song song.
+          // Nếu unseen đã đủ 6 thì retry rows bị bỏ; vẫn tiết kiệm vs sequential vì
+          // round-trip cost dominates.
+          const [unseen, retry] = await Promise.all([
+            this.prisma.question.findMany({
               where: {
                 difficulty: d,
                 questionTags: { some: { tagId } },
-                id: { in: wrongOldIds },
+                ...(doneIds.length ? { id: { notIn: doneIds } } : {}),
               },
               orderBy: { createdAt: 'desc' },
-              take: need2,
+              take: need,
               select: { id: true, content: true, type: true, difficulty: true },
-            });
-            rows = rows.concat(retry.map((g) => ({ ...g, type: String(g.type), difficulty: String(g.difficulty) })));
+            }),
+            wrongOldIds.length
+              ? this.prisma.question.findMany({
+                  where: {
+                    difficulty: d,
+                    questionTags: { some: { tagId } },
+                    id: { in: wrongOldIds },
+                  },
+                  orderBy: { createdAt: 'desc' },
+                  take: need,
+                  select: { id: true, content: true, type: true, difficulty: true },
+                })
+              : Promise.resolve([]),
+          ]);
+          rows = rows.concat(unseen.map((g) => ({ ...g, type: String(g.type), difficulty: String(g.difficulty) })));
+          if (rows.length < 6 && retry.length) {
+            const slice = retry.slice(0, 6 - rows.length);
+            rows = rows.concat(slice.map((g) => ({ ...g, type: String(g.type), difficulty: String(g.difficulty) })));
           }
         }
 
-        const tagName = meta?.tagName ?? (await this.prisma.tag.findUnique({ where: { id: tagId }, select: { name: true } }))?.name ?? tagId;
-        questionsByTag.push({
+        const tagName = meta?.tagName ?? fallbackTagNames.get(tagId) ?? tagId;
+        return {
           tagId,
           label: tagName,
           recommendedDifficulty: recDiff,
@@ -620,8 +640,11 @@ export class LearningProfileService {
             type: r.type,
             difficulty: r.difficulty,
           })),
-        });
-      }
+        };
+      };
+
+      const tagResults = await Promise.all(practiceTagIds.map(buildForTag));
+      questionsByTag.push(...tagResults);
     }
 
     const labelById = new Map(
@@ -644,8 +667,9 @@ export class LearningProfileService {
       // Try each difficulty bucket until we have enough questions.
       for (const d of fallbacks) {
         if (rows.length >= 6) break;
+        // �� filter qua chapter.subjectId thay vì denormalized topicId
         const got = await this.prisma.question.findMany({
-          where: { topicId, difficulty: d },
+          where: { chapter: { subjectId: topicId }, difficulty: d },
           orderBy: { createdAt: 'desc' },
           take: 6 - rows.length,
           select: {
@@ -677,31 +701,17 @@ export class LearningProfileService {
             where: {
               status: ExamStatus.PUBLISHED,
               OR: [
-                {
-                  examQuestions: {
-                    some: { question: { topicId: { in: practiceTopicIds } } },
-                  },
-                },
-                {
-                  sections: {
-                    some: {
-                      examQuestionGroups: {
-                        some: {
-                          members: { some: { question: { topicId: { in: practiceTopicIds } } } },
-                        },
-                      },
-                    },
-                  },
-                },
+                // Phase X — pool group join retired; chỉ filter qua direct examQuestions.
+                { examQuestions: { some: { question: { chapter: { subjectId: { in: practiceTopicIds } } } } } },
               ],
             },
-            select: { id: true, title: true, timeLimitMins: true, isDynamic: true },
+            select: { id: true, title: true, timeLimitMins: true },
             take: 10,
             orderBy: { updatedAt: 'desc' },
           })
         : await this.prisma.exam.findMany({
             where: { status: ExamStatus.PUBLISHED },
-            select: { id: true, title: true, timeLimitMins: true, isDynamic: true },
+            select: { id: true, title: true, timeLimitMins: true },
             take: 6,
             orderBy: { updatedAt: 'desc' },
           });
@@ -711,20 +721,13 @@ export class LearningProfileService {
         ? await this.prisma.exam.findMany({
             where: {
               status: ExamStatus.PUBLISHED,
-              OR: [
-                { examQuestions: { some: { question: { questionTags: { some: { tagId: { in: practiceTagIds } } } } } } },
-                {
-                  sections: {
-                    some: {
-                      examQuestionGroups: {
-                        some: { members: { some: { question: { questionTags: { some: { tagId: { in: practiceTagIds } } } } } } },
-                      },
-                    },
-                  },
+              examQuestions: {
+                some: {
+                  question: { questionTags: { some: { tagId: { in: practiceTagIds } } } },
                 },
-              ],
+              },
             },
-            select: { id: true, title: true, timeLimitMins: true, isDynamic: true },
+            select: { id: true, title: true, timeLimitMins: true },
             take: 10,
             orderBy: { updatedAt: 'desc' },
           })
@@ -774,18 +777,42 @@ export class LearningProfileService {
   async startPersonalizedPracticeAttempt(userId: string, countPerTopic?: number) {
     const u = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, departmentId: true },
+      select: { id: true, courseId: true },
     });
     if (!u) throw new NotFoundException('Không tìm thấy người dùng');
 
-    const exam = await this.prisma.exam.findFirst({
+    let exam = await this.prisma.exam.findFirst({
       where: { title: this.PRACTICE_TEMPLATE_TITLE },
       select: { id: true, title: true, status: true, displayMode: true, timeLimitMins: true },
     });
     if (!exam) {
-      throw new NotFoundException(
-        `Chưa có đề template "${this.PRACTICE_TEMPLATE_TITLE}". Hãy chạy seed hoặc tạo đề template trước.`,
-      );
+      // Tự seed đề template lần đầu để endpoint không lỗi cho user mới setup.
+      // Idempotent: kiểm tra theo title (unique trong thực tế vì SEED prefix).
+      // Cần createdById = một admin/teacher hợp lệ — pick admin đầu tiên.
+      const seeder = await this.prisma.user.findFirst({
+        where: { role: { in: ['ADMIN', 'TEACHER'] } },
+        select: { id: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      if (!seeder) {
+        throw new NotFoundException(
+          `Chưa có đề template "${this.PRACTICE_TEMPLATE_TITLE}" và không có admin/teacher để khởi tạo.`,
+        );
+      }
+      exam = await this.prisma.exam.create({
+        data: {
+          title: this.PRACTICE_TEMPLATE_TITLE,
+          instruction:
+            'Đề khung dùng cho luyện tập cá nhân hoá. Hệ thống tự sinh câu hỏi theo profile học viên.',
+          type: 'PRACTICE',
+          status: 'PUBLISHED',
+          reviewState: 'APPROVED',
+          displayMode: 'ONE_BY_ONE',
+          timeLimitMins: null,
+          createdById: seeder.id,
+        },
+        select: { id: true, title: true, status: true, displayMode: true, timeLimitMins: true },
+      });
     }
 
     const profile = await this.getProfile(userId);
@@ -954,7 +981,7 @@ export class LearningProfileService {
           [];
         for (const d of fallbacks) {
           const rows = await this.prisma.question.findMany({
-            where: { topicId: block.topicId, difficulty: d, id: { notIn: [...used] } },
+            where: { chapter: { subjectId: block.topicId }, difficulty: d, id: { notIn: [...used] } },
             select: { id: true, content: true, type: true, options: true, correctAnswer: true, mediaUrls: true },
             take: 50,
           });
@@ -979,8 +1006,41 @@ export class LearningProfileService {
       }
     }
 
+    // B5 fix: cold-start fallback — user mới chưa có attempt nào → rec empty →
+    // picks empty → trước đây throw 404. Thay vì block, random pick từ
+    // ngân hàng câu hỏi APPROVED (auto-gradable) để user vẫn vào được flow.
     if (!picks.length) {
-      throw new NotFoundException('Chưa có câu hỏi phù hợp để tạo lượt luyện tập.');
+      const fallbackCount = Math.max(3, Math.min(20, perTopic * 3));
+      const fallbackPool = await this.prisma.question.findMany({
+        where: {
+          lifecycleState: 'APPROVED',
+          correctAnswer: { not: Prisma.JsonNull },
+        },
+        select: { id: true, content: true, type: true, options: true, correctAnswer: true, mediaUrls: true },
+        orderBy: { createdAt: 'desc' },
+        take: fallbackCount * 5, // over-fetch để pickRandom có spread
+      });
+      const chosen = this.pickRandom(fallbackPool, fallbackCount);
+      for (const q of chosen) {
+        used.add(q.id);
+        picks.push({
+          qid: q.id,
+          snap: {
+            type: q.type,
+            content: q.content,
+            options: q.options,
+            correctAnswer: q.correctAnswer,
+            mediaUrls: q.mediaUrls,
+          } as Prisma.InputJsonValue,
+        });
+      }
+    }
+
+    if (!picks.length) {
+      // Vẫn 0 → ngân hàng câu hỏi thực sự rỗng (chưa seed). Lúc này throw đúng.
+      throw new NotFoundException(
+        'Ngân hàng câu hỏi rỗng — chưa có câu nào APPROVED để luyện. Liên hệ admin để seed dữ liệu.',
+      );
     }
 
     const attempt = await this.prisma.$transaction(async (tx) => {
@@ -989,7 +1049,7 @@ export class LearningProfileService {
           userId,
           examId: exam.id,
           status: ExamAttemptStatus.IN_PROGRESS,
-          departmentIdAtAttempt: u.departmentId,
+          courseIdAtAttempt: u.courseId,
           answersState: {
             note: 'practice-personalized',
             displayModeHint: ExamDisplayMode.ONE_BY_ONE,
@@ -1023,13 +1083,13 @@ export class LearningProfileService {
     };
   }
 
-  async getDepartmentOverview(
-    departmentId: string,
+  async getCourseOverview(
+    courseId: string,
     windowDays = 30,
     examId?: string,
-  ): Promise<DepartmentLearningOverviewResponse> {
-    const dept = await this.prisma.department.findUnique({ where: { id: departmentId }, select: { id: true, name: true } });
-    if (!dept) throw new NotFoundException('Không tìm thấy đơn vị');
+  ): Promise<CourseLearningOverviewResponse> {
+    const course = await this.prisma.course.findUnique({ where: { id: courseId }, select: { id: true, name: true } });
+    if (!course) throw new NotFoundException('Không tìm thấy khoá học');
 
     const days = Math.max(7, Math.min(365, Number(windowDays || 30)));
     const from = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
@@ -1050,14 +1110,14 @@ export class LearningProfileService {
       select
         (select count(*)::int
            from exam_attempts ea
-          where ea.department_id_at_attempt = ${departmentId}::uuid
+          where ea.course_id_at_attempt = ${courseId}::uuid
             and ea.status = 'COMPLETED'
             and ea.end_time is not null
             and ea.end_time >= ${from}
             ${examWhere}) as completed_attempts,
         (select count(distinct ea.user_id)::int
            from exam_attempts ea
-          where ea.department_id_at_attempt = ${departmentId}::uuid
+          where ea.course_id_at_attempt = ${courseId}::uuid
             and ea.status = 'COMPLETED'
             and ea.end_time is not null
             and ea.end_time >= ${from}
@@ -1065,7 +1125,7 @@ export class LearningProfileService {
         (select count(*)::int
            from attempt_details ad
            join exam_attempts ea on ea.id = ad.attempt_id
-          where ea.department_id_at_attempt = ${departmentId}::uuid
+          where ea.course_id_at_attempt = ${courseId}::uuid
             and ea.status = 'COMPLETED'
             and ea.end_time is not null
             and ea.end_time >= ${from}
@@ -1073,7 +1133,7 @@ export class LearningProfileService {
         (select count(*)::int
            from attempt_details ad
            join exam_attempts ea on ea.id = ad.attempt_id
-          where ea.department_id_at_attempt = ${departmentId}::uuid
+          where ea.course_id_at_attempt = ${courseId}::uuid
             and ea.status = 'COMPLETED'
             and ea.end_time is not null
             and ea.end_time >= ${from}
@@ -1082,7 +1142,7 @@ export class LearningProfileService {
         (select count(*)::int
            from attempt_details ad
            join exam_attempts ea on ea.id = ad.attempt_id
-          where ea.department_id_at_attempt = ${departmentId}::uuid
+          where ea.course_id_at_attempt = ${courseId}::uuid
             and ea.status = 'COMPLETED'
             and ea.end_time is not null
             and ea.end_time >= ${from}
@@ -1092,7 +1152,7 @@ export class LearningProfileService {
            from attempt_details ad
            join exam_attempts ea on ea.id = ad.attempt_id
            left join exam_attempt_questions eaq on eaq.id = ad.exam_attempt_question_id
-          where ea.department_id_at_attempt = ${departmentId}::uuid
+          where ea.course_id_at_attempt = ${courseId}::uuid
             and ea.status = 'COMPLETED'
             and ea.end_time is not null
             and ea.end_time >= ${from}
@@ -1103,7 +1163,7 @@ export class LearningProfileService {
            from attempt_details ad
            join exam_attempts ea on ea.id = ad.attempt_id
            left join exam_attempt_questions eaq on eaq.id = ad.exam_attempt_question_id
-          where ea.department_id_at_attempt = ${departmentId}::uuid
+          where ea.course_id_at_attempt = ${courseId}::uuid
             and ea.status = 'COMPLETED'
             and ea.end_time is not null
             and ea.end_time >= ${from}
@@ -1114,7 +1174,7 @@ export class LearningProfileService {
            from attempt_details ad
            join exam_attempts ea on ea.id = ad.attempt_id
            left join exam_attempt_questions eaq on eaq.id = ad.exam_attempt_question_id
-          where ea.department_id_at_attempt = ${departmentId}::uuid
+          where ea.course_id_at_attempt = ${courseId}::uuid
             and ea.status = 'COMPLETED'
             and ea.end_time is not null
             and ea.end_time >= ${from}
@@ -1153,10 +1213,12 @@ export class LearningProfileService {
       from attempt_details ad
       join exam_attempts ea on ea.id = ad.attempt_id
       join questions q on q.id = ad.question_id
-      join topics t on t.id = q.topic_id
+      -- q.topic_id dropped — derive subject via chapters.subject_id
+      join chapters ch on ch.id = q.chapter_id
+      join topics t on t.id = ch.subject_id
       join categories c on c.id = t.category_id
       left join exam_attempt_questions eaq on eaq.id = ad.exam_attempt_question_id
-      where ea.department_id_at_attempt = ${departmentId}::uuid
+      where ea.course_id_at_attempt = ${courseId}::uuid
         and ea.status = 'COMPLETED'
         and ea.end_time is not null
         and ea.end_time >= ${from}
@@ -1208,8 +1270,8 @@ export class LearningProfileService {
     }
 
     return {
-      departmentId: dept.id,
-      departmentName: dept.name,
+      courseId: course.id,
+      courseName: course.name,
       windowDays: days,
       summary: {
         completedAttempts: Number(summaryRow?.completed_attempts ?? 0),

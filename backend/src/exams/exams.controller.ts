@@ -20,14 +20,14 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { AddExamQuestionDto } from './dto/add-exam-question.dto';
 import { CreateExamDto } from './dto/create-exam.dto';
 import { CreateExamSectionDto } from './dto/create-section.dto';
-import { CreateQuestionGroupDto } from './dto/create-question-group.dto';
+// Phase X — Pool group DTOs retired (no public endpoint).
 import { CreateUserCustomExamDto } from './dto/create-user-custom-exam.dto';
-import { PatchQuestionGroupDto } from './dto/patch-question-group.dto';
 import { UpdateExamDto } from './dto/update-exam.dto';
 import { UpdateExamSectionDto } from './dto/update-section.dto';
 import { ReorderSectionsDto } from './dto/reorder-sections.dto';
 import { ExamsService } from './exams.service';
-import { ExamTopicStatsService } from './exam-topic-stats.service';
+import { ExamSubjectStatsService } from './exam-topic-stats.service';
+import { GovernanceService } from './governance.service';
 
 @ApiTags('exams')
 @Controller('exams')
@@ -36,7 +36,12 @@ import { ExamTopicStatsService } from './exam-topic-stats.service';
 export class ExamsController {
   constructor(
     private readonly exams: ExamsService,
-    private readonly examTopicStats: ExamTopicStatsService,
+    private readonly examSubjectStats: ExamSubjectStatsService,
+    /**
+     * Phase 5 — quy trình duyệt đề. Endpoint review/approve/reject ủy quyền
+     * sang GovernanceService. Permission gating ở decorator của từng route.
+     */
+    private readonly governance: GovernanceService,
   ) {}
 
   @Get()
@@ -103,10 +108,10 @@ export class ExamsController {
   @ApiOperation({
     summary: 'Phân bổ chủ đề của đề (Phase B — admin widget + topic page)',
     description:
-      'Trả về danh sách topic xuất hiện trong đề kèm sharePct, kèm primaryTopicId hiện tại. Cache (exam_topic_stats) tự refresh nếu phát hiện stale.',
+      'Trả về danh sách topic xuất hiện trong đề kèm sharePct, kèm primarySubjectId hiện tại. Cache (exam_topic_stats) tự refresh nếu phát hiện stale.',
   })
-  topicStats(@Param('id', ParseUUIDPipe) id: string) {
-    return this.examTopicStats.getDistribution(id);
+  subjectStats(@Param('id', ParseUUIDPipe) id: string) {
+    return this.examSubjectStats.getDistribution(id);
   }
 
   @Post(':id/bookmark')
@@ -155,6 +160,60 @@ export class ExamsController {
     return this.exams.publish(id);
   }
 
+  @Get(':id/validate-publish')
+  @Permissions('exams:write')
+  @ApiOperation({
+    summary:
+      'Kiểm tra đề có publish được không (errors block, warnings là soft signal). Phase 6 — admin xem trước.',
+  })
+  validatePublish(@Param('id', ParseUUIDPipe) id: string) {
+    return this.exams.validateForPublish(id);
+  }
+
+  // ── Phase 5 — Governance / quy trình duyệt đề ─────────────────────────
+
+  @Post(':id/submit-review')
+  @Permissions('exams:write')
+  @ApiOperation({ summary: 'Author submit đề để duyệt (DRAFT/REJECTED → IN_REVIEW)' })
+  submitExamReview(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.governance.submitExamForReview(id, userId);
+  }
+
+  @Post(':id/approve-review')
+  @Permissions('exams:review')
+  @ApiOperation({
+    summary: 'Reviewer duyệt đề (IN_REVIEW → APPROVED). Cần quyền `exams:review`.',
+  })
+  approveExamReview(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.governance.approveExamReview(id, userId);
+  }
+
+  @Post(':id/reject-review')
+  @Permissions('exams:review')
+  @ApiOperation({
+    summary: 'Reviewer reject đề với comment (IN_REVIEW → REJECTED)',
+  })
+  rejectExamReview(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+    @Body() body: { comment: string },
+  ) {
+    return this.governance.rejectExamReview(id, userId, body.comment);
+  }
+
+  @Get('governance/awaiting-review')
+  @Permissions('exams:review')
+  @ApiOperation({ summary: 'Queue: đề đang chờ duyệt (IN_REVIEW)' })
+  listExamsAwaitingReview() {
+    return this.governance.listExamsAwaitingReview();
+  }
+
   @Post(':id/sections')
   @Permissions('exams:write')
   @ApiOperation({ summary: 'Thêm phần thi' })
@@ -183,43 +242,9 @@ export class ExamsController {
     return this.exams.removeSection(sectionId);
   }
 
-  @Post('sections/:sectionId/groups')
-  @Permissions('exams:write')
-  @ApiOperation({ summary: 'Tạo pool câu trong phần' })
-  addGroup(@Param('sectionId', ParseUUIDPipe) sectionId: string, @Body() dto: CreateQuestionGroupDto) {
-    return this.exams.addQuestionGroup(sectionId, dto);
-  }
-
-  @Post('groups/:groupId/members')
-  @Permissions('exams:write')
-  @ApiOperation({ summary: 'Thêm câu vào pool' })
-  addMember(@Param('groupId', ParseUUIDPipe) groupId: string, @Body() body: { questionId: string }) {
-    return this.exams.addGroupMember(groupId, body.questionId);
-  }
-
-  @Delete('groups/:groupId/members/:questionId')
-  @Permissions('exams:write')
-  @ApiOperation({ summary: 'Xóa câu khỏi pool' })
-  removeMember(
-    @Param('groupId', ParseUUIDPipe) groupId: string,
-    @Param('questionId', ParseUUIDPipe) questionId: string,
-  ) {
-    return this.exams.removeGroupMember(groupId, questionId);
-  }
-
-  @Delete('groups/:groupId')
-  @Permissions('exams:write')
-  @ApiOperation({ summary: 'Xóa pool (và slot trỏ tới pool)' })
-  removeQuestionGroup(@Param('groupId', ParseUUIDPipe) groupId: string) {
-    return this.exams.removeQuestionGroup(groupId);
-  }
-
-  @Patch('groups/:groupId')
-  @Permissions('exams:write')
-  @ApiOperation({ summary: 'Cập nhật pool (pickCount, ...)' })
-  patchQuestionGroup(@Param('groupId', ParseUUIDPipe) groupId: string, @Body() dto: PatchQuestionGroupDto) {
-    return this.exams.patchQuestionGroup(groupId, dto);
-  }
+  // Phase X — Pool group endpoints (sections/:id/groups, groups/*) đã xoá.
+  // Mode RANDOM_CURATED thay thế hoàn toàn pool model: section editor mới
+  // tự pick candidate qua questionIds[]; backend diff trong updateSection.
 
   @Post(':id/exam-questions')
   @Permissions('exams:write')
@@ -233,7 +258,7 @@ export class ExamsController {
   @ApiOperation({ summary: 'Sửa slot câu trong đề' })
   patchExamQuestion(
     @Param('slotId', ParseUUIDPipe) slotId: string,
-    @Body() body: { orderIndex?: number; points?: number; snapshot?: unknown },
+    @Body() body: { orderIndex?: number; points?: number },
   ) {
     return this.exams.updateExamQuestionSlot(slotId, body);
   }

@@ -40,25 +40,20 @@ export class CreateExamDto {
   @Min(1)
   timeLimitMins?: number;
 
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsBoolean()
-  isDynamic?: boolean;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  matrixConfig?: Record<string, unknown>;
+  // Phase X cleanup — `isDynamic` + `matrixConfig` đã loại khỏi public API.
+  // Section + Mode thay thế hoàn toàn. Schema giữ field cho backward compat,
+  // sẽ drop ở migration tiếp theo. DTO không nhận → admin không tạo mới được.
 
   @ApiPropertyOptional({ enum: ExamDisplayMode })
   @IsOptional()
   @IsEnum(ExamDisplayMode)
   displayMode?: ExamDisplayMode;
 
-  @ApiPropertyOptional({ type: [String], description: 'Đơn vị được phép thi. Rỗng/không gửi = mọi đơn vị.' })
+  @ApiPropertyOptional({ type: [String], description: 'Khoá học được phép thi. Rỗng/không gửi = mọi khoá học.' })
   @IsOptional()
   @IsArray()
   @IsUUID('4', { each: true })
-  departmentIds?: string[];
+  courseIds?: string[];
 
   @ApiPropertyOptional({ description: 'null = không giới hạn số lượt / user' })
   @IsOptional()
@@ -92,4 +87,21 @@ export class CreateExamDto {
   @IsOptional()
   @IsDateString()
   revealAnswersAt?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'AI tự động chấm các câu tự luận (ESSAY) sau khi học viên nộp bài. Yêu cầu: đã cấu hình AI grading + câu hỏi có sampleAnswer/gradingRubric.',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  aiAutoGradeEssay?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Theme preset cho màn làm bài thi. Giá trị hợp lệ: slate | ocean | forest | sunset | royal | ruby | emerald | mono. NULL = mặc định (slate).',
+  })
+  @IsOptional()
+  @IsString()
+  themePreset?: string;
 }

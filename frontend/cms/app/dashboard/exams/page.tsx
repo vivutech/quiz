@@ -36,7 +36,7 @@ import {
   examTypeLabel,
   examTypeSelectableOptions,
 } from '@/lib/dashboard-labels';
-import type { Dept, ExamRow, ExamType } from '@/models';
+import type { Course, ExamRow, ExamType } from '@/models';
 
 const C = {
   primary: '#1d8fcf',
@@ -126,22 +126,22 @@ export default function ExamsPage() {
   const [loading, setLoading] = useState(false);
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
   const [open, setOpen] = useState(false);
-  const [departments, setDepartments] = useState<Dept[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
 
   // ── Search & filter ────────────────────────────────────────────────────────
   const [searchText, setSearchText] = useState('');
   const [filterStatus, setFilterStatus] = useState<string | undefined>(undefined);
   const [filterType, setFilterType] = useState<ExamType | undefined>(undefined);
-  const [filterDept, setFilterDept] = useState<string | undefined>(undefined);
+  const [filterCourse, setFilterCourse] = useState<string | undefined>(undefined);
   const [filterOpen, setFilterOpen] = useState(false);
 
-  const activeFilterCount = [filterStatus, filterType, filterDept].filter(Boolean).length;
+  const activeFilterCount = [filterStatus, filterType, filterCourse].filter(Boolean).length;
 
   const resetFilters = () => {
     setSearchText('');
     setFilterStatus(undefined);
     setFilterType(undefined);
-    setFilterDept(undefined);
+    setFilterCourse(undefined);
   };
   const [form] = Form.useForm<{
     title: string;
@@ -149,7 +149,7 @@ export default function ExamsPage() {
     instruction?: string;
     timeLimitMins?: number;
     displayMode: string;
-    departmentIds?: string[];
+    courseIds?: string[];
     maxAttemptsPerUser?: number | null;
     availability?: [Dayjs, Dayjs] | null;
   }>();
@@ -174,18 +174,18 @@ export default function ExamsPage() {
     load();
   }, [load]);
 
-  const loadDepartments = useCallback(async () => {
+  const loadCourses = useCallback(async () => {
     try {
-      const d = await apiFetch<Dept[]>('/departments');
-      setDepartments(d);
+      const d = await apiFetch<Course[]>('/courses');
+      setCourses(d);
     } catch {
-      setDepartments([]);
+      setCourses([]);
     }
   }, []);
 
   useEffect(() => {
-    loadDepartments();
-  }, [loadDepartments]);
+    loadCourses();
+  }, [loadCourses]);
 
   // ── Derived data ──────────────────────────────────────────────────────────
   const stats = useMemo(
@@ -206,12 +206,12 @@ export default function ExamsPage() {
     }
     if (filterStatus) result = result.filter((r) => r.status === filterStatus);
     if (filterType) result = result.filter((r) => r.type === filterType);
-    if (filterDept)
+    if (filterCourse)
       result = result.filter((r) =>
-        r.examDepartments?.some((x) => x.department.id === filterDept),
+        r.examCourses?.some((x) => x.course.id === filterCourse),
       );
     return result;
-  }, [rows, searchText, filterStatus, filterType, filterDept]);
+  }, [rows, searchText, filterStatus, filterType, filterCourse]);
 
   const onCreate = async () => {
     try {
@@ -225,7 +225,7 @@ export default function ExamsPage() {
           instruction: v.instruction,
           timeLimitMins: v.timeLimitMins,
           displayMode: v.displayMode,
-          departmentIds: v.departmentIds?.length ? v.departmentIds : undefined,
+          courseIds: v.courseIds?.length ? v.courseIds : undefined,
           maxAttemptsPerUser: v.maxAttemptsPerUser ?? undefined,
           availableFrom: range?.[0]?.toISOString(),
           availableUntil: range?.[1]?.toISOString(),
@@ -376,14 +376,14 @@ export default function ExamsPage() {
             </Col>
             <Col xs={24} sm={8} md={8}>
               <Select
-                placeholder="Đơn vị"
+                placeholder="Khoá học"
                 allowClear
                 showSearch
                 optionFilterProp="label"
                 style={{ width: '100%' }}
-                value={filterDept}
-                onChange={setFilterDept}
-                options={departments.map((d) => ({ value: d.id, label: d.name }))}
+                value={filterCourse}
+                onChange={setFilterCourse}
+                options={courses.map((d) => ({ value: d.id, label: d.name }))}
               />
             </Col>
             {activeFilterCount > 0 && (
@@ -404,7 +404,7 @@ export default function ExamsPage() {
       <DashboardListShell
         icon={<FileTextTwoTone twoToneColor={C.primary} />}
         title="Đề thi"
-        description="Tạo đề, gắn câu hỏi hoặc pool, xuất bản. Học viên chỉ thấy đề PUBLISHED và theo đơn vị (để trống = mọi đơn vị)."
+        description="Tạo đề, gắn câu hỏi hoặc pool, xuất bản. Học viên chỉ thấy đề PUBLISHED và theo khoá học (để trống = mọi khoá học)."
         filters={filterPanel}
         headerExtra={
           <Space size={10} wrap>
@@ -509,7 +509,7 @@ export default function ExamsPage() {
               title: 'Thông tin',
               width: 280,
               render: (_, r) => {
-                const list = r.examDepartments ?? [];
+                const list = r.examCourses ?? [];
                 const deptEl = (() => {
                   if (!list.length) {
                     return (
@@ -522,11 +522,11 @@ export default function ExamsPage() {
                           border: 'none',
                         }}
                       >
-                        Tất cả đơn vị
+                        Tất cả khoá học
                       </Tag>
                     );
                   }
-                  const tags = list.map((x) => x.department.name);
+                  const tags = list.map((x) => x.course.name);
                   const shown = tags.slice(0, 2).join(', ');
                   const rest = tags.length - 2;
                   return (
@@ -712,7 +712,7 @@ export default function ExamsPage() {
               </Typography.Text>
             </Space>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              Thiết lập nhanh thông tin cơ bản, phạm vi đơn vị và giới hạn lượt thi.
+              Thiết lập nhanh thông tin cơ bản, phạm vi khoá học và giới hạn lượt thi.
             </Typography.Text>
           </Space>
         }
@@ -877,21 +877,21 @@ export default function ExamsPage() {
                 <Divider style={{ margin: '10px 0 14px' }} />
 
                 <Form.Item
-                  name="departmentIds"
+                  name="courseIds"
                   label={
                     <Space size={8}>
                       <TeamOutlined style={{ color: C.primary }} />
-                      Đơn vị
+                      Khoá học
                     </Space>
                   }
-                  extra="Không chọn = mọi đơn vị."
+                  extra="Không chọn = mọi khoá học."
                 >
                   <Select
                     mode="multiple"
                     allowClear
-                    placeholder="Tất cả đơn vị"
+                    placeholder="Tất cả khoá học"
                     optionFilterProp="label"
-                    options={departments.map((d) => ({ value: d.id, label: d.name }))}
+                    options={courses.map((d) => ({ value: d.id, label: d.name }))}
                     style={{ borderRadius: 12 }}
                   />
                 </Form.Item>

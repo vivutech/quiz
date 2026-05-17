@@ -1,4 +1,6 @@
-export * from './departments.model';
+export * from './courses.model';
+export * from './course-assignments.model';
+export * from './departments.model'; // deprecated re-exports
 export * from './users.model';
 export * from './roles.model';
 export * from './questions.model';

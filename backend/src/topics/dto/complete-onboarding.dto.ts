@@ -11,7 +11,7 @@ import {
  * Hoàn tất bước chọn chủ đề lần đầu — bắt buộc tối thiểu 3 (xem plan §5.4).
  *
  * Sau khi gọi endpoint này thành công, BE sẽ:
- *   1. Tạo các UserTopicFollow rows (hoặc skip nếu đã có).
+ *   1. Tạo các UserSubjectFollow rows (hoặc skip nếu đã có).
  *   2. Increment Topic.followerCount cho từng topic.
  *   3. Set User.hasCompletedTopicOnboarding = true.
  *
@@ -34,6 +34,6 @@ export class CompleteOnboardingDto {
   @ArrayMinSize(3, { message: 'Phải chọn tối thiểu 3 chủ đề' })
   @ArrayMaxSize(50, { message: 'Tối đa 50 chủ đề mỗi lần' })
   @ArrayUnique({ message: 'Không được chọn trùng chủ đề' })
-  @IsUUID('4', { each: true, message: 'topicIds phải là danh sách UUID hợp lệ' })
-  topicIds!: string[];
+  @IsUUID('4', { each: true, message: 'subjectIds phải là danh sách UUID hợp lệ' })
+  subjectIds!: string[];
 }

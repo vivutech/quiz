@@ -31,7 +31,7 @@ type Registration = {
     id: string;
     fullName: string;
     email?: string;
-    department: { id: string; name: string } | null;
+    course: { id: string; name: string } | null;
   };
 };
 
@@ -84,8 +84,8 @@ export default function ContestRegistrationsPage() {
         v ? <Typography.Text copyable>{v}</Typography.Text> : '—',
     },
     {
-      title: 'Đơn vị',
-      dataIndex: ['user', 'department', 'name'],
+      title: 'Khoá học',
+      dataIndex: ['user', 'course', 'name'],
       render: (v?: string) => v ?? <Typography.Text type="secondary">—</Typography.Text>,
     },
     {

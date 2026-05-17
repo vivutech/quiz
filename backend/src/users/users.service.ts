@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
@@ -13,7 +14,7 @@ const publicSelect = {
   phone: true,
   role: true,
   status: true,
-  departmentId: true,
+  courseId: true,
   // Profile extended
   avatarUrl: true,
   coverUrl: true,
@@ -25,7 +26,7 @@ const publicSelect = {
   socialLinks: true,
   createdAt: true,
   updatedAt: true,
-  department: { select: { id: true, name: true } },
+  course: { select: { id: true, name: true } },
   userRoles: { select: { role: { select: { id: true, code: true, name: true } } } },
 } as const;
 
@@ -79,9 +80,23 @@ export class UsersService {
     return { ok: true };
   }
 
-  findAll() {
+  findAll(opts: { search?: string; role?: string; courseId?: string; limit?: number } = {}) {
+    const where: Prisma.UserWhereInput = {};
+    if (opts.role) where.role = opts.role as Prisma.UserWhereInput['role'];
+    if (opts.courseId) where.courseId = opts.courseId;
+    if (opts.search) {
+      const q = opts.search.trim();
+      if (q) {
+        where.OR = [
+          { fullName: { contains: q, mode: 'insensitive' } },
+          { email: { contains: q, mode: 'insensitive' } },
+        ];
+      }
+    }
     return this.prisma.user.findMany({
+      where,
       orderBy: { createdAt: 'desc' },
+      take: opts.limit && opts.limit > 0 ? Math.min(200, opts.limit) : undefined,
       select: publicSelect,
     });
   }
@@ -114,7 +129,7 @@ export class UsersService {
         passwordHash,
         role: dto.role,
         status: dto.status ?? 'ACTIVE',
-        departmentId: dto.departmentId === undefined ? undefined : dto.departmentId,
+        courseId: dto.courseId === undefined ? undefined : dto.courseId,
         userRoles: roleIds.length
           ? { create: roleIds.map((roleId) => ({ role: { connect: { id: roleId } } })) }
           : undefined,
@@ -145,7 +160,7 @@ export class UsersService {
           email: dto.email?.trim().toLowerCase(),
           role: dto.role,
           status: dto.status,
-          departmentId: dto.departmentId === undefined ? undefined : dto.departmentId,
+          courseId: dto.courseId === undefined ? undefined : dto.courseId,
           userRoles: roleIds.length
             ? { create: roleIds.map((roleId) => ({ role: { connect: { id: roleId } } })) }
             : undefined,
@@ -160,7 +175,7 @@ export class UsersService {
         email: dto.email?.trim().toLowerCase(),
         role: dto.role,
         status: dto.status,
-        departmentId: dto.departmentId === undefined ? undefined : dto.departmentId,
+        courseId: dto.courseId === undefined ? undefined : dto.courseId,
       },
       select: publicSelect,
     });

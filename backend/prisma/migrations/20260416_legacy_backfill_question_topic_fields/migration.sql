@@ -34,10 +34,21 @@ FROM topic_dedup d
 WHERE t.id = d.id
   AND COALESCE(BTRIM(t."code"), '') = '';
 
-UPDATE "questions" q
-SET "pool_path" = CONCAT(c."name", ' / ', t."name")
-FROM "topics" t
-JOIN "categories" c ON c."id" = t."category_id"
-WHERE q."topic_id" = t."id"
-  AND q."pool_path" IS NULL;
+-- Phase 5b (2026-05-17): q.topic_id column đã DROP. Derive subject via chapter chain.
+-- Idempotent guard: chỉ chạy nếu chapter_id column tồn tại (post-Phase 4).
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name = 'questions' AND column_name = 'chapter_id'
+  ) THEN
+    UPDATE "questions" q
+    SET "pool_path" = CONCAT(c."name", ' / ', t."name")
+    FROM "chapters" ch
+    JOIN "topics" t ON t."id" = ch."subject_id"
+    JOIN "categories" c ON c."id" = t."category_id"
+    WHERE q."chapter_id" = ch."id"
+      AND q."pool_path" IS NULL;
+  END IF;
+END$$;
 

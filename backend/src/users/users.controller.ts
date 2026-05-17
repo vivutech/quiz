@@ -137,9 +137,19 @@ export class UsersController {
 
   @Get()
   @Permissions('users:read')
-  @ApiOperation({ summary: 'Danh sách người dùng' })
-  findAll() {
-    return this.users.findAll();
+  @ApiOperation({ summary: 'Danh sách người dùng (filter search/role/courseId/limit)' })
+  findAll(
+    @Query('search') search?: string,
+    @Query('role') role?: string,
+    @Query('courseId') courseId?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.users.findAll({
+      search,
+      role,
+      courseId,
+      limit: limit ? Number(limit) : undefined,
+    });
   }
 
   @Get(':id')

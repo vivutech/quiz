@@ -57,7 +57,7 @@ export async function findUniqueSlug(
   // Bounded loop guard — names with hundreds of duplicates are pathological;
   // 1000 is far beyond any realistic admin scenario.
   for (let i = 0; i < 1000; i++) {
-    const found = await prisma.topic.findUnique({
+    const found = await prisma.subject.findUnique({
       where: { slug: candidate },
       select: { id: true },
     });

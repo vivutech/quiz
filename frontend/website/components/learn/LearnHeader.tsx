@@ -196,7 +196,7 @@ export function LearnHeader({
             <div className="learnHeaderSearchWrap">
               <Input
                 prefix={<SearchOutlined style={{ color: 'rgba(0,0,0,0.3)', fontSize: 13 }} />}
-                placeholder="Tìm kiếm đề thi, chủ đề, tài liệu..."
+                placeholder="Tìm kiếm đề thi, môn học, tài liệu..."
                 style={{ borderRadius: 10, fontSize: 13 }}
                 aria-label="Tìm kiếm"
               />

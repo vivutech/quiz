@@ -35,7 +35,7 @@ type QuestionSnapshot = {
   topicId?: string;
   difficulty?: 'EASY' | 'MEDIUM' | 'HARD';
   content: string;
-  options?: string[] | { key: string; label: string }[] | null;
+  options?: string[] | { key: string; label: string }[] | { id: string; text: string }[] | null;
 };
 
 type SessionQuestion = {

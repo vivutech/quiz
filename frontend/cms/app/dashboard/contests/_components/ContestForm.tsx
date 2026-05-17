@@ -37,7 +37,7 @@ import type {
   ContestDisplayMode,
   ContestPickMode,
   ContestRankCriteria,
-  Dept,
+  Course,
 } from '@/models';
 
 const C = {
@@ -55,7 +55,7 @@ export type ContestFormValues = {
   range: [Dayjs, Dayjs];
   minLevel?: number | null;
   maxLevel?: number | null;
-  departmentIds?: string[];
+  courseIds?: string[];
   maxAttemptsPerUser?: number | null;
   timeLimitMins?: number | null;
   displayMode: ContestDisplayMode;
@@ -83,7 +83,7 @@ export function contestToFormValues(c: ContestDetail): ContestFormValues {
     range: [dayjs(c.startAt), dayjs(c.endAt)],
     minLevel: c.minLevel ?? undefined,
     maxLevel: c.maxLevel ?? undefined,
-    departmentIds: c.departmentIds ?? [],
+    courseIds: c.courseIds ?? [],
     maxAttemptsPerUser: c.maxAttemptsPerUser ?? undefined,
     timeLimitMins: c.timeLimitMins ?? undefined,
     displayMode: c.displayMode,
@@ -114,7 +114,7 @@ export function formValuesToPayload(v: ContestFormValues) {
     endAt: end?.toISOString(),
     minLevel: v.minLevel ?? null,
     maxLevel: v.maxLevel ?? null,
-    departmentIds: v.departmentIds ?? [],
+    courseIds: v.courseIds ?? [],
     maxAttemptsPerUser: v.maxAttemptsPerUser ?? null,
     timeLimitMins: v.timeLimitMins ?? null,
     displayMode: v.displayMode,
@@ -141,12 +141,12 @@ export function ContestForm({
   initialValues?: Partial<ContestFormValues>;
   disabled?: boolean;
 }) {
-  const [departments, setDepartments] = useState<Dept[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
 
   useEffect(() => {
-    apiFetch<Dept[]>('/departments')
-      .then(setDepartments)
-      .catch(() => setDepartments([]));
+    apiFetch<Course[]>('/courses')
+      .then(setCourses)
+      .catch(() => setCourses([]));
   }, []);
 
   return (
@@ -169,7 +169,7 @@ export function ContestForm({
         allowPreRegister: false,
         showRegistrants: false,
         registerDeadline: null,
-        departmentIds: [],
+        courseIds: [],
         ...initialValues,
       }}
     >
@@ -340,22 +340,22 @@ export function ContestForm({
             <Divider style={{ margin: '10px 0 14px' }} />
 
             <Form.Item
-              name="departmentIds"
+              name="courseIds"
               label={
                 <Space size={8}>
                   <TeamOutlined style={{ color: C.primary }} />
-                  Đơn vị
+                  Khoá học
                 </Space>
               }
-              extra="Không chọn = mọi đơn vị."
+              extra="Không chọn = mọi khoá học."
             >
               <Select
                 mode="multiple"
                 allowClear
                 showSearch
                 optionFilterProp="label"
-                placeholder="Tất cả đơn vị"
-                options={departments.map((d) => ({ value: d.id, label: d.name }))}
+                placeholder="Tất cả khoá học"
+                options={courses.map((d) => ({ value: d.id, label: d.name }))}
                 style={{ borderRadius: 12 }}
               />
             </Form.Item>

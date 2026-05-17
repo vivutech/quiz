@@ -35,7 +35,7 @@ import {
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
-import { formatExamAvailability, formatExamDepartments } from '@/lib/learn-exam';
+import { formatExamAvailability, formatExamCourses } from '@/lib/learn-exam';
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
 import { PageHero, PageShell, StatCard } from '@/components/learn/shell';
 
@@ -49,7 +49,7 @@ type ExamBrief = {
   maxAttemptsPerUser?: number | null;
   availableFrom?: string | null;
   availableUntil?: string | null;
-  examDepartments?: { department: { id: string; name: string } }[];
+  examCourses?: { course: { id: string; name: string } }[];
   _count?: { attempts?: number };
   isBookmarked?: boolean;
 };
@@ -97,7 +97,7 @@ function ExamCard({
   stats: ExamStats;
 }) {
   const avail = formatExamAvailability(exam.availableFrom, exam.availableUntil);
-  const deptText = formatExamDepartments(exam.examDepartments);
+  const deptText = formatExamCourses(exam.examCourses);
   const maxAttempts = exam.maxAttemptsPerUser ?? null;
   const remaining =
     maxAttempts != null ? Math.max(0, maxAttempts - stats.attemptCount) : null;
@@ -468,8 +468,8 @@ export default function PracticeHubPage() {
   const deptOptions = useMemo(() => {
     const set = new Map<string, string>();
     for (const e of exams) {
-      for (const d of e.examDepartments ?? []) {
-        set.set(d.department.id, d.department.name);
+      for (const d of e.examCourses ?? []) {
+        set.set(d.course.id, d.course.name);
       }
     }
     return Array.from(set.entries()).map(([value, label]) => ({ value, label }));
@@ -484,7 +484,7 @@ export default function PracticeHubPage() {
     }
     if (deptFilter) {
       list = list.filter((e) =>
-        (e.examDepartments ?? []).some((d) => d.department.id === deptFilter),
+        (e.examCourses ?? []).some((d) => d.course.id === deptFilter),
       );
     }
 
@@ -678,10 +678,10 @@ export default function PracticeHubPage() {
               </div>
               <div style={{ flex: 1, minWidth: 200 }}>
                 <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--ink-800)' }}>
-                  Phiên ôn luyện theo chủ đề <Tag color="processing" style={{ marginLeft: 4 }}>Mới</Tag>
+                  Phiên ôn luyện theo môn học <Tag color="processing" style={{ marginLeft: 4 }}>Mới</Tag>
                 </div>
                 <div style={{ fontSize: 13, color: '#64748b', marginTop: 4 }}>
-                  Chọn chủ đề, cấu hình độ khó. Chấm ngay từng câu + giải thích.
+                  Chọn môn học, cấu hình độ khó. Chấm ngay từng câu + giải thích.
                 </div>
               </div>
               <Link href="/learn/practice/setup">
@@ -807,7 +807,7 @@ export default function PracticeHubPage() {
               />
               {deptOptions.length > 1 ? (
                 <Select
-                  placeholder="Đơn vị"
+                  placeholder="Khoá học"
                   allowClear
                   value={deptFilter}
                   onChange={setDeptFilter}

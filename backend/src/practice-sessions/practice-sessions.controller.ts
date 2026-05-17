@@ -46,7 +46,7 @@ export class PracticeSessionsController {
       ? topicIdsRaw.split(',').map((s) => s.trim()).filter(Boolean)
       : undefined;
     return this.practice.browseQuestions({
-      topicIds,
+      subjectIds: topicIds,
       difficulty,
       search,
       page: page ? Number(page) : undefined,

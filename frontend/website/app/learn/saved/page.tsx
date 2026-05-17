@@ -20,7 +20,7 @@ import {
   PageHero,
   PageShell,
 } from '@/components/learn/shell';
-import { formatExamAvailability, formatExamDepartments } from '@/lib/learn-exam';
+import { formatExamAvailability, formatExamCourses } from '@/lib/learn-exam';
 
 type SavedExam = {
   id: string;
@@ -32,7 +32,7 @@ type SavedExam = {
   maxAttemptsPerUser?: number | null;
   availableFrom?: string | null;
   availableUntil?: string | null;
-  examDepartments?: { department: { id: string; name: string } }[];
+  examCourses?: { course: { id: string; name: string } }[];
   _count?: { attempts?: number };
   bookmarkedAt: string;
   isBookmarked: true;
@@ -165,7 +165,7 @@ function SavedExamCard({
   onToggle: (examId: string, nextBookmarked: boolean) => void;
 }) {
   const avail = formatExamAvailability(exam.availableFrom, exam.availableUntil);
-  const deptText = formatExamDepartments(exam.examDepartments);
+  const deptText = formatExamCourses(exam.examCourses);
   const tag = TYPE_LABELS[exam.type] || { label: exam.type, color: 'default' };
   const displayTitle = exam.title.replace(/^SEED:\s*/i, '');
   const attemptCount = exam._count?.attempts ?? 0;
@@ -255,7 +255,7 @@ function SavedExamCard({
           </span>
         ) : null}
         <span>
-          <TeamOutlined /> {deptText || 'Mọi đơn vị'}
+          <TeamOutlined /> {deptText || 'Mọi khoá học'}
         </span>
       </div>
 

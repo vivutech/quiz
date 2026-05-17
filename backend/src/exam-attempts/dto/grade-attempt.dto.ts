@@ -24,4 +24,12 @@ export class GradeAttemptDto {
   @ValidateNested({ each: true })
   @Type(() => GradeDetailItemDto)
   details: GradeDetailItemDto[];
+
+  @ApiPropertyOptional({
+    description:
+      'Nhận xét chung cho cả lượt thi. Học viên thấy ở trang kết quả như feedback tổng hợp. Truyền chuỗi rỗng để xoá.',
+  })
+  @IsOptional()
+  @IsString()
+  teacherFeedback?: string;
 }

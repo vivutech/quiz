@@ -315,7 +315,7 @@ function renderFooterBadges({
             color: BADGE_TONES.related.fg,
             borderColor: BADGE_TONES.related.border,
           }}
-          title={`${topicShare.questionCount} câu thuộc chủ đề này`}
+          title={`${topicShare.questionCount} câu thuộc môn học này`}
         >
           {topicShare.sharePct.toFixed(0)}% liên quan
         </span>
@@ -324,7 +324,7 @@ function renderFooterBadges({
   }
 
   // (b) Đề tổng hợp (mix) — chỉ hiện badge "Tổng hợp" duy nhất.
-  //     primaryTopicId === null → đề không có chủ đề chính (mix-content).
+  //     primaryTopicId === null → đề không có môn học chính (mix-content).
   //     Không render chip topic riêng lẻ để tránh chiếm không gian và
   //     cạnh tranh thị giác với CTA "Bắt đầu thi".
   const isMix = exam.primaryTopicId == null;
@@ -338,7 +338,7 @@ function renderFooterBadges({
           color: BADGE_TONES.mix.fg,
           borderColor: BADGE_TONES.mix.border,
         }}
-        title="Đề có nội dung trải đều nhiều chủ đề"
+        title="Đề có nội dung trải đều nhiều môn học"
       >
         Tổng hợp
       </span>

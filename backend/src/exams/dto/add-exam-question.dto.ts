@@ -1,6 +1,11 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsInt, IsNumber, IsOptional, IsUUID, Min } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
+import { IsInt, IsNumber, IsUUID, Min } from 'class-validator';
 
+/**
+ * Phase X — Pool slot (groupId) field retired. questionId is now required.
+ * UI mới (section editor) không gọi endpoint này; giữ lại cho backward compat
+ * trong các script seed / external integration.
+ */
 export class AddExamQuestionDto {
   @ApiProperty()
   @IsUUID()
@@ -16,13 +21,7 @@ export class AddExamQuestionDto {
   @Min(0)
   points: number;
 
-  @ApiPropertyOptional({ description: 'Câu cố định — bỏ trống nếu chỉ dùng pool (groupId)' })
-  @IsOptional()
+  @ApiProperty({ description: 'Câu cố định gắn vào section' })
   @IsUUID()
-  questionId?: string;
-
-  @ApiPropertyOptional({ description: 'Slot gắn với pool — questionId null' })
-  @IsOptional()
-  @IsUUID()
-  groupId?: string;
+  questionId: string;
 }

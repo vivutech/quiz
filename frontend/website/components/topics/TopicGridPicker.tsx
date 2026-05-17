@@ -16,6 +16,7 @@ import { CheckOutlined, SearchOutlined } from '@ant-design/icons';
 import { Empty, Input } from 'antd';
 import Image from 'next/image';
 import { useMemo, useState } from 'react';
+import { TopicIcon } from '@/components/TopicIcon';
 
 // ── Types ─────────────────────────────────────────────────────────────────
 
@@ -25,6 +26,8 @@ export type TopicForPicker = {
   name: string;
   description: string | null;
   imageUrl: string | null;
+  /** Phase X — mã icon từ catalog `lib/topic-icons.ts`. */
+  iconCode?: string | null;
   followerCount: number;
   category: { id: string; name: string };
 };
@@ -166,7 +169,7 @@ export function TopicGridPicker({
             <Input
               allowClear
               prefix={<SearchOutlined style={{ color: 'var(--ink-400)' }} />}
-              placeholder="Tìm chủ đề..."
+              placeholder="Tìm môn học..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               style={{
@@ -220,8 +223,8 @@ export function TopicGridPicker({
             description={
               <span style={{ color: 'var(--ink-500)', fontSize: 14 }}>
                 {search.trim()
-                  ? `Không tìm thấy chủ đề khớp với "${search}"`
-                  : 'Chưa có chủ đề trong nhóm này'}
+                  ? `Không tìm thấy môn học khớp với "${search}"`
+                  : 'Chưa có môn học trong nhóm này'}
               </span>
             }
           />
@@ -229,7 +232,7 @@ export function TopicGridPicker({
       ) : (
         <div
           role="group"
-          aria-label={mode === 'onboarding' ? 'Chọn chủ đề quan tâm' : 'Quản lý chủ đề'}
+          aria-label={mode === 'onboarding' ? 'Chọn môn học quan tâm' : 'Quản lý môn học'}
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
@@ -396,6 +399,8 @@ function TopicCard({
             sizes="48px"
             style={{ objectFit: 'cover' }}
           />
+        ) : topic.iconCode ? (
+          <TopicIcon code={topic.iconCode} size={22} color={palette.color} />
         ) : (
           <span aria-hidden style={{ userSelect: 'none' }}>{initials}</span>
         )}

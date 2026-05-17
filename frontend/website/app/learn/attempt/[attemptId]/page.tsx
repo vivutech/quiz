@@ -1,7 +1,7 @@
 'use client';
 
-import { ExpandOutlined, SaveOutlined, SendOutlined, UnorderedListOutlined, UploadOutlined } from '@ant-design/icons';
-import { App, Alert, Button, Card, Checkbox, Col, Drawer, Grid, Progress, Input, Radio, Row, Space, Tag, Typography, Upload } from 'antd';
+import { CheckCircleFilled, ClockCircleOutlined, CloseCircleFilled, ExpandOutlined, FileSearchOutlined, MinusCircleOutlined, SaveOutlined, SendOutlined, TrophyFilled, UnorderedListOutlined, UploadOutlined } from '@ant-design/icons';
+import { App, Alert, Button, Card, Checkbox, Col, Drawer, Dropdown, Grid, Progress, Input, Radio, Row, Skeleton, Space, Tag, Typography, Upload } from 'antd';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -26,15 +26,29 @@ type Snap = {
   correctAnswer?: unknown;
 };
 
+type Section = { id: string; code: string; title: string; orderIndex: number };
+
 type Eaq = {
   id: string;
   questionId: string;
   orderIndex: number;
   snapshot: Snap | null;
+  /**
+   * Phase 6 — Option shuffle. Permutation của options được tạo khi attempt
+   * start; null = không shuffle (giữ thứ tự gốc). FE apply để render shuffled
+   * + map answer back trước khi lưu (snapshot.correctAnswer giữ nguyên gốc).
+   */
+  optionOrder?: number[] | null;
   points: string;
+  /**
+   * Section relation lưu trực tiếp trên EAQ. Ưu tiên cái này — backend đảm bảo
+   * set cho mọi mode (STATIC / RANDOM_CURATED / RANDOM_TOPIC). Fallback về
+   * examQuestion.section cho legacy data trước migration `eaq_section_id`.
+   */
+  section?: Section | null;
   examQuestion?: {
     id: string;
-    section: { id: string; code: string; title: string; orderIndex: number } | null;
+    section: Section | null;
     group?: { id: string; code: string; pickCount: number } | null;
   } | null;
 };
@@ -58,6 +72,8 @@ type AttemptRes = {
     timeLimitMins?: number | null;
     revealAnswersAfterSubmit?: boolean;
     revealAnswersAt?: string | null;
+    /** Theme preset key chọn ở CMS (slate / ocean / forest / ...). Null = default. */
+    themePreset?: string | null;
   };
   examAttemptQuestions: Eaq[];
   totalScore?: string | null;
@@ -75,6 +91,101 @@ type AttemptRes = {
 
 function optionLetters(n: number) {
   return Array.from({ length: n }, (_, i) => String.fromCharCode(65 + i));
+}
+
+/**
+ * Normalize bất kỳ format options nào về string[] để render.
+ * Hỗ trợ: string[], { key, label }[], { id, text }[] (seed format).
+ */
+function normalizeOptsToLabels(raw: unknown): string[] {
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const first = raw[0];
+  if (typeof first === 'string') return raw as string[];
+  if (typeof first === 'object' && first !== null) {
+    if ('label' in first) return (raw as { label: string }[]).map((o) => o.label);
+    if ('text' in first)  return (raw as { text:  string }[]).map((o) => o.text);
+  }
+  return [];
+}
+
+/**
+ * Phase 6 — Option shuffle: apply permutation `optionOrder` lên array options
+ * gốc để render theo thứ tự đã shuffle. `displayed[i] = options[optionOrder[i]]`.
+ */
+function applyOptionOrder<T>(options: T[], order: number[] | null | undefined): T[] {
+  if (!order || !Array.isArray(order) || order.length !== options.length) {
+    return options;
+  }
+  return order.map((origIdx) => options[origIdx]);
+}
+
+/**
+ * Map displayed letter (vd "B") về original letter trước khi lưu vào answersState.
+ * Backend grading so sánh với snapshot.correctAnswer (giữ nguyên thứ tự gốc) →
+ * cần convert để grading đúng.
+ *
+ * Vd: optionOrder = [2, 0, 3, 1], student chọn "B" (displayed pos 1)
+ *  → original index = order[1] = 0 → original letter = "A"
+ */
+function displayedLetterToOriginal(
+  displayedLetter: string,
+  order: number[] | null | undefined,
+): string {
+  if (!order || !Array.isArray(order)) return displayedLetter;
+  const displayedIdx = displayedLetter.charCodeAt(0) - 65;
+  if (displayedIdx < 0 || displayedIdx >= order.length) return displayedLetter;
+  const originalIdx = order[displayedIdx];
+  return String.fromCharCode(65 + originalIdx);
+}
+
+/**
+ * Inverse: original letter → displayed letter. Dùng khi load lại attempt cũ
+ * (answer đã lưu ở original space) và cần render checkbox/radio có sẵn pick.
+ */
+function originalLetterToDisplayed(
+  originalLetter: string,
+  order: number[] | null | undefined,
+): string {
+  if (!order || !Array.isArray(order)) return originalLetter;
+  const originalIdx = originalLetter.charCodeAt(0) - 65;
+  const displayedIdx = order.indexOf(originalIdx);
+  if (displayedIdx < 0) return originalLetter;
+  return String.fromCharCode(65 + displayedIdx);
+}
+
+// Exam theme — resolved from `exam.themePreset` admin-picked key (NOT from title
+// prefix anymore). Old prefix-based mapping was unpredictable + unconfigurable.
+import { resolveExamTheme, type ThemePreset } from '@/lib/exam-theme-presets';
+import { useExamThemes } from '@/lib/public-config';
+
+type ExamTheme = ThemePreset;
+
+/**
+ * Lớp ảnh nền render đè lên gradient với opacity admin set ở CMS.
+ *
+ * Render absolute ngay sau parent (cần parent có `position: relative`); ảnh
+ * cover toàn diện tích, không nhận pointer event, để các UI element absolute
+ * khác (nav, badge, …) vẫn click được.
+ */
+function ExamThemeBgOverlay({ theme }: { theme: ExamTheme }) {
+  if (!theme.bgImageUrl) return null;
+  const opacity = typeof theme.bgImageOpacity === 'number' ? theme.bgImageOpacity : 0.3;
+  return (
+    <div
+      aria-hidden
+      style={{
+        position: 'absolute',
+        inset: 0,
+        backgroundImage: `url("${theme.bgImageUrl}")`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        opacity,
+        pointerEvents: 'none',
+        zIndex: 0,
+        borderRadius: 'inherit',
+      }}
+    />
+  );
 }
 
 function formatCountdown(totalSec: number) {
@@ -104,8 +215,287 @@ function fmtAnswer(v: unknown): string {
   }
 }
 
+/**
+ * Stat tile in the post-submission summary panel.
+ *
+ * All tiles are flex:1 in a CSS grid → equal width regardless of digit count.
+ * Status color is applied ONLY to the icon + number (not background) to keep
+ * the panel calm while still communicating state at a glance.
+ */
+function StatTile({
+  label,
+  value,
+  icon,
+  color,
+}: {
+  label: string;
+  value: number;
+  icon?: React.ReactNode;
+  color: string;
+}) {
+  return (
+    <div
+      style={{
+        background: '#f8fafc',
+        border: '1px solid #e2e8f0',
+        borderRadius: 12,
+        padding: '12px 8px',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minHeight: 78,
+        gap: 4,
+      }}
+    >
+      {icon && (
+        <span style={{ color, fontSize: 16, lineHeight: 1 }}>{icon}</span>
+      )}
+      <span
+        style={{
+          color,
+          fontSize: 24,
+          fontWeight: 800,
+          lineHeight: 1,
+          fontVariantNumeric: 'tabular-nums',
+        }}
+      >
+        {value}
+      </span>
+      <span
+        style={{
+          color: '#64748b',
+          fontSize: 11,
+          fontWeight: 500,
+          textTransform: 'uppercase',
+          letterSpacing: '0.04em',
+        }}
+      >
+        {label}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Status badge for question card header — single source of truth so all variants
+ * (đã làm / chưa làm / đúng / sai / chờ chấm) share the same shape, padding,
+ * font size. Replaces the previous mix of antd Tag with `color="success|error|gold"`
+ * which produced different visual weights.
+ */
+function QuestionStatusBadge({
+  done,
+  isCorrect,
+  answered,
+  alignRight,
+}: {
+  done: boolean;
+  isCorrect: boolean | null;
+  answered: boolean;
+  alignRight: boolean;
+}) {
+  let bg = '#f1f5f9';
+  let border = '#e2e8f0';
+  let color = '#475569';
+  let icon: React.ReactNode = null;
+  let label = '';
+
+  if (done) {
+    if (isCorrect === true) {
+      bg = '#f0fdf4';
+      border = '#bbf7d0';
+      color = '#15803d';
+      icon = <CheckCircleFilled />;
+      label = 'Đúng';
+    } else if (isCorrect === false) {
+      bg = '#fef2f2';
+      border = '#fecaca';
+      color = '#b91c1c';
+      icon = <CloseCircleFilled />;
+      label = 'Sai';
+    } else {
+      bg = '#fffbeb';
+      border = '#fde68a';
+      color = '#b45309';
+      icon = <MinusCircleOutlined />;
+      label = 'Chờ chấm';
+    }
+  } else {
+    if (answered) {
+      bg = '#f0fdf4';
+      border = '#bbf7d0';
+      color = '#15803d';
+      label = 'Đã làm';
+    } else {
+      label = 'Chưa làm';
+    }
+  }
+
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 5,
+        padding: '2px 10px',
+        background: bg,
+        border: `1px solid ${border}`,
+        color,
+        borderRadius: 999,
+        fontSize: 11,
+        fontWeight: 600,
+        marginLeft: alignRight ? 'auto' : undefined,
+      }}
+    >
+      {icon}
+      <span>{label}</span>
+    </span>
+  );
+}
+
+/**
+ * Inline result block shown beneath a question after submission.
+ *
+ * Replaces previous double-bordered colored boxes with a single light card
+ * + left accent stripe (status communicated via stripe color, not full bg).
+ * Uses definition-list pattern for label/value pairs — consistent typography,
+ * proper alignment, no random fontWeight overrides.
+ */
+function ResultInlineBlock({
+  isCorrect,
+  studentAnswer,
+  correctAnswer,
+  scoreEarned,
+  teacherComment,
+  isEssay,
+}: {
+  isCorrect: boolean | null;
+  studentAnswer: string;
+  correctAnswer: string;
+  scoreEarned: string | null;
+  teacherComment: string | null;
+  isEssay: boolean;
+}) {
+  const stripeColor =
+    isCorrect === true ? '#16a34a' : isCorrect === false ? '#dc2626' : '#d97706';
+  const headerLabel =
+    isCorrect === true ? 'Trả lời đúng' : isCorrect === false ? 'Trả lời sai' : 'Chờ chấm điểm';
+  const showScore = scoreEarned != null && Number(scoreEarned) > 0;
+
+  return (
+    <div
+      className="attemptResultBlock"
+      style={{
+        marginTop: 12,
+        borderRadius: 10,
+        background: '#f8fafc',
+        border: '1px solid #e2e8f0',
+        borderLeft: `3px solid ${stripeColor}`,
+        padding: '10px 12px',
+      }}
+    >
+      {/* Header — status label + optional score */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          marginBottom: 8,
+        }}
+      >
+        {isCorrect === true && (
+          <CheckCircleFilled style={{ color: stripeColor, fontSize: 14 }} />
+        )}
+        {isCorrect === false && (
+          <CloseCircleFilled style={{ color: stripeColor, fontSize: 14 }} />
+        )}
+        {isCorrect == null && (
+          <MinusCircleOutlined style={{ color: stripeColor, fontSize: 14 }} />
+        )}
+        <span style={{ fontSize: 13, fontWeight: 600, color: stripeColor }}>
+          {headerLabel}
+        </span>
+        {showScore && (
+          <span
+            style={{
+              marginLeft: 'auto',
+              fontSize: 12,
+              fontWeight: 700,
+              color: '#475569',
+              background: '#fff',
+              border: '1px solid #e2e8f0',
+              padding: '1px 8px',
+              borderRadius: 999,
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            +{scoreEarned} điểm
+          </span>
+        )}
+      </div>
+
+      {/* Body — definition list (label/value rows). Skip "Đáp án đúng" for essays
+          since they don't have a single correct answer (rubric grading). */}
+      <dl
+        style={{
+          margin: 0,
+          display: 'grid',
+          gridTemplateColumns: 'auto 1fr',
+          gap: '4px 10px',
+          fontSize: 13,
+          lineHeight: 1.5,
+        }}
+      >
+        <dt style={{ color: '#64748b', fontWeight: 500 }}>Bạn chọn:</dt>
+        <dd
+          style={{
+            margin: 0,
+            color: isCorrect === false ? '#dc2626' : '#0f172a',
+            fontWeight: 500,
+            wordBreak: 'break-word',
+          }}
+        >
+          {studentAnswer}
+        </dd>
+        {!isEssay && (
+          <>
+            <dt style={{ color: '#64748b', fontWeight: 500 }}>Đáp án đúng:</dt>
+            <dd
+              style={{
+                margin: 0,
+                color: '#16a34a',
+                fontWeight: 600,
+                wordBreak: 'break-word',
+              }}
+            >
+              {correctAnswer}
+            </dd>
+          </>
+        )}
+      </dl>
+
+      {/* Teacher / AI comment — separate visually with a divider */}
+      {teacherComment?.trim() && (
+        <div
+          style={{
+            marginTop: 8,
+            paddingTop: 8,
+            borderTop: '1px dashed #e2e8f0',
+            fontSize: 12,
+            color: '#475569',
+            fontStyle: 'italic',
+            lineHeight: 1.5,
+          }}
+        >
+          {teacherComment}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function AttemptPage() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const screens = Grid.useBreakpoint();
   const params = useParams();
   const attemptId = (params?.attemptId as string | undefined) ?? '';
@@ -299,11 +689,14 @@ export default function AttemptPage() {
   const rows = useMemo(() => [...(data?.examAttemptQuestions || [])].sort((a, b) => a.orderIndex - b.orderIndex), [data]);
 
   const groupedBySection = useMemo(() => {
-    type Sec = { id: string; code: string; title: string; orderIndex: number } | null;
-    const fallback: Sec = { id: '__AUTO__', code: 'AUTO', title: 'Phần tự động', orderIndex: 999 };
+    type Sec = Section | null;
+    // Fallback chỉ dùng cho legacy data trước migration `eaq_section_id` —
+    // mọi attempt mới đều có section trực tiếp trên EAQ.
+    const fallback: Sec = { id: '__AUTO__', code: '?', title: 'Phần khác', orderIndex: 999 };
     const m = new Map<string, { section: Sec; items: Eaq[] }>();
     for (const r of rows) {
-      const sec = r.examQuestion?.section ?? fallback;
+      // Ưu tiên section trực tiếp (mới); fall back về examQuestion.section (legacy).
+      const sec = r.section ?? r.examQuestion?.section ?? fallback;
       const key = sec ? `${sec.orderIndex}:${sec.id}` : '999:__AUTO__';
       const cur = m.get(key);
       if (cur) cur.items.push(r);
@@ -336,22 +729,100 @@ export default function AttemptPage() {
     });
   }, [groupedBySection]);
 
+  /** Helper: 1 đáp án có "không rỗng" không. Áp dụng cho tất cả câu hỏi loại. */
+  const isAnswered = useCallback((v: unknown): boolean => {
+    if (v === undefined || v === null) return false;
+    if (Array.isArray(v)) return v.length > 0;
+    if (typeof v === 'string') return v.trim() !== '';
+    return true;
+  }, []);
+
   const answerProgress = useMemo(() => {
     const total = rows.length || 0;
     let answered = 0;
     for (const r of rows) {
-      const v = values[r.id];
-      if (v === undefined || v === null) continue;
-      if (Array.isArray(v) && v.length === 0) continue;
-      if (typeof v === 'string' && v.trim() === '') continue;
-      answered += 1;
+      if (isAnswered(values[r.id])) answered += 1;
     }
     return { total, answered, percent: total > 0 ? Math.round((answered / total) * 100) : 0 };
-  }, [rows, values]);
+  }, [rows, values, isAnswered]);
+
+  /**
+   * Section navigation list for the top-left dropdown.
+   *
+   * Each entry pairs a section with the first answerable EAQ id inside it
+   * — clicking jumps the cursor there. Built from `groupedBySectionAndPool`
+   * which already preserves section orderIndex (so dropdown order matches
+   * the exam structure as displayed in CMS).
+   */
+  const sectionNavItems = useMemo(() => {
+    return groupedBySectionAndPool
+      .map((g) => {
+        const firstEaq = g.pools[0]?.items[0];
+        const sec = g.section;
+        return {
+          sectionId: sec?.id ?? '__AUTO__',
+          code: sec?.code ?? '?',
+          title: sec?.title ?? 'Phần khác',
+          firstEaqId: firstEaq?.id ?? null,
+          count: g.pools.reduce((s, p) => s + p.items.length, 0),
+        };
+      })
+      .filter((s) => s.firstEaqId != null);
+  }, [groupedBySectionAndPool]);
+
+  /** Section that contains the currently-active EAQ (drives badge label). */
+  const activeSectionInfo = useMemo(() => {
+    if (!activeEaqId) return sectionNavItems[0];
+    for (const sec of sectionNavItems) {
+      const grp = groupedBySectionAndPool.find((g) => g.section?.id === sec.sectionId);
+      if (grp?.pools.some((p) => p.items.some((eaq) => eaq.id === activeEaqId))) {
+        return sec;
+      }
+    }
+    return sectionNavItems[0];
+  }, [activeEaqId, sectionNavItems, groupedBySectionAndPool]);
+
+  /**
+   * TOC grouped by section — same shape as `tocItems` but bucketed under each
+   * section's real label. Drives both compact drawer + fullscreen left rail.
+   */
+  const tocItemsBySection = useMemo(() => {
+    return groupedBySectionAndPool.map((g) => {
+      const sec = g.section;
+      const items = g.pools.flatMap((p) =>
+        p.items.map((eaq, idx) => {
+          // Question preview for TOC: prefer text content, fall back to type label.
+          // Strip line breaks and excess whitespace so the preview stays one tidy line.
+          const rawContent = (eaq.snapshot?.content ?? '').replace(/\s+/g, ' ').trim();
+          const preview =
+            rawContent.length > 0
+              ? rawContent
+              : eaq.snapshot?.type === 'ESSAY'
+                ? '(Câu tự luận)'
+                : '(Câu hỏi)';
+          return {
+            key: eaq.id,
+            poolLabel: p.title,
+            idx: idx + 1,
+            points: eaq.points,
+            answered: isAnswered(values[eaq.id]),
+            type: eaq.snapshot?.type ?? '',
+            preview,
+          };
+        }),
+      );
+      return {
+        sectionId: sec?.id ?? '__AUTO__',
+        code: sec?.code ?? '?',
+        title: sec?.title ?? 'Phần khác',
+        items,
+      };
+    });
+  }, [groupedBySectionAndPool, values, isAnswered]);
 
   const tocItems = useMemo(() => {
     return groupedBySectionAndPool.flatMap((sec) => {
-      const secLabel = sec.section ? `${sec.section.code} — ${sec.section.title}` : 'Phần tự động';
+      const secLabel = `${sec.section?.code ?? '?'} — ${sec.section?.title ?? 'Phần khác'}`;
       return sec.pools.flatMap((p) => {
         return p.items.map((eaq, idx) => ({
           key: eaq.id,
@@ -359,17 +830,11 @@ export default function AttemptPage() {
           poolLabel: p.title,
           idx: idx + 1,
           points: eaq.points,
-          answered: (() => {
-            const v = values[eaq.id];
-            if (v === undefined || v === null) return false;
-            if (Array.isArray(v)) return v.length > 0;
-            if (typeof v === 'string') return v.trim() !== '';
-            return true;
-          })(),
+          answered: isAnswered(values[eaq.id]),
         }));
       });
     });
-  }, [groupedBySectionAndPool, values]);
+  }, [groupedBySectionAndPool, values, isAnswered]);
 
   const setCurrentEaq = useCallback((id: string, cause?: 'next' | 'prev' | 'jump') => {
     setNavAnim(cause ?? 'jump');
@@ -406,6 +871,19 @@ export default function AttemptPage() {
     }
     return m;
   }, [data?.attemptDetails]);
+
+  /** Thống kê kết quả sau khi nộp bài */
+  const scoreStats = useMemo(() => {
+    const isDone = data?.status ? data.status !== 'IN_PROGRESS' : true;
+    if (!isDone) return null;
+    const details = data?.attemptDetails || [];
+    const correct = details.filter((d) => d.isCorrect === true).length;
+    const wrong = details.filter((d) => d.isCorrect === false).length;
+    const pending = details.filter((d) => d.isCorrect == null).length;
+    const total = rows.length;
+    const pct = total > 0 ? Math.round((correct / total) * 100) : 0;
+    return { correct, wrong, pending, total, pct };
+  }, [data?.status, data?.attemptDetails, rows.length]);
 
   const patchAnswer = useCallback((eaq: Eaq, answer: unknown) => {
     setValues((prev) => ({
@@ -457,11 +935,13 @@ export default function AttemptPage() {
     message.success('Đã lưu nháp');
   };
 
-  const submit = async () => {
+  /** Gọi API submit thật + reload. Tách helper để cả happy-path và confirm-path
+   *  cùng dùng (sau khi user click "Vẫn nộp bài" trong dialog). */
+  const doSubmit = useCallback(async () => {
     if (submitting) return;
     setSubmitting(true);
     try {
-      await flushSave(values, { silent: true });
+      await flushSave(valuesRef.current, { silent: true });
       await apiFetch(`/attempts/${attemptId}/submit`, { method: 'POST' });
       message.success('Đã nộp bài');
       await load();
@@ -470,7 +950,10 @@ export default function AttemptPage() {
     } finally {
       setSubmitting(false);
     }
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [submitting, attemptId]);
+
+  // `submit` được khai báo SAU `flat` (xem bên dưới) vì cần predicate trên flat.
 
   useEffect(() => {
     if (remainingSec !== 0 || !data || data.status !== 'IN_PROGRESS' || autoSubmitFiredRef.current) return;
@@ -491,15 +974,29 @@ export default function AttemptPage() {
   const renderQ = (eaq: Eaq) => {
     const snap = eaq.snapshot || {};
     const t = snap.type || '';
-    const opts = Array.isArray(snap.options) ? (snap.options as string[]) : [];
+    const origOpts = normalizeOptsToLabels(snap.options);
+    // Phase 6 — apply optionOrder để render shuffled. Letters luôn theo
+    // displayed position (A=1st, B=2nd, ...). Khi student chọn 'B', convert
+    // back về original letter trước khi lưu vào answersState.
+    const opts = applyOptionOrder(origOpts, eaq.optionOrder);
     const letters = optionLetters(opts.length);
     const v = values[eaq.id];
 
     if (t === 'SINGLE_CHOICE' || t === 'LISTENING_MC' || t === 'READING_MC' || t === 'ERROR_IDENTIFICATION' || t === 'OFFICE_TASK') {
+      // value `v` đã là original letter; convert sang displayed để pre-select đúng radio
+      const displayedSelected =
+        typeof v === 'string'
+          ? originalLetterToDisplayed(v, eaq.optionOrder)
+          : undefined;
       return (
         <Radio.Group
-          value={v as string | undefined}
-          onChange={(e) => patchAnswer(eaq, e.target.value)}
+          value={displayedSelected}
+          onChange={(e) =>
+            patchAnswer(
+              eaq,
+              displayedLetterToOriginal(e.target.value as string, eaq.optionOrder),
+            )
+          }
         >
           <Space direction="vertical">
             {opts.map((opt, i) => (
@@ -514,10 +1011,20 @@ export default function AttemptPage() {
 
     if (t === 'MULTI_CHOICE') {
       const arr = Array.isArray(v) ? (v as string[]) : [];
+      // Original letters → displayed letters cho checkbox value
+      const displayedArr = arr.map((l) =>
+        originalLetterToDisplayed(l, eaq.optionOrder),
+      );
       return (
         <Checkbox.Group
-          value={arr}
-          onChange={(checked) => patchAnswer(eaq, checked)}
+          value={displayedArr}
+          onChange={(checked) => {
+            // checked is displayed letters → map back to original
+            const originals = (checked as string[]).map((l) =>
+              displayedLetterToOriginal(l, eaq.optionOrder),
+            );
+            patchAnswer(eaq, originals);
+          }}
         >
           <Space direction="vertical">
             {opts.map((opt, i) => (
@@ -596,24 +1103,34 @@ export default function AttemptPage() {
   const renderQOneByOne = (eaq: Eaq) => {
     const snap = eaq.snapshot || {};
     const t = snap.type || '';
-    const opts = Array.isArray(snap.options) ? (snap.options as string[]) : [];
+    const origOpts = normalizeOptsToLabels(snap.options);
+    // Phase 6 — apply optionOrder. Letters luôn theo displayed position;
+    // student picks "B" (displayed) → convert về original letter trước patchAnswer.
+    const opts = applyOptionOrder(origOpts, eaq.optionOrder);
     const letters = optionLetters(opts.length);
     const v = values[eaq.id];
 
-    const onPickSingle = (val: string) => patchAnswer(eaq, val);
-    const onToggleMulti = (val: string) => {
+    const onPickSingle = (displayedKey: string) =>
+      patchAnswer(eaq, displayedLetterToOriginal(displayedKey, eaq.optionOrder));
+    const onToggleMulti = (displayedKey: string) => {
+      const original = displayedLetterToOriginal(displayedKey, eaq.optionOrder);
       const arr = Array.isArray(v) ? (v as string[]) : [];
-      const next = arr.includes(val) ? arr.filter((x) => x !== val) : [...arr, val];
+      const next = arr.includes(original)
+        ? arr.filter((x) => x !== original)
+        : [...arr, original];
       patchAnswer(eaq, next);
     };
 
     if (t === 'SINGLE_CHOICE' || t === 'LISTENING_MC' || t === 'READING_MC' || t === 'ERROR_IDENTIFICATION' || t === 'OFFICE_TASK') {
-      const cur = typeof v === 'string' ? v : '';
+      const curOriginal = typeof v === 'string' ? v : '';
+      const curDisplayed = curOriginal
+        ? originalLetterToDisplayed(curOriginal, eaq.optionOrder)
+        : '';
       return (
         <Row gutter={[12, 12]}>
           {opts.map((opt, i) => {
             const key = letters[i];
-            const selected = cur === key;
+            const selected = curDisplayed === key;
             return (
               <Col key={key} xs={24} sm={12}>
                 <Button
@@ -621,6 +1138,7 @@ export default function AttemptPage() {
                   size="large"
                   type={selected ? 'primary' : 'default'}
                   onClick={() => onPickSingle(key)}
+                  className="attemptAnswerBtn"
                   style={{
                     minHeight: 54,
                     height: 'auto',
@@ -679,12 +1197,16 @@ export default function AttemptPage() {
     }
 
     if (t === 'MULTI_CHOICE') {
-      const arr = Array.isArray(v) ? (v as string[]) : [];
+      const arrOriginal = Array.isArray(v) ? (v as string[]) : [];
+      // Original → displayed for "selected" check
+      const arrDisplayed = arrOriginal.map((l) =>
+        originalLetterToDisplayed(l, eaq.optionOrder),
+      );
       return (
         <Row gutter={[12, 12]}>
           {opts.map((opt, i) => {
             const key = letters[i];
-            const selected = arr.includes(key);
+            const selected = arrDisplayed.includes(key);
             return (
               <Col key={key} xs={24} sm={12}>
                 <Button
@@ -692,6 +1214,7 @@ export default function AttemptPage() {
                   size="large"
                   type={selected ? 'primary' : 'default'}
                   onClick={() => onToggleMulti(key)}
+                  className="attemptAnswerBtn"
                   style={{
                     minHeight: 54,
                     height: 'auto',
@@ -777,7 +1300,9 @@ export default function AttemptPage() {
   };
 
   const done = data?.status ? data.status !== 'IN_PROGRESS' : true;
-  const isOneByOne = data?.exam?.displayMode === 'ONE_BY_ONE';
+  // Sau khi nộp bài luôn hiển thị toàn bộ câu hỏi + kết quả trên 1 trang,
+  // bất kể displayMode cài đặt trong đề.
+  const isOneByOne = !done && data?.exam?.displayMode === 'ONE_BY_ONE';
 
   const flat = useMemo(() => {
     // flatten theo thứ tự hiển thị: section -> pool -> items
@@ -785,13 +1310,86 @@ export default function AttemptPage() {
       sec.pools.flatMap((p) =>
         p.items.map((eaq, idx) => ({
           eaq,
-          secLabel: sec.section ? `${sec.section.code} — ${sec.section.title}` : 'Phần tự động',
+          secLabel: `${sec.section?.code ?? '?'} — ${sec.section?.title ?? 'Phần khác'}`,
           poolLabel: p.title,
           withinPoolIdx: idx + 1,
         })),
       ),
     );
   }, [groupedBySectionAndPool]);
+
+  /** Map eaqId → global index (0-based) để dùng trong ALL_IN_ONE renderer */
+  const globalIdxMap = useMemo(
+    () => new Map(flat.map((x, i) => [x.eaq.id, i])),
+    [flat],
+  );
+
+  /**
+   * Click nút "Nộp bài". Quy tắc:
+   *   - Có ≥1 câu chưa làm → nhảy về câu chưa làm đầu tiên + scroll vào view
+   *     + bật dialog xác nhận. User chọn:
+   *       • "Tiếp tục hoàn thành" → đóng dialog, cursor đã đứng ở câu cần làm.
+   *       • "Vẫn nộp bài"          → submit thẳng (chấp nhận bỏ trống).
+   *   - Tất cả đã làm → submit luôn (không hỏi lại để không cản học viên đã
+   *     làm chỉn chu).
+   */
+  const submit = useCallback(() => {
+    if (submitting) return;
+    const unanswered = flat.filter((it) => !isAnswered(values[it.eaq.id]));
+    if (unanswered.length === 0) {
+      void doSubmit();
+      return;
+    }
+    const first = unanswered[0];
+    // Đưa cursor về câu chưa làm đầu tiên (cả ONE_BY_ONE + ALL_IN_ONE).
+    setCurrentEaq(first.eaq.id, 'jump');
+    // ALL_IN_ONE: scroll vào view (id="attempt-q-{eaq.id}" được set ở renderer).
+    if (typeof window !== 'undefined') {
+      window.requestAnimationFrame(() => {
+        document
+          .getElementById(`attempt-q-${first.eaq.id}`)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    }
+    modal.confirm({
+      title: 'Bạn chưa hoàn thành bài thi',
+      content: (
+        <div>
+          <Typography.Paragraph style={{ marginBottom: 8 }}>
+            Còn <strong>{unanswered.length}</strong>/{flat.length} câu chưa trả lời.
+            Xác nhận nộp bài?
+          </Typography.Paragraph>
+          <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+            Câu chưa làm gần nhất đã được mở: <strong>{first.secLabel}</strong> — câu {first.withinPoolIdx}.
+          </Typography.Text>
+        </div>
+      ),
+      okText: 'Vẫn nộp bài',
+      okType: 'danger',
+      cancelText: 'Tiếp tục hoàn thành',
+      onOk: () => doSubmit(),
+    });
+  }, [submitting, flat, values, isAnswered, doSubmit, modal, setCurrentEaq]);
+
+  /**
+   * Kiểm tra câu thiếu — cuộn tới câu chưa trả lời đầu tiên mà KHÔNG submit.
+   * Giúp học viên soát bài trước khi bấm Nộp bài.
+   */
+  const checkMissing = useCallback(() => {
+    const unanswered = flat.filter((it) => !isAnswered(values[it.eaq.id]));
+    if (unanswered.length === 0) {
+      void message.success('Tất cả câu đã được trả lời!');
+      return;
+    }
+    const first = unanswered[0];
+    setCurrentEaq(first.eaq.id, 'jump');
+    requestAnimationFrame(() => {
+      document
+        .getElementById(`attempt-q-${first.eaq.id}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    void message.warning(`Còn ${unanswered.length} câu chưa trả lời — đã chuyển tới câu thiếu đầu tiên.`);
+  }, [flat, values, isAnswered, setCurrentEaq, message]);
 
   const activeIndex = useMemo(() => {
     if (!flat.length) return 0;
@@ -809,8 +1407,44 @@ export default function AttemptPage() {
     setTocSelectedId((prev) => prev ?? cur);
   }, [tocOpen, active?.eaq?.id, flat]);
 
+  // Themes có thể là custom do admin tạo trên CMS — fetch từ /public/config.
+  // Trong lúc loading dùng hardcoded fallback (8 built-ins) → không bị chớp.
+  // IMPORTANT: hook phải nằm trước mọi early return để tuân thủ Rules of Hooks.
+  const { themes: dbThemes } = useExamThemes();
+  // data?.exam?.themePreset dùng optional-chaining → trả default theme khi data=null.
+  const examTheme = resolveExamTheme(data?.exam?.themePreset, dbThemes);
+
   if (loading || !data) {
-    return <Typography.Text>Đang tải…</Typography.Text>;
+    return (
+      <div>
+        {/* Header skeleton */}
+        <Card style={{ marginBottom: 16, borderRadius: 14 }}>
+          <Skeleton active paragraph={{ rows: 1 }} title={{ width: '40%' }} />
+        </Card>
+        {/* Progress bar skeleton */}
+        <Card style={{ marginBottom: 16, borderRadius: 14 }}>
+          <Skeleton active paragraph={{ rows: 0 }} title={{ width: '60%' }} />
+        </Card>
+        {/* Main container skeleton */}
+        <div
+          style={{
+            minHeight: 'calc(100vh - 210px)',
+            background: examTheme.gradient,
+            borderRadius: 18,
+            padding: '60px 24px 24px',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 16,
+          }}
+        >
+          <div style={{ width: 72, height: 72, borderRadius: 20, background: 'rgba(255,255,255,0.10)', animation: 'pulse 1.5s ease-in-out infinite' }} />
+          <div style={{ width: '100%', maxWidth: 860, borderRadius: 18, background: 'rgba(255,255,255,0.88)', padding: 24 }}>
+            <Skeleton active paragraph={{ rows: 6 }} />
+          </div>
+        </div>
+      </div>
+    );
   }
 
   doneRef.current = data.status !== 'IN_PROGRESS';
@@ -989,29 +1623,191 @@ export default function AttemptPage() {
         }
       >
         {!tocFullscreen ? (
-          <Space direction="vertical" style={{ width: '100%' }} size="small">
-            {tocItems.map((it) => (
-              <Button
-                key={it.key}
-                type={it.answered ? 'default' : 'dashed'}
-                onClick={() => {
-                  setTocOpen(false);
-                  setCurrentEaq(it.key, 'jump');
-                }}
-                style={{ textAlign: 'left', height: 'auto', padding: '10px 12px', whiteSpace: 'normal' }}
-              >
-                <Space direction="vertical" size={2} style={{ width: '100%' }}>
-                  <Typography.Text strong>{it.secLabel}</Typography.Text>
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                    {it.poolLabel}
+          // Grouped TOC: section header + list of detailed question rows.
+          // Each row shows: index pill, type tag, content preview, points, status.
+          // Layout strikes balance — compact enough for 50+ questions to scan,
+          // detailed enough for student to recognize WHICH question they're picking.
+          <Space direction="vertical" style={{ width: '100%' }} size={16}>
+            {tocItemsBySection.map((sec) => (
+              <div key={sec.sectionId}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    marginBottom: 10,
+                    paddingBottom: 8,
+                    borderBottom: '1px solid #e2e8f0',
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: '#475569',
+                      background: '#f1f5f9',
+                      padding: '2px 8px',
+                      borderRadius: 6,
+                    }}
+                  >
+                    {sec.code}
+                  </span>
+                  <Typography.Text strong style={{ fontSize: 13, flex: 1 }}>
+                    {sec.title}
                   </Typography.Text>
-                  <Space wrap>
-                    <Tag color={it.answered ? 'green' : 'default'}>{it.answered ? 'Đã làm' : 'Chưa làm'}</Tag>
-                    <Tag>{`Câu ${it.idx}`}</Tag>
-                    <Tag>{it.points} điểm</Tag>
-                  </Space>
+                  <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                    {sec.items.filter((i) => i.answered).length}/{sec.items.length}
+                  </Typography.Text>
+                </div>
+                <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                  {sec.items.map((it, localIdx) => {
+                    const isActive = it.key === activeEaqId;
+                    return (
+                      <button
+                        key={it.key}
+                        type="button"
+                        onClick={() => {
+                          setTocOpen(false);
+                          setCurrentEaq(it.key, 'jump');
+                        }}
+                        style={{
+                          width: '100%',
+                          textAlign: 'left',
+                          padding: '10px 12px',
+                          borderRadius: 10,
+                          border: isActive
+                            ? '2px solid #1d8fcf'
+                            : it.answered
+                              ? '1px solid #bbf7d0'
+                              : '1px solid #e2e8f0',
+                          background: isActive
+                            ? '#eff6ff'
+                            : it.answered
+                              ? '#f0fdf4'
+                              : '#ffffff',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: 10,
+                          font: 'inherit',
+                          color: '#0f172a',
+                          boxShadow: isActive
+                            ? '0 4px 12px rgba(29,143,207,0.18)'
+                            : '0 1px 2px rgba(15,23,42,0.04)',
+                          transition: 'border-color 140ms ease, background 140ms ease',
+                        }}
+                      >
+                        {/* Index pill — fixed width for vertical alignment */}
+                        <span
+                          style={{
+                            minWidth: 28,
+                            height: 24,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            background: isActive
+                              ? '#1d8fcf'
+                              : it.answered
+                                ? '#16a34a'
+                                : '#f1f5f9',
+                            color: isActive || it.answered ? '#ffffff' : '#475569',
+                            borderRadius: 6,
+                            fontSize: 12,
+                            fontWeight: 700,
+                            flexShrink: 0,
+                            fontVariantNumeric: 'tabular-nums',
+                            marginTop: 1,
+                          }}
+                        >
+                          {localIdx + 1}
+                        </span>
+                        {/* Question preview block */}
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div
+                            style={{
+                              fontSize: 13,
+                              lineHeight: 1.5,
+                              color: '#0f172a',
+                              fontWeight: 500,
+                              overflow: 'hidden',
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                              wordBreak: 'break-word',
+                            }}
+                          >
+                            {it.preview}
+                          </div>
+                          {/* Meta row — type + points + status (only if not in default state) */}
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              marginTop: 4,
+                              fontSize: 11,
+                              color: '#64748b',
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            {it.type === 'ESSAY' && (
+                              <span
+                                style={{
+                                  background: '#f5f3ff',
+                                  border: '1px solid #ddd6fe',
+                                  color: '#6d28d9',
+                                  padding: '0 6px',
+                                  borderRadius: 4,
+                                  fontWeight: 500,
+                                }}
+                              >
+                                Tự luận
+                              </span>
+                            )}
+                            {it.type === 'MULTI_CHOICE' && (
+                              <span
+                                style={{
+                                  background: '#fef3c7',
+                                  border: '1px solid #fde68a',
+                                  color: '#92400e',
+                                  padding: '0 6px',
+                                  borderRadius: 4,
+                                  fontWeight: 500,
+                                }}
+                              >
+                                Nhiều đáp án
+                              </span>
+                            )}
+                            <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                              {it.points} điểm
+                            </span>
+                            {it.answered ? (
+                              <span
+                                style={{
+                                  marginLeft: 'auto',
+                                  color: '#15803d',
+                                  fontWeight: 600,
+                                }}
+                              >
+                                ✓ Đã làm
+                              </span>
+                            ) : (
+                              <span
+                                style={{
+                                  marginLeft: 'auto',
+                                  color: '#94a3b8',
+                                }}
+                              >
+                                Chưa làm
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </Space>
-              </Button>
+              </div>
             ))}
           </Space>
         ) : (
@@ -1029,20 +1825,17 @@ export default function AttemptPage() {
               : false;
 
             return (
-              /* Flex layout instead of Row/Col 9/15 (37.5/62.5).
-                 Left rail is a fixed 340px nav — no wasted space on wide
-                 screens — and the detail card flexes to fill the rest.
-                 At ≤md it stacks (column-reverse so detail comes first).  */
+              /* Flex layout. Left rail = 340px question list, right = detail.
+                 Phase X — fix ordering: cùng thứ tự ở mọi viewport (rail
+                 trước, detail sau). Trước đây ≤md dùng column-reverse khiến
+                 list xuống dưới, ngược với CMS + start overview. */
               <div
                 style={{
                   display: 'flex',
                   gap: 14,
                   height: 'calc(100vh - 160px)',
-                  flexDirection: screens.md ? 'row' : 'column-reverse',
+                  flexDirection: screens.md ? 'row' : 'column',
                   width: '100%',
-                  /* Guard against horizontal overflow from a child overshooting
-                     its allocated width — prevents the page-wide scrollbar
-                     that appears at the bottom of the rail panel. */
                   overflow: 'hidden',
                   boxSizing: 'border-box',
                 }}
@@ -1059,96 +1852,210 @@ export default function AttemptPage() {
                     size="small"
                     title="Danh sách câu hỏi"
                     style={{ height: '100%', borderRadius: 14 }}
-                    styles={{ body: { padding: 8, height: 'calc(100% - 46px)', overflow: 'auto' } }}
+                    styles={{ body: { padding: 12, height: 'calc(100% - 46px)', overflow: 'auto' } }}
                   >
-                    <Space direction="vertical" style={{ width: '100%' }} size={6}>
-                      {tocItems.map((it) => {
-                        const selectedItem = it.key === tocSelectedId;
-                        return (
-                          <button
-                            key={it.key}
-                            type="button"
-                            onClick={() => setTocSelectedId(it.key)}
+                    {/* Same grouped layout as compact drawer — but click sets
+                        `tocSelectedId` (preview in right panel) instead of
+                        jumping immediately. User confirms via "Đi tới câu này"
+                        button in the detail panel. */}
+                    <Space direction="vertical" style={{ width: '100%' }} size={14}>
+                      {tocItemsBySection.map((sec) => (
+                        <div key={sec.sectionId}>
+                          <div
                             style={{
-                              /* Explicit reset + border-box so width:100% + padding
-                                 don't overflow the rail (was causing a horizontal
-                                 scrollbar inside the list panel). */
-                              cursor: 'pointer',
-                              display: 'block',
-                              width: '100%',
-                              boxSizing: 'border-box',
-                              margin: 0,
-                              padding: '10px 12px',
-                              textAlign: 'left',
-                              font: 'inherit',
-                              color: 'inherit',
-                              borderRadius: 10,
-                              border: `1px solid ${selectedItem ? '#1d8fcf' : 'rgba(15,23,42,0.08)'}`,
-                              background: selectedItem ? '#1d8fcf' : '#ffffff',
-                              boxShadow: selectedItem
-                                ? '0 8px 22px rgba(29,143,207,0.20)'
-                                : '0 1px 2px rgba(15,23,42,0.04)',
-                              transition: 'border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease',
-                            }}
-                            onMouseEnter={(e) => {
-                              if (!selectedItem) {
-                                e.currentTarget.style.borderColor = 'rgba(29,143,207,0.35)';
-                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(15,23,42,0.08)';
-                              }
-                            }}
-                            onMouseLeave={(e) => {
-                              if (!selectedItem) {
-                                e.currentTarget.style.borderColor = 'rgba(15,23,42,0.08)';
-                                e.currentTarget.style.boxShadow = '0 1px 2px rgba(15,23,42,0.04)';
-                              }
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              marginBottom: 8,
+                              paddingBottom: 6,
+                              borderBottom: '1px solid #e2e8f0',
                             }}
                           >
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                              <span
-                                style={{
-                                  fontWeight: 600,
-                                  fontSize: 13,
-                                  color: selectedItem ? '#fff' : 'var(--ink-900)',
-                                  display: '-webkit-box',
-                                  WebkitLineClamp: 2,
-                                  WebkitBoxOrient: 'vertical',
-                                  overflow: 'hidden',
-                                  lineHeight: 1.35,
-                                }}
-                              >
-                                {it.secLabel}
-                              </span>
-                              <span
-                                style={{
-                                  fontSize: 11,
-                                  color: selectedItem ? 'rgba(255,255,255,0.82)' : 'var(--ink-500)',
-                                  display: '-webkit-box',
-                                  WebkitLineClamp: 1,
-                                  WebkitBoxOrient: 'vertical',
-                                  overflow: 'hidden',
-                                }}
-                              >
-                                {it.poolLabel}
-                              </span>
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
-                                <Tag
-                                  color={it.answered ? 'green' : 'default'}
-                                  style={{ margin: 0, fontSize: 11, padding: '0 6px' }}
-                                  bordered={false}
+                            <span
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 700,
+                                color: '#475569',
+                                background: '#f1f5f9',
+                                padding: '2px 8px',
+                                borderRadius: 6,
+                              }}
+                            >
+                              {sec.code}
+                            </span>
+                            <Typography.Text strong style={{ fontSize: 13, flex: 1 }}>
+                              {sec.title}
+                            </Typography.Text>
+                            <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                              {sec.items.filter((i) => i.answered).length}/
+                              {sec.items.length}
+                            </Typography.Text>
+                          </div>
+                          <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                            {sec.items.map((it, localIdx) => {
+                              const selectedItem = it.key === tocSelectedId;
+                              const isCurrent = it.key === activeEaqId;
+                              return (
+                                <button
+                                  key={it.key}
+                                  type="button"
+                                  onClick={() => setTocSelectedId(it.key)}
+                                  style={{
+                                    width: '100%',
+                                    boxSizing: 'border-box',
+                                    margin: 0,
+                                    padding: '10px 12px',
+                                    textAlign: 'left',
+                                    font: 'inherit',
+                                    color: '#0f172a',
+                                    borderRadius: 10,
+                                    border: selectedItem
+                                      ? '2px solid #1d8fcf'
+                                      : isCurrent
+                                        ? '1px solid #1d8fcf66'
+                                        : it.answered
+                                          ? '1px solid #bbf7d0'
+                                          : '1px solid #e2e8f0',
+                                    background: selectedItem
+                                      ? '#eff6ff'
+                                      : it.answered
+                                        ? '#f0fdf4'
+                                        : '#ffffff',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'flex-start',
+                                    gap: 10,
+                                    boxShadow: selectedItem
+                                      ? '0 4px 12px rgba(29,143,207,0.18)'
+                                      : '0 1px 2px rgba(15,23,42,0.04)',
+                                    transition:
+                                      'border-color 140ms ease, background 140ms ease',
+                                  }}
                                 >
-                                  {it.answered ? 'Đã làm' : 'Chưa làm'}
-                                </Tag>
-                                <Tag style={{ margin: 0, fontSize: 11, padding: '0 6px' }} bordered={false}>
-                                  {`Câu ${it.idx}`}
-                                </Tag>
-                                <Tag style={{ margin: 0, fontSize: 11, padding: '0 6px' }} bordered={false}>
-                                  {it.points} điểm
-                                </Tag>
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
+                                  {/* Index pill */}
+                                  <span
+                                    style={{
+                                      minWidth: 28,
+                                      height: 24,
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      background: selectedItem
+                                        ? '#1d8fcf'
+                                        : it.answered
+                                          ? '#16a34a'
+                                          : '#f1f5f9',
+                                      color:
+                                        selectedItem || it.answered
+                                          ? '#ffffff'
+                                          : '#475569',
+                                      borderRadius: 6,
+                                      fontSize: 12,
+                                      fontWeight: 700,
+                                      flexShrink: 0,
+                                      fontVariantNumeric: 'tabular-nums',
+                                      marginTop: 1,
+                                    }}
+                                  >
+                                    {localIdx + 1}
+                                  </span>
+                                  {/* Preview + meta */}
+                                  <div style={{ flex: 1, minWidth: 0 }}>
+                                    <div
+                                      style={{
+                                        fontSize: 13,
+                                        lineHeight: 1.5,
+                                        color: '#0f172a',
+                                        fontWeight: 500,
+                                        overflow: 'hidden',
+                                        display: '-webkit-box',
+                                        WebkitLineClamp: 2,
+                                        WebkitBoxOrient: 'vertical',
+                                        wordBreak: 'break-word',
+                                      }}
+                                    >
+                                      {it.preview}
+                                    </div>
+                                    <div
+                                      style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 6,
+                                        marginTop: 4,
+                                        fontSize: 11,
+                                        color: '#64748b',
+                                        flexWrap: 'wrap',
+                                      }}
+                                    >
+                                      {it.type === 'ESSAY' && (
+                                        <span
+                                          style={{
+                                            background: '#f5f3ff',
+                                            border: '1px solid #ddd6fe',
+                                            color: '#6d28d9',
+                                            padding: '0 6px',
+                                            borderRadius: 4,
+                                            fontWeight: 500,
+                                          }}
+                                        >
+                                          Tự luận
+                                        </span>
+                                      )}
+                                      {it.type === 'MULTI_CHOICE' && (
+                                        <span
+                                          style={{
+                                            background: '#fef3c7',
+                                            border: '1px solid #fde68a',
+                                            color: '#92400e',
+                                            padding: '0 6px',
+                                            borderRadius: 4,
+                                            fontWeight: 500,
+                                          }}
+                                        >
+                                          Nhiều đáp án
+                                        </span>
+                                      )}
+                                      <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                                        {it.points} điểm
+                                      </span>
+                                      {isCurrent && (
+                                        <span
+                                          style={{
+                                            color: '#1d8fcf',
+                                            fontWeight: 600,
+                                          }}
+                                        >
+                                          • Đang xem
+                                        </span>
+                                      )}
+                                      {it.answered ? (
+                                        <span
+                                          style={{
+                                            marginLeft: 'auto',
+                                            color: '#15803d',
+                                            fontWeight: 600,
+                                          }}
+                                        >
+                                          ✓ Đã làm
+                                        </span>
+                                      ) : (
+                                        <span
+                                          style={{
+                                            marginLeft: 'auto',
+                                            color: '#94a3b8',
+                                          }}
+                                        >
+                                          Chưa làm
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </Space>
+                        </div>
+                      ))}
                     </Space>
                   </Card>
                 </div>
@@ -1259,164 +2166,368 @@ export default function AttemptPage() {
           style={{
             minHeight: 'calc(100vh - 210px)',
             padding: screens.md ? '18px 0 24px' : '12px 0 18px',
-            backgroundImage: "url('/landing/quiz-bg.png')",
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
+            background: examTheme.gradient,
             borderRadius: 18,
             position: 'relative',
+            overflow: 'hidden',
           }}
         >
-          {!done && remainingSec != null ? (
+          <ExamThemeBgOverlay theme={examTheme} />
+          {/* ── Top-left: dropdown điều hướng phần thi ─────────────────────────
+              Nhấn để mở list các phần — chọn phần sẽ jump tới câu đầu của phần đó.
+              Hiển thị tên đúng theo CMS (sectionCode — sectionTitle).
+              Disabled-feel khi chỉ có 1 phần (vẫn render dropdown nhưng không có
+              chevron để khỏi mời gọi click vô ích).
+          */}
+          <Dropdown
+            trigger={['click']}
+            disabled={sectionNavItems.length <= 1}
+            menu={{
+              items: sectionNavItems.map((s) => ({
+                key: s.sectionId,
+                label: (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      minWidth: 240,
+                      maxWidth: 360,
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 700,
+                        color: '#475569',
+                        background: '#f1f5f9',
+                        padding: '2px 8px',
+                        borderRadius: 6,
+                        flexShrink: 0,
+                      }}
+                    >
+                      {s.code}
+                    </span>
+                    <span
+                      style={{
+                        flex: 1,
+                        fontSize: 13,
+                        fontWeight: 500,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {s.title}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        color: '#94a3b8',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {s.count} câu
+                    </span>
+                  </div>
+                ),
+                onClick: () => {
+                  if (s.firstEaqId) setCurrentEaq(s.firstEaqId, 'jump');
+                },
+              })),
+              selectedKeys: activeSectionInfo
+                ? [activeSectionInfo.sectionId]
+                : undefined,
+              style: { maxHeight: 400, overflowY: 'auto' },
+            }}
+          >
+            <button
+              type="button"
+              style={{
+                position: 'absolute',
+                top: 16,
+                left: 16,
+                zIndex: 5,
+                borderRadius: 10,
+                padding: '6px 12px',
+                background: 'rgba(0,0,0,0.30)',
+                backdropFilter: 'blur(10px)',
+                border: '1px solid rgba(255,255,255,0.22)',
+                color: '#fff',
+                cursor: sectionNavItems.length > 1 ? 'pointer' : 'default',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                maxWidth: 'calc(50% - 16px)',
+              }}
+              aria-label="Chọn phần thi"
+            >
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  color: 'rgba(255,255,255,0.65)',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.06em',
+                }}
+              >
+                Phần thi
+              </span>
+              <span
+                style={{
+                  fontSize: 12,
+                  fontWeight: 700,
+                  letterSpacing: 0.2,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {activeSectionInfo
+                  ? `${activeSectionInfo.code} — ${activeSectionInfo.title}`
+                  : active.secLabel}
+              </span>
+              {sectionNavItems.length > 1 && (
+                <span
+                  style={{
+                    fontSize: 9,
+                    opacity: 0.7,
+                    transition: 'transform 180ms ease',
+                  }}
+                  aria-hidden
+                >
+                  ▼
+                </span>
+              )}
+            </button>
+          </Dropdown>
+
+          {/* ── Top-right: nav buttons + countdown ── */}
+          {!done && (
             <div
               style={{
                 position: 'absolute',
                 top: 16,
                 right: 16,
                 zIndex: 5,
-                borderRadius: 999,
-                padding: '10px 14px',
-                border: '1px solid rgba(255,255,255,0.55)',
-                background: 'rgba(0, 0, 0, 0.28)',
-                backdropFilter: 'blur(10px)',
-                boxShadow: '0 18px 48px rgba(0,0,0,0.18)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                flexWrap: 'wrap',
+                justifyContent: 'flex-end',
+                maxWidth: 'calc(100% - 180px)',
               }}
             >
-              <Space direction="vertical" size={0} style={{ lineHeight: 1, alignItems: 'center', textAlign: 'center' }}>
-                <Typography.Text style={{ color: 'rgba(255,255,255,0.82)', fontSize: 11, fontWeight: 700 }}>
-                  Thời gian còn lại
-                </Typography.Text>
-                <Typography.Text
+              <Button
+                icon={<UnorderedListOutlined />}
+                onClick={() => { setTocFullscreen(false); setTocOpen(true); }}
+                style={{
+                  borderRadius: 999,
+                  background: 'rgba(0,0,0,0.32)',
+                  backdropFilter: 'blur(10px)',
+                  border: '1px solid rgba(255,255,255,0.30)',
+                  color: '#fff',
+                  fontWeight: 600,
+                }}
+              >
+                Câu hỏi
+              </Button>
+              <Button
+                icon={<ExpandOutlined />}
+                onClick={() => { setTocFullscreen(true); setTocOpen(true); }}
+                style={{
+                  borderRadius: 999,
+                  background: 'rgba(0,0,0,0.32)',
+                  backdropFilter: 'blur(10px)',
+                  border: '1px solid rgba(255,255,255,0.30)',
+                  color: '#fff',
+                  fontWeight: 600,
+                }}
+              >
+                Toàn màn hình
+              </Button>
+              {remainingSec != null && (
+                <div
                   style={{
+                    // Match button height (~32px ant-btn-default) by collapsing to
+                    // single-line pill instead of stacked label+value.
+                    // Visual weight: turns red when ≤5 min (urgency); pulse-shadow
+                    // when ≤1 min (last-minute hint).
+                    height: 32,
+                    borderRadius: 999,
+                    padding: '0 14px',
+                    border: `1px solid ${
+                      remainingSec < 300
+                        ? 'rgba(248,113,113,0.85)'
+                        : 'rgba(255,255,255,0.40)'
+                    }`,
+                    background:
+                      remainingSec < 300
+                        ? 'rgba(220,38,38,0.45)'
+                        : 'rgba(0,0,0,0.32)',
+                    backdropFilter: 'blur(10px)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
                     color: '#fff',
-                    fontWeight: 900,
-                    fontSize: 16,
+                    fontWeight: 700,
+                    fontSize: 14,
                     fontVariantNumeric: 'tabular-nums',
-                    letterSpacing: 0.4,
+                    letterSpacing: 0.3,
+                    boxShadow:
+                      remainingSec < 60
+                        ? '0 0 0 2px rgba(248,113,113,0.35)'
+                        : 'none',
+                    transition: 'background 200ms ease, border-color 200ms ease',
                   }}
+                  aria-label={`Thời gian còn lại ${formatCountdown(remainingSec)}`}
                 >
-                  {formatCountdown(remainingSec)}
-                </Typography.Text>
-              </Space>
+                  <ClockCircleOutlined style={{ fontSize: 13, opacity: 0.95 }} />
+                  <span>{formatCountdown(remainingSec)}</span>
+                </div>
+              )}
             </div>
-          ) : null}
+          )}
 
           <div style={{ width: '100%', display: 'flex', justifyContent: 'center', paddingInline: 12 }}>
             <div style={{ width: '100%', maxWidth: 860 }}>
               <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 14px' }}>
-                <Image src="/landing/logo.jpeg" alt="sQuiz" width={110} height={110} style={{ borderRadius: 30 }} priority />
+                <Image src="/landing/logo.jpeg" alt="sQuiz" width={72} height={72} style={{ borderRadius: 20 }} priority />
               </div>
 
-              <Card
-                variant="borderless"
-                style={{
-                  borderRadius: 18,
-                  boxShadow: '0 22px 70px rgba(0,0,0,0.16)',
-                  border: '1px solid rgba(0,0,0,0.06)',
-                  backdropFilter: 'blur(8px)',
-                  background: 'rgba(255,255,255,0.88)',
-                }}
-                styles={{ body: { padding: screens.md ? 18 : 14 } }}
+              {/* Animation wrapper: key re-mounts on question change → triggers slide animation */}
+              <div
+                key={activeEaqId ?? activeIndex}
+                className={`learnQuestionSlide ${
+                  navAnim === 'next' ? 'learnSlideNext' :
+                  navAnim === 'prev' ? 'learnSlidePrev' :
+                  'learnSlideJump'
+                }`}
               >
-                <Space direction="vertical" size={14} style={{ width: '100%' }}>
-                  <Space direction="vertical" size={8} style={{ width: '100%' }}>
-                    <Space align="center" style={{ width: '100%', justifyContent: 'space-between' }}>
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        {active.secLabel} · {active.poolLabel}
-                      </Typography.Text>
-
-                      <Space align="center" size={10}>
-                        <Button
-                          icon={<UnorderedListOutlined />}
-                          onClick={() => {
-                            setTocFullscreen(false);
-                            setTocOpen(true);
-                          }}
-                          style={{ borderRadius: 12 }}
-                        >
-                          Câu hỏi
-                        </Button>
-                        <Button
-                          icon={<ExpandOutlined />}
-                          onClick={() => {
-                            setTocFullscreen(true);
-                            setTocOpen(true);
-                          }}
-                          style={{ borderRadius: 12 }}
-                        >
-                          Toàn màn hình
-                        </Button>
+                <Card
+                  variant="borderless"
+                  style={{
+                    borderRadius: 18,
+                    boxShadow: '0 22px 70px rgba(0,0,0,0.16)',
+                    border: '1px solid rgba(0,0,0,0.06)',
+                    backdropFilter: 'blur(8px)',
+                    background: 'rgba(255,255,255,0.88)',
+                  }}
+                  styles={{ body: { padding: screens.md ? 18 : 14 } }}
+                >
+                  <Space direction="vertical" size={14} style={{ width: '100%' }}>
+                    <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                      <Space align="center" style={{ width: '100%', justifyContent: 'space-between' }}>
                         <Tag
                           style={{
                             margin: 0,
                             borderRadius: 999,
-                            paddingInline: 10,
+                            paddingInline: 12,
                             height: 26,
                             display: 'inline-flex',
                             alignItems: 'center',
-                            background: 'rgba(0,0,0,0.03)',
-                            borderColor: 'rgba(0,0,0,0.08)',
-                            color: 'rgba(0,0,0,0.78)',
+                            background: 'rgba(0,0,0,0.04)',
+                            borderColor: 'rgba(0,0,0,0.10)',
+                            color: 'rgba(0,0,0,0.80)',
+                            fontWeight: 700,
+                            fontSize: 13,
                           }}
                         >
-                          {answerProgress.answered}/{answerProgress.total}
+                          Câu {activeIndex + 1}/{flat.length}
                         </Tag>
                         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          đã làm
+                          {answerProgress.answered} câu đã làm
                         </Typography.Text>
                       </Space>
+                      <Typography.Text style={{ fontSize: 16, fontWeight: 800, lineHeight: 1.6, display: 'block', whiteSpace: 'pre-wrap' }}>
+                        {active.eaq.snapshot?.content || ''}
+                      </Typography.Text>
                     </Space>
 
-                    <Typography.Text style={{ fontSize: 16, fontWeight: 800 }}>
-                      Câu {activeIndex + 1}: {active.eaq.snapshot?.content || ''}
-                    </Typography.Text>
-                  </Space>
+                    {!done ? renderQOneByOne(active.eaq) : null}
 
-                  {!done ? renderQOneByOne(active.eaq) : null}
-
-                  {done ? (
-                    <Card type="inner" size="small" title="Kết quả câu này" styles={{ body: { padding: 12 } }}>
-                      <Space direction="vertical" style={{ width: '100%' }} size="small">
-                        <Typography.Text type="secondary">
-                          <strong>Bạn chọn:</strong> {fmtAnswer(values[active.eaq.id])}
-                        </Typography.Text>
-                        <Typography.Text type="secondary">
-                          <strong>Đáp án đúng:</strong> {fmtAnswer(active.eaq.snapshot?.correctAnswer)}
-                        </Typography.Text>
-                        {(() => {
-                          const d = detailsByEaqId.get(active.eaq.id);
-                          if (!d) return null;
-                          return (
-                            <>
-                              {d.scoreEarned != null && (
-                                <Typography.Text type="secondary">
-                                  <strong>Điểm câu này:</strong> {d.scoreEarned}
+                    {/* Kết quả sau nộp bài */}
+                    {done && (() => {
+                      const d = detailsByEaqId.get(active.eaq.id);
+                      const ic = d?.isCorrect;
+                      const v = values[active.eaq.id];
+                      return (
+                        <div
+                          style={{
+                            borderRadius: 14,
+                            overflow: 'hidden',
+                            border: `1.5px solid ${ic === true ? 'rgba(34,197,94,0.35)' : ic === false ? 'rgba(239,68,68,0.30)' : 'rgba(245,158,11,0.35)'}`,
+                          }}
+                        >
+                          {/* Result header */}
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '10px 14px',
+                              background: ic === true ? 'rgba(34,197,94,0.10)' : ic === false ? 'rgba(239,68,68,0.08)' : 'rgba(245,158,11,0.10)',
+                            }}
+                          >
+                            {ic === true ? (
+                              <CheckCircleFilled style={{ color: '#22c55e', fontSize: 18 }} />
+                            ) : ic === false ? (
+                              <CloseCircleFilled style={{ color: '#ef4444', fontSize: 18 }} />
+                            ) : (
+                              <MinusCircleOutlined style={{ color: '#f59e0b', fontSize: 18 }} />
+                            )}
+                            <Typography.Text strong style={{ fontSize: 14, color: ic === true ? '#15803d' : ic === false ? '#b91c1c' : '#b45309' }}>
+                              {ic === true ? 'Trả lời đúng' : ic === false ? 'Trả lời sai' : 'Chờ chấm điểm'}
+                            </Typography.Text>
+                            {d?.scoreEarned != null && (
+                              <Tag style={{ marginLeft: 'auto', fontWeight: 700, margin: 0 }}>
+                                {d.scoreEarned} điểm
+                              </Tag>
+                            )}
+                          </div>
+                          {/* Result body */}
+                          <div style={{ padding: '12px 14px' }}>
+                            <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                              <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
+                                <Typography.Text type="secondary" style={{ fontSize: 13, flexShrink: 0 }}>Bạn chọn:</Typography.Text>
+                                <Typography.Text style={{ fontSize: 13, fontWeight: 600, color: ic === false ? '#ef4444' : 'rgba(0,0,0,0.85)' }}>
+                                  {fmtAnswer(v) || '—'}
                                 </Typography.Text>
+                              </div>
+                              <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
+                                <Typography.Text type="secondary" style={{ fontSize: 13, flexShrink: 0 }}>Đáp án đúng:</Typography.Text>
+                                <Typography.Text style={{ fontSize: 13, fontWeight: 700, color: '#16a34a' }}>
+                                  {fmtAnswer(active.eaq.snapshot?.correctAnswer)}
+                                </Typography.Text>
+                              </div>
+                              {d?.teacherComment?.trim() && (
+                                <div style={{ borderTop: '1px solid rgba(0,0,0,0.06)', paddingTop: 8, marginTop: 4 }}>
+                                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                    <em>{d.teacherComment}</em>
+                                  </Typography.Text>
+                                </div>
                               )}
-                              {d.teacherComment && d.teacherComment.trim() !== '' && (
-                                <Typography.Paragraph style={{ marginBottom: 0 }}>
-                                  <strong>Nhận xét:</strong> {d.teacherComment}
-                                </Typography.Paragraph>
-                              )}
-                            </>
-                          );
-                        })()}
-                      </Space>
-                    </Card>
-                  ) : null}
+                            </Space>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
-                  <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-                    <Button
-                      disabled={activeIndex <= 0}
-                      onClick={() => {
-                        const prev = flat[activeIndex - 1];
-                        if (prev) setCurrentEaq(prev.eaq.id, 'prev');
-                      }}
-                    >
-                      Trước
-                    </Button>
-                    <Space>
+                    <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                      <Button
+                        size="large"
+                        disabled={activeIndex <= 0}
+                        onClick={() => {
+                          const prev = flat[activeIndex - 1];
+                          if (prev) setCurrentEaq(prev.eaq.id, 'prev');
+                        }}
+                        style={{ borderRadius: 999, height: 42, paddingInline: 20 }}
+                      >
+                        ← Trước
+                      </Button>
                       <Button
                         type="primary"
+                        size="large"
                         disabled={activeIndex >= flat.length - 1}
                         onClick={() => {
                           const next = flat[activeIndex + 1];
@@ -1427,42 +2538,75 @@ export default function AttemptPage() {
                           borderRadius: 999,
                           height: 42,
                           fontWeight: 800,
-                          background: 'linear-gradient(135deg, #1d8fcf 0%, #2eabe2 100%)',
+                          background: activeIndex >= flat.length - 1 ? undefined : 'linear-gradient(135deg, #1d8fcf 0%, #2eabe2 100%)',
                           border: 'none',
-                          boxShadow: '0 10px 26px rgba(29,143,207,0.30)',
+                          boxShadow: activeIndex >= flat.length - 1 ? undefined : '0 10px 26px rgba(29,143,207,0.30)',
                         }}
                       >
-                        Tiếp theo
+                        Tiếp theo →
                       </Button>
                     </Space>
                   </Space>
+                </Card>
+              </div>
 
-                  {!done ? (
-                    <Space style={{ width: '100%', justifyContent: 'center' }}>
-                      <Button
-                        size="large"
-                        type="primary"
-                        icon={<SendOutlined />}
-                        loading={submitting}
-                        disabled={submitting}
-                        onClick={submit}
-                        style={{
-                          borderRadius: 999,
-                          height: 46,
-                          paddingInline: 28,
-                          minWidth: 240,
-                          background: 'linear-gradient(135deg, rgba(29,143,207,0.98) 0%, rgba(46,171,226,0.98) 100%)',
-                          border: 'none',
-                          boxShadow: '0 14px 34px rgba(29,143,207,0.28)',
-                          fontWeight: 800,
-                        }}
-                      >
-                        Nộp bài
-                      </Button>
-                    </Space>
-                  ) : null}
-                </Space>
-              </Card>
+              {/* ── Action bar: sticky bottom, ngoài Card, trong container ── */}
+              {!done && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                    padding: '14px 4px',
+                    position: 'sticky',
+                    bottom: 0,
+                    zIndex: 10,
+                  }}
+                >
+                  <Button
+                    size="large"
+                    icon={<FileSearchOutlined />}
+                    onClick={checkMissing}
+                    style={{
+                      borderRadius: 999,
+                      height: 44,
+                      paddingInline: 20,
+                      fontWeight: 600,
+                      background: 'rgba(255,255,255,0.15)',
+                      border: '1px solid rgba(255,255,255,0.30)',
+                      color: '#fff',
+                    }}
+                  >
+                    {(() => {
+                      const n = flat.filter((it) => !isAnswered(values[it.eaq.id])).length;
+                      return n > 0 ? `Kiểm tra câu thiếu (còn ${n}/${flat.length})` : 'Tất cả đã trả lời ✓';
+                    })()}
+                  </Button>
+                  <Button
+                    size="large"
+                    icon={<SendOutlined />}
+                    loading={submitting}
+                    disabled={submitting}
+                    onClick={submit}
+                    style={{
+                      borderRadius: 999,
+                      height: 44,
+                      paddingInline: 28,
+                      minWidth: 160,
+                      background: submitting ? undefined : 'linear-gradient(135deg,#ea580c 0%,#f97316 100%)',
+                      border: 'none',
+                      color: '#fff',
+                      fontWeight: 800,
+                      fontSize: 15,
+                      boxShadow: submitting ? undefined : '0 10px 28px rgba(234,88,12,0.35)',
+                    }}
+                  >
+                    Nộp bài
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1473,52 +2617,267 @@ export default function AttemptPage() {
           style={{
             minHeight: 'calc(100vh - 210px)',
             padding: screens.md ? '18px 0 24px' : '12px 0 18px',
-            backgroundImage: "url('/landing/quiz-bg.png')",
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
+            // Review mode (post-submission) is for reading, NOT focus-mode.
+            // Use a calm light surface instead of the dark gradient (which was
+            // too heavy for long-form reading + made stat tiles need glass effect).
+            // Only IN_PROGRESS keeps the gradient (immersive test-taking).
+            background: done
+              ? 'linear-gradient(180deg, #f8fafc 0%, #ffffff 100%)'
+              : examTheme.gradient,
             borderRadius: 18,
             position: 'relative',
+            overflow: 'hidden',
+            border: done ? '1px solid #e2e8f0' : undefined,
           }}
         >
-          {!done && remainingSec != null ? (
+          {!done && <ExamThemeBgOverlay theme={examTheme} />}
+          {/* ── Top-left: nhãn đề thi ── */}
+          <div
+            style={{
+              position: 'absolute',
+              top: 16,
+              left: 16,
+              zIndex: 5,
+              borderRadius: 10,
+              padding: '6px 14px',
+              // Top-left badge: calm style for review, glassy for in-progress
+              background: done ? '#ffffff' : 'rgba(0,0,0,0.30)',
+              backdropFilter: done ? undefined : 'blur(10px)',
+              border: done ? '1px solid #e2e8f0' : '1px solid rgba(255,255,255,0.22)',
+              maxWidth: 'calc(50% - 16px)',
+              boxShadow: done ? '0 1px 2px rgba(15,23,42,0.04)' : undefined,
+            }}
+          >
+            <Typography.Text
+              style={{
+                color: done ? '#0f172a' : '#fff',
+                fontSize: 12,
+                fontWeight: 700,
+                letterSpacing: 0.2,
+              }}
+              ellipsis={{ tooltip: data.exam.title }}
+            >
+              {data.exam.title}
+            </Typography.Text>
+          </div>
+
+          {/* ── Top-right: nav buttons + countdown ── */}
+          {!done && (
             <div
               style={{
                 position: 'absolute',
                 top: 16,
                 right: 16,
                 zIndex: 5,
-                borderRadius: 999,
-                padding: '10px 14px',
-                border: '1px solid rgba(255,255,255,0.55)',
-                background: 'rgba(0, 0, 0, 0.28)',
-                backdropFilter: 'blur(10px)',
-                boxShadow: '0 18px 48px rgba(0,0,0,0.18)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                flexWrap: 'wrap',
+                justifyContent: 'flex-end',
+                maxWidth: 'calc(50% - 16px)',
               }}
             >
-              <Space direction="vertical" size={0} style={{ lineHeight: 1, alignItems: 'center', textAlign: 'center' }}>
-                <Typography.Text style={{ color: 'rgba(255,255,255,0.82)', fontSize: 11, fontWeight: 700 }}>
-                  Thời gian còn lại
-                </Typography.Text>
-                <Typography.Text
+              <Button
+                icon={<UnorderedListOutlined />}
+                onClick={() => { setTocFullscreen(false); setTocOpen(true); }}
+                style={{
+                  borderRadius: 999,
+                  background: 'rgba(0,0,0,0.32)',
+                  backdropFilter: 'blur(10px)',
+                  border: '1px solid rgba(255,255,255,0.30)',
+                  color: '#fff',
+                  fontWeight: 600,
+                }}
+              >
+                Câu hỏi
+              </Button>
+              <Button
+                icon={<ExpandOutlined />}
+                onClick={() => { setTocFullscreen(true); setTocOpen(true); }}
+                style={{
+                  borderRadius: 999,
+                  background: 'rgba(0,0,0,0.32)',
+                  backdropFilter: 'blur(10px)',
+                  border: '1px solid rgba(255,255,255,0.30)',
+                  color: '#fff',
+                  fontWeight: 600,
+                }}
+              >
+                Toàn màn hình
+              </Button>
+              {remainingSec != null && (
+                <div
                   style={{
+                    // Match button height (~32px ant-btn-default) by collapsing to
+                    // single-line pill instead of stacked label+value.
+                    // Visual weight: turns red when ≤5 min (urgency); pulse-shadow
+                    // when ≤1 min (last-minute hint).
+                    height: 32,
+                    borderRadius: 999,
+                    padding: '0 14px',
+                    border: `1px solid ${
+                      remainingSec < 300
+                        ? 'rgba(248,113,113,0.85)'
+                        : 'rgba(255,255,255,0.40)'
+                    }`,
+                    background:
+                      remainingSec < 300
+                        ? 'rgba(220,38,38,0.45)'
+                        : 'rgba(0,0,0,0.32)',
+                    backdropFilter: 'blur(10px)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
                     color: '#fff',
-                    fontWeight: 900,
-                    fontSize: 16,
+                    fontWeight: 700,
+                    fontSize: 14,
                     fontVariantNumeric: 'tabular-nums',
-                    letterSpacing: 0.4,
+                    letterSpacing: 0.3,
+                    boxShadow:
+                      remainingSec < 60
+                        ? '0 0 0 2px rgba(248,113,113,0.35)'
+                        : 'none',
+                    transition: 'background 200ms ease, border-color 200ms ease',
                   }}
+                  aria-label={`Thời gian còn lại ${formatCountdown(remainingSec)}`}
                 >
-                  {formatCountdown(remainingSec)}
-                </Typography.Text>
-              </Space>
+                  <ClockCircleOutlined style={{ fontSize: 13, opacity: 0.95 }} />
+                  <span>{formatCountdown(remainingSec)}</span>
+                </div>
+              )}
             </div>
-          ) : null}
+          )}
 
           <div style={{ width: '100%', display: 'flex', justifyContent: 'center', paddingInline: 12 }}>
             <div style={{ width: '100%', maxWidth: 980 }}>
               <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 14px' }}>
-                <Image src="/landing/logo.jpeg" alt="sQuiz" width={110} height={110} style={{ borderRadius: 30 }} priority />
+                <Image src="/landing/logo.jpeg" alt="sQuiz" width={72} height={72} style={{ borderRadius: 20 }} priority />
               </div>
+
+              {/* ── Score summary (chỉ hiện sau khi nộp bài) ── */}
+              {/*
+                Light theme score panel — replaces previous "glass on dark" tiles.
+                Layout split into 2 zones:
+                  LEFT  : score block (trophy + big number + label)
+                  RIGHT : equal-width 4-tile grid (Đúng / Sai / Chờ / Tổng)
+                All 4 tiles share same height/padding via `flex: 1` so labels
+                align horizontally regardless of digit count.
+              */}
+              {done && scoreStats && (
+                <div
+                  className="attemptScoreSummary"
+                  style={{
+                    marginBottom: 16,
+                    borderRadius: 16,
+                    padding: screens.md ? '20px 24px' : '16px 16px',
+                    background: '#ffffff',
+                    border: '1px solid #e2e8f0',
+                    boxShadow: '0 1px 3px rgba(15,23,42,0.04)',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'stretch',
+                      gap: screens.md ? 24 : 12,
+                      flexWrap: screens.md ? 'nowrap' : 'wrap',
+                    }}
+                  >
+                    {/* ── Score block — trophy + big number ── */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 14,
+                        flex: screens.md ? '0 0 auto' : '1 1 100%',
+                        paddingRight: screens.md ? 24 : 0,
+                        borderRight: screens.md ? '1px solid #e2e8f0' : 'none',
+                        borderBottom: screens.md ? 'none' : '1px solid #e2e8f0',
+                        paddingBottom: screens.md ? 0 : 12,
+                        minWidth: 160,
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: 52,
+                          height: 52,
+                          borderRadius: 14,
+                          background: '#fef3c7',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <TrophyFilled style={{ fontSize: 26, color: '#d97706' }} />
+                      </div>
+                      <div>
+                        <Typography.Text
+                          style={{
+                            color: '#0f172a',
+                            fontSize: screens.md ? 30 : 26,
+                            fontWeight: 800,
+                            lineHeight: 1,
+                            display: 'block',
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          {data.totalScore != null ? data.totalScore : `${scoreStats.pct}%`}
+                        </Typography.Text>
+                        <Typography.Text
+                          style={{
+                            color: '#64748b',
+                            fontSize: 11,
+                            fontWeight: 500,
+                            display: 'block',
+                            marginTop: 4,
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.04em',
+                          }}
+                        >
+                          {data.totalScore != null ? 'Tổng điểm' : 'Tỉ lệ đúng'}
+                        </Typography.Text>
+                      </div>
+                    </div>
+
+                    {/* ── Stat tiles — equal flex:1 → equal width ── */}
+                    <div
+                      style={{
+                        flex: 1,
+                        display: 'grid',
+                        gridTemplateColumns: `repeat(${scoreStats.pending > 0 ? 4 : 3}, 1fr)`,
+                        gap: 8,
+                      }}
+                    >
+                      <StatTile
+                        label="Đúng"
+                        value={scoreStats.correct}
+                        icon={<CheckCircleFilled />}
+                        color="#16a34a"
+                      />
+                      <StatTile
+                        label="Sai"
+                        value={scoreStats.wrong}
+                        icon={<CloseCircleFilled />}
+                        color="#dc2626"
+                      />
+                      {scoreStats.pending > 0 && (
+                        <StatTile
+                          label="Chờ chấm"
+                          value={scoreStats.pending}
+                          icon={<MinusCircleOutlined />}
+                          color="#d97706"
+                        />
+                      )}
+                      <StatTile
+                        label="Tổng câu"
+                        value={scoreStats.total}
+                        color="#475569"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <Card
                 variant="borderless"
@@ -1532,183 +2891,251 @@ export default function AttemptPage() {
                 styles={{ body: { padding: screens.md ? 18 : 14 } }}
               >
                 <Space direction="vertical" size={14} style={{ width: '100%' }}>
-                  <Space align="center" style={{ width: '100%', justifyContent: 'space-between' }}>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      Chế độ: <strong>1 trang</strong>
-                    </Typography.Text>
-                    <Space align="center" size={10}>
-                      <Button
-                        icon={<UnorderedListOutlined />}
-                        onClick={() => {
-                          setTocFullscreen(false);
-                          setTocOpen(true);
-                        }}
-                        style={{ borderRadius: 12 }}
-                      >
-                        Câu hỏi
-                      </Button>
-                      <Button
-                        icon={<ExpandOutlined />}
-                        onClick={() => {
-                          setTocFullscreen(true);
-                          setTocOpen(true);
-                        }}
-                        style={{ borderRadius: 12 }}
-                      >
-                        Toàn màn hình
-                      </Button>
-                      <Tag
-                        style={{
-                          margin: 0,
-                          borderRadius: 999,
-                          paddingInline: 10,
-                          height: 26,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          background: 'rgba(0,0,0,0.03)',
-                          borderColor: 'rgba(0,0,0,0.08)',
-                          color: 'rgba(0,0,0,0.78)',
-                        }}
-                      >
-                        {answerProgress.answered}/{answerProgress.total} đã làm
-                      </Tag>
-                    </Space>
-                  </Space>
+                  {/* ── Danh sách câu hỏi: flat 2 lớp (section divider → question card) ── */}
+                  <div style={{ paddingRight: 4 }}>
+                    {groupedBySectionAndPool.map((g) => {
+                      const sectionLabel = `${g.section?.code ?? '?'} — ${g.section?.title ?? 'Phần khác'}`;
+                      const sectionTotal = g.pools.reduce((s, p) => s + p.items.length, 0);
 
-                  <div style={{ maxHeight: '62vh', overflow: 'auto', paddingRight: 6 }}>
-                    {groupedBySectionAndPool.map((g) => (
-                      <Card
-                        key={g.section?.id ?? '__AUTO__'}
-                        style={{ marginBottom: 12, borderRadius: 16 }}
-                        styles={{ body: { padding: 12 } }}
-                        title={
-                          <Space wrap>
-                            <strong>{g.section ? `${g.section.code} — ${g.section.title}` : 'Phần tự động'}</strong>
-                            <Tag>{g.pools.reduce((sum, p) => sum + p.items.length, 0)} câu</Tag>
-                          </Space>
-                        }
-                      >
-                        <Space direction="vertical" style={{ width: '100%' }} size="middle">
-                          {g.pools.map((p) => (
-                            <Card
-                              key={p.key}
-                              type="inner"
-                              size="small"
-                              style={{ borderRadius: 14 }}
-                              title={
-                                <Space wrap>
-                                  <Tag color={p.key === 'DIRECT' ? 'default' : 'blue'}>{p.title}</Tag>
-                                  <Tag>{p.items.length} câu</Tag>
-                                </Space>
-                              }
-                            >
-                              {p.items.map((eaq, idx) => (
-                                <div key={eaq.id} id={`attempt-q-${eaq.id}`} style={{ scrollMarginTop: 88 }}>
-                                  <div className="learnQuizFrame" style={{ marginBottom: 12 }}>
-                                    <div className="learnQuizTopbar">
-                                      <div className="learnQuizMetaLeft">
-                                        <Tag>{`Câu ${idx + 1}/${p.items.length}`}</Tag>
-                                        <Tag>{eaq.points} điểm</Tag>
-                                        {(() => {
-                                          const t = eaq.snapshot?.type || '';
-                                          if (t === 'MULTI_CHOICE') return <Tag color="purple">Nhiều đáp án</Tag>;
-                                          if (t) return <Tag color="blue">1 đáp án</Tag>;
-                                          return null;
-                                        })()}
-                                        {(() => {
-                                          const v = values[eaq.id];
-                                          const answered = v != null && (Array.isArray(v) ? v.length > 0 : String(v).trim() !== '');
-                                          return <Tag color={answered ? 'green' : 'default'}>{answered ? 'Đã làm' : 'Chưa làm'}</Tag>;
-                                        })()}
-                                        {done && (() => {
-                                          const d = detailsByEaqId.get(eaq.id);
-                                          if (!d) return <Tag>Chưa có kết quả</Tag>;
-                                          if (d.isCorrect === true) return <Tag color="green">Đúng</Tag>;
-                                          if (d.isCorrect === false) return <Tag color="red">Sai</Tag>;
-                                          return <Tag color="gold">Chờ chấm</Tag>;
-                                        })()}
+                      return (
+                        <div key={g.section?.id ?? '__AUTO__'} style={{ marginBottom: 28 }}>
+                          {/* Section divider — không dùng Card, chỉ là row gọn */}
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 10,
+                              marginBottom: 12,
+                              paddingBottom: 10,
+                              borderBottom: '1.5px solid rgba(0,0,0,0.07)',
+                            }}
+                          >
+                            <div
+                              style={{
+                                width: 4,
+                                height: 20,
+                                borderRadius: 2,
+                                background: examTheme.accentColor,
+                                flexShrink: 0,
+                              }}
+                            />
+                            <Typography.Text strong style={{ fontSize: 14, flex: 1 }}>
+                              {sectionLabel}
+                            </Typography.Text>
+                            <Typography.Text type="secondary" style={{ fontSize: 12, flexShrink: 0 }}>
+                              {sectionTotal} câu
+                            </Typography.Text>
+                          </div>
+
+                          {/* Questions — một card phẳng cho mỗi câu */}
+                          <Space direction="vertical" style={{ width: '100%' }} size={10}>
+                            {g.pools.flatMap((p) =>
+                              p.items.map((eaq) => {
+                                const globalIdx = globalIdxMap.get(eaq.id) ?? 0;
+                                const v = values[eaq.id];
+                                const answered = v != null && (Array.isArray(v) ? v.length > 0 : String(v).trim() !== '');
+                                const d = detailsByEaqId.get(eaq.id);
+                                const qType = eaq.snapshot?.type || '';
+                                const isCorrect = d?.isCorrect;
+
+                                return (
+                                  <div
+                                    key={eaq.id}
+                                    id={`attempt-q-${eaq.id}`}
+                                    style={{ scrollMarginTop: 80 }}
+                                  >
+                                    <Card
+                                      style={{
+                                        borderRadius: 12,
+                                        // Restrained borders — only colored when reviewing a wrong answer.
+                                        // Pre-submit / pending / correct all use neutral borders to avoid
+                                        // making "correct" cards look busy alongside dozens of others.
+                                        border: done && isCorrect === false
+                                          ? '1px solid #fecaca'
+                                          : '1px solid #e2e8f0',
+                                      }}
+                                      styles={{ body: { padding: screens.md ? 16 : 12 } }}
+                                    >
+                                      {/* ── Header: number + meta + status, single row, consistent gaps ── */}
+                                      <div
+                                        style={{
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          gap: 10,
+                                          marginBottom: 10,
+                                          flexWrap: 'wrap',
+                                        }}
+                                      >
+                                        {/* Question index — visual anchor (not a tag, just a number badge) */}
+                                        <span
+                                          style={{
+                                            fontSize: 12,
+                                            fontWeight: 700,
+                                            color: '#475569',
+                                            background: '#f1f5f9',
+                                            padding: '2px 8px',
+                                            borderRadius: 6,
+                                            fontVariantNumeric: 'tabular-nums',
+                                          }}
+                                        >
+                                          Câu {globalIdx + 1}/{flat.length}
+                                        </span>
+                                        {/* Score chip — minimal */}
+                                        <span
+                                          style={{
+                                            fontSize: 12,
+                                            color: '#64748b',
+                                          }}
+                                        >
+                                          {eaq.points} điểm
+                                        </span>
+                                        {qType === 'MULTI_CHOICE' && (
+                                          <span
+                                            style={{
+                                              fontSize: 11,
+                                              color: '#7c3aed',
+                                              background: '#f5f3ff',
+                                              border: '1px solid #ddd6fe',
+                                              padding: '2px 8px',
+                                              borderRadius: 6,
+                                              fontWeight: 500,
+                                            }}
+                                          >
+                                            Nhiều đáp án
+                                          </span>
+                                        )}
+                                        {/* Pool label — secondary info, push to right */}
+                                        {p.key !== 'DIRECT' && (
+                                          <span
+                                            style={{
+                                              fontSize: 11,
+                                              color: '#0369a1',
+                                              background: '#f0f9ff',
+                                              border: '1px solid #bae6fd',
+                                              padding: '2px 8px',
+                                              borderRadius: 6,
+                                              fontWeight: 500,
+                                              marginLeft: 'auto',
+                                            }}
+                                          >
+                                            {p.title}
+                                          </span>
+                                        )}
+                                        {/* Status badge — always RIGHT, with consistent shape */}
+                                        <QuestionStatusBadge
+                                          done={done}
+                                          isCorrect={isCorrect ?? null}
+                                          answered={answered}
+                                          alignRight={p.key === 'DIRECT'}
+                                        />
                                       </div>
-                                      <Tag color={p.key === 'DIRECT' ? 'default' : 'blue'}>{p.title}</Tag>
-                                    </div>
 
-                                    <div className="learnQuizBody">
-                                      <div className="learnQuizQuestionBox">
-                                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                                          Câu hỏi
-                                        </Typography.Text>
-                                        <Typography.Title level={5} style={{ margin: '6px 0 0 0', whiteSpace: 'pre-wrap' }}>
-                                          {eaq.snapshot?.content || ''}
-                                        </Typography.Title>
-                                      </div>
+                                      {/* ── Nội dung câu hỏi ── */}
+                                      <Typography.Text
+                                        style={{
+                                          fontSize: 15,
+                                          fontWeight: 700,
+                                          display: 'block',
+                                          marginBottom: 14,
+                                          whiteSpace: 'pre-wrap',
+                                          lineHeight: 1.6,
+                                        }}
+                                      >
+                                        {eaq.snapshot?.content || ''}
+                                      </Typography.Text>
 
-                                      {!done && (eaq.snapshot?.type === 'ESSAY' ? renderQ(eaq) : renderQOneByOne(eaq))}
+                                      {/* ── Phần trả lời (khi đang làm bài) ── */}
+                                      {!done && (qType === 'ESSAY' ? renderQ(eaq) : renderQOneByOne(eaq))}
 
+                                      {/* ── Kết quả inline (sau khi nộp) ── */}
+                                      {/*
+                                        Cleaner result block — reduces visual noise:
+                                        - No double-border (status badge in card header already shows state)
+                                        - Single light surface; left-accent stripe communicates state
+                                        - Definition-list pattern (label/value) with consistent typography
+                                        - Score shown ONLY when meaningful (not "+0" for pending)
+                                      */}
                                       {done && (
-                                        <Card type="inner" size="small" title="Kết quả câu này">
-                                          <Space direction="vertical" style={{ width: '100%' }} size="small">
-                                            <Typography.Text type="secondary">
-                                              <strong>Bạn chọn:</strong> {fmtAnswer(values[eaq.id])}
-                                            </Typography.Text>
-                                            <Typography.Text type="secondary">
-                                              <strong>Đáp án đúng:</strong> {fmtAnswer(eaq.snapshot?.correctAnswer)}
-                                            </Typography.Text>
-                                            {(() => {
-                                              const d = detailsByEaqId.get(eaq.id);
-                                              if (!d) return null;
-                                              return (
-                                                <>
-                                                  {d.scoreEarned != null && (
-                                                    <Typography.Text type="secondary">
-                                                      <strong>Điểm câu này:</strong> {d.scoreEarned}
-                                                    </Typography.Text>
-                                                  )}
-                                                  {d.teacherComment && d.teacherComment.trim() !== '' && (
-                                                    <Typography.Paragraph style={{ marginBottom: 0 }}>
-                                                      <strong>Nhận xét:</strong> {d.teacherComment}
-                                                    </Typography.Paragraph>
-                                                  )}
-                                                </>
-                                              );
-                                            })()}
-                                          </Space>
-                                        </Card>
+                                        <ResultInlineBlock
+                                          isCorrect={isCorrect ?? null}
+                                          studentAnswer={fmtAnswer(v) || '—'}
+                                          correctAnswer={fmtAnswer(eaq.snapshot?.correctAnswer)}
+                                          scoreEarned={d?.scoreEarned ?? null}
+                                          teacherComment={d?.teacherComment ?? null}
+                                          isEssay={qType === 'ESSAY'}
+                                        />
                                       )}
-                                    </div>
+                                    </Card>
                                   </div>
-                                </div>
-                              ))}
-                              {p.items.length === 0 && <Typography.Text type="secondary">Không có câu.</Typography.Text>}
-                            </Card>
-                          ))}
-                        </Space>
-                      </Card>
-                    ))}
+                                );
+                              })
+                            )}
+                          </Space>
+                        </div>
+                      );
+                    })}
                   </div>
 
-                  {!done ? (
-                    <Space style={{ width: '100%', justifyContent: 'center' }}>
-                      <Button
-                        size="large"
-                        type="primary"
-                        icon={<SendOutlined />}
-                        onClick={submit}
-                        style={{
-                          borderRadius: 999,
-                          height: 46,
-                          paddingInline: 28,
-                          minWidth: 260,
-                          background: 'linear-gradient(135deg, rgba(29,143,207,0.98) 0%, rgba(46,171,226,0.98) 100%)',
-                          border: 'none',
-                          boxShadow: '0 14px 34px rgba(29,143,207,0.28)',
-                          fontWeight: 800,
-                        }}
-                      >
-                        Nộp bài
-                      </Button>
-                    </Space>
-                  ) : null}
                 </Space>
               </Card>
+
+              {/* ── Action bar: sticky bottom, ngoài Card, trong container ── */}
+              {!done && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                    padding: '14px 4px',
+                    position: 'sticky',
+                    bottom: 0,
+                    zIndex: 10,
+                  }}
+                >
+                  <Button
+                    size="large"
+                    icon={<FileSearchOutlined />}
+                    onClick={checkMissing}
+                    style={{
+                      borderRadius: 999,
+                      height: 44,
+                      paddingInline: 20,
+                      fontWeight: 600,
+                      background: 'rgba(255,255,255,0.15)',
+                      border: '1px solid rgba(255,255,255,0.30)',
+                      color: '#fff',
+                    }}
+                  >
+                    {(() => {
+                      const n = flat.filter((it) => !isAnswered(values[it.eaq.id])).length;
+                      return n > 0 ? `Kiểm tra câu thiếu (còn ${n}/${flat.length})` : 'Tất cả đã trả lời ✓';
+                    })()}
+                  </Button>
+                  <Button
+                    size="large"
+                    icon={<SendOutlined />}
+                    loading={submitting}
+                    disabled={submitting}
+                    onClick={submit}
+                    style={{
+                      borderRadius: 999,
+                      height: 44,
+                      paddingInline: 28,
+                      minWidth: 160,
+                      background: submitting ? undefined : 'linear-gradient(135deg,#ea580c 0%,#f97316 100%)',
+                      border: 'none',
+                      color: '#fff',
+                      fontWeight: 800,
+                      fontSize: 15,
+                      boxShadow: submitting ? undefined : '0 10px 28px rgba(234,88,12,0.35)',
+                    }}
+                  >
+                    Nộp bài
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         </div>

@@ -43,7 +43,7 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, swagger);
   SwaggerModule.setup('api/docs', app, document);
 
-  const port = Number(process.env.PORT) || 3000;
+  const port = Number(process.env.PORT) || 4000;
   await app.listen(port);
   console.log(`API http://localhost:${port}/api  Swagger http://localhost:${port}/api/docs`);
   if (process.env.NODE_ENV !== 'production') {

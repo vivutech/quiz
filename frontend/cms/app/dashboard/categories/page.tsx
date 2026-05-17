@@ -101,7 +101,7 @@ export default function CategoriesPage() {
       <DashboardListShell
         icon={<AppstoreOutlined />}
         title="Danh mục đào tạo"
-        description="Nhóm lớn cho chủ đề và câu hỏi. Tạo danh mục trước khi thêm chủ đề."
+        description="Nhóm lớn cho môn học và câu hỏi. Tạo danh mục trước khi thêm môn học."
         headerExtra={
           <>
             <Button icon={<ReloadOutlined />} onClick={() => load()}>

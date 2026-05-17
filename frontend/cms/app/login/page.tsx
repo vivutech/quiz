@@ -4,7 +4,7 @@ import { LockOutlined, SafetyCertificateOutlined, UserOutlined } from '@ant-desi
 import { App, Button, Card, Form, Input, Typography } from 'antd';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
-import { login, setSessionUser, setToken } from '@/lib/api';
+import { login } from '@/lib/api';
 
 /** Inner component — must be wrapped in <Suspense> because it calls useSearchParams(). */
 function LoginContent() {
@@ -17,9 +17,7 @@ function LoginContent() {
   const onFinish = async (v: { email: string; password: string }) => {
     setLoading(true);
     try {
-      const res = await login(v.email, v.password);
-      setToken(res.accessToken);
-      setSessionUser(res.user);
+      await login(v.email, v.password);
       message.success('Đăng nhập thành công');
       router.replace('/dashboard');
     } catch (e) {
@@ -50,10 +48,8 @@ function LoginContent() {
     const tryLogin = async (attempt: number) => {
       if (cancelled) return;
       try {
-        const res = await login(email, password);
+        await login(email, password);
         if (cancelled) return;
-        setToken(res.accessToken);
-        setSessionUser(res.user);
         router.replace('/dashboard');
       } catch {
         if (cancelled) return;

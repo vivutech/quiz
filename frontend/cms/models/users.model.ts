@@ -5,12 +5,14 @@ export type UserRow = {
   role: string;
   userRoles?: { role: { id: string; code: string; name: string } }[];
   status: string;
-  departmentId: string | null;
-  department: { id: string; name: string } | null;
+  courseId: string | null;
+  course: { id: string; name: string } | null;
   phone?: string | null;
   createdAt?: string;
   updatedAt?: string;
 };
 
-export type UserDept = { id: string; name: string };
+export type UserCourse = { id: string; name: string };
+/** @deprecated Use `UserCourse` */
+export type UserDept = UserCourse;
 export type UserRoleRow = { id: string; code: string; name: string };

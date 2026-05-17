@@ -11,7 +11,7 @@ export interface LeaderboardEntry {
   rank: number;
   userId: string;
   fullName: string;
-  departmentName: string | null;
+  courseName: string | null;
   avatarUrl?: string | null;
   /** Tuỳ scope — điểm thi / điểm tổng / điểm cuộc thi */
   score: number;
@@ -62,14 +62,14 @@ export class LeaderboardsService {
    * Công thức: completedAttempts * 10 + avgScore * 20 + correctRate * 100
    *
    * @param period  '7d' | '30d' | 'all'
-   * @param departmentId  lọc theo đơn vị (null = tất cả)
+   * @param courseId  lọc theo khoá học (null = tất cả)
    * @param limit   top-N
    * @param userId  id người dùng hiện tại (để tính isMe & me entry)
    */
   async getOverall(
     userId: string,
     period: Period,
-    departmentId: string | null,
+    courseId: string | null,
     limit: number,
   ): Promise<LeaderboardResult> {
     const since = this.periodToDate(period);
@@ -80,7 +80,7 @@ export class LeaderboardsService {
         status: ExamAttemptStatus.COMPLETED,
         isPreview: false, // exclude teacher preview attempts
         ...(since ? { endTime: { gte: since } } : {}),
-        ...(departmentId ? { departmentIdAtAttempt: departmentId } : {}),
+        ...(courseId ? { courseIdAtAttempt: courseId } : {}),
         // Chỉ đề ngoài cuộc thi (contestId = null)
         exam: { contestId: null },
       },
@@ -88,8 +88,8 @@ export class LeaderboardsService {
         userId: true,
         totalScore: true,
         endTime: true,
-        departmentIdAtAttempt: true,
-        user: { select: { fullName: true, department: { select: { name: true } } } },
+        courseIdAtAttempt: true,
+        user: { select: { fullName: true, course: { select: { name: true } } } },
         attemptDetails: { select: { isCorrect: true } },
         examAttemptQuestions: { select: { points: true } },
       },
@@ -98,7 +98,7 @@ export class LeaderboardsService {
     // Gom nhóm theo userId
     const map = new Map<string, {
       fullName: string;
-      departmentName: string | null;
+      courseName: string | null;
       totalScore: number;
       completedAttempts: number;
       totalCorrect: number;
@@ -114,7 +114,7 @@ export class LeaderboardsService {
       if (!existing) {
         map.set(a.userId, {
           fullName: a.user.fullName,
-          departmentName: a.user.department?.name ?? null,
+          courseName: a.user.course?.name ?? null,
           totalScore: score,
           completedAttempts: 1,
           totalCorrect: correct,
@@ -136,7 +136,7 @@ export class LeaderboardsService {
       return {
         userId: uid,
         fullName: v.fullName,
-        departmentName: v.departmentName,
+        courseName: v.courseName,
         score: Math.round(composite * 100) / 100,
         completedAttempts: v.completedAttempts,
         correctRate: Math.round(correctRate * 10) / 10,
@@ -151,7 +151,7 @@ export class LeaderboardsService {
       rank,
       userId: entry.userId,
       fullName: entry.fullName,
-      departmentName: entry.departmentName,
+      courseName: entry.courseName,
       score: entry.score,
       completedAttempts: entry.completedAttempts,
       correctRate: entry.correctRate,
@@ -168,7 +168,7 @@ export class LeaderboardsService {
   async getByExam(
     userId: string,
     examId: string,
-    departmentId: string | null,
+    courseId: string | null,
     limit: number,
   ): Promise<LeaderboardResult> {
     // Kiểm tra exam tồn tại và là public (contestId = null)
@@ -182,15 +182,15 @@ export class LeaderboardsService {
         examId,
         status: ExamAttemptStatus.COMPLETED,
         isPreview: false,
-        ...(departmentId ? { departmentIdAtAttempt: departmentId } : {}),
+        ...(courseId ? { courseIdAtAttempt: courseId } : {}),
       },
       select: {
         userId: true,
         totalScore: true,
         startTime: true,
         endTime: true,
-        departmentIdAtAttempt: true,
-        user: { select: { fullName: true, department: { select: { name: true } } } },
+        courseIdAtAttempt: true,
+        user: { select: { fullName: true, course: { select: { name: true } } } },
         attemptDetails: { select: { isCorrect: true } },
       },
       orderBy: [{ totalScore: 'desc' }, { endTime: 'asc' }],
@@ -214,7 +214,7 @@ export class LeaderboardsService {
       return {
         userId: a.userId,
         fullName: a.user.fullName,
-        departmentName: a.user.department?.name ?? null,
+        courseName: a.user.course?.name ?? null,
         score: Number(a.totalScore ?? 0),
         correctRate: Math.round(correctRate * 10) / 10,
         durationSeconds,
@@ -230,7 +230,7 @@ export class LeaderboardsService {
       rank,
       userId: entry.userId,
       fullName: entry.fullName,
-      departmentName: entry.departmentName,
+      courseName: entry.courseName,
       score: entry.score,
       correctRate: entry.correctRate,
       durationSeconds: entry.durationSeconds,
@@ -291,7 +291,7 @@ export class LeaderboardsService {
         totalScore: true,
         startTime: true,
         endTime: true,
-        user: { select: { fullName: true, department: { select: { name: true } } } },
+        user: { select: { fullName: true, course: { select: { name: true } } } },
       },
       orderBy: [{ totalScore: 'desc' }, { endTime: 'asc' }],
     });
@@ -307,7 +307,7 @@ export class LeaderboardsService {
     let scored = Array.from(bestMap.values()).map((a) => ({
       userId: a.userId,
       fullName: a.user.fullName,
-      departmentName: a.user.department?.name ?? null,
+      courseName: a.user.course?.name ?? null,
       score: Number(a.totalScore ?? 0),
       durationSeconds: a.endTime
         ? Math.floor((a.endTime.getTime() - a.startTime.getTime()) / 1000)
@@ -336,7 +336,7 @@ export class LeaderboardsService {
         rank,
         userId: entry.userId,
         fullName: entry.fullName,
-        departmentName: entry.departmentName,
+        courseName: entry.courseName,
         score: entry.score,
         durationSeconds: entry.durationSeconds,
         isMe: entry.userId === userId,
