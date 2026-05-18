@@ -86,7 +86,7 @@ export class PracticeSessionsService {
     const page = Math.max(1, args.page ?? 1);
     const limit = Math.min(100, Math.max(1, args.limit ?? 20));
 
-    // �� filter qua chapter.subjectId thay vì denormalized topicId
+    // �� filter qua chapter.subjectId thay vì denormalized topicId
     const where: Prisma.QuestionWhereInput = {};
     if (args.subjectIds?.length) where.chapter = { subjectId: { in: args.subjectIds } };
     if (args.difficulty) where.difficulty = args.difficulty;
@@ -107,7 +107,7 @@ export class PracticeSessionsService {
           difficulty: true,
           content: true,
           options: true,  // OK to show, just not correctAnswer
-          // �� subject qua chapter chain
+          // �� subject qua chapter chain
           chapter: {
             select: {
               subject: { select: { id: true, name: true, category: { select: { id: true, name: true } } } },
@@ -122,7 +122,7 @@ export class PracticeSessionsService {
       page,
       limit,
       hasMore: page * limit < total,
-      // �� flatten chapter.subject → top-level `subject` cho FE
+      // �� flatten chapter.subject → top-level `subject` cho FE
       items: items.map((q: any) => ({
         ...q,
         subject: q.chapter?.subject ?? null,
@@ -319,7 +319,7 @@ export class PracticeSessionsService {
    * Chỉ trả các topic có ít nhất 1 câu hỏi.
    */
   async listTopicsForLearner() {
-    // �� count questions qua chapter chain. Aggregate trong app layer
+    // �� count questions qua chapter chain. Aggregate trong app layer
     // vì Prisma `_count: { questions }` không còn (relation đã xoá khi drop topicId).
     const cats = await this.prisma.category.findMany({
       orderBy: { name: 'asc' },
@@ -354,7 +354,15 @@ export class PracticeSessionsService {
 
   // ── A. Tạo phiên ──────────────────────────────────────────────────────────
 
-  /** Tạo phiên ôn luyện theo chủ đề (mode=TOPIC). */
+  /**
+   * Tạo phiên ôn luyện theo chủ đề (mode=TOPIC).
+   *
+   * P-A: support 2 shapes input —
+   *   1. `subjectAllocations` (mới, FE 2026+): per-subject percentage, mỗi bucket
+   *      pick độc lập theo % × total. Cho phép user chia 60% Toán + 40% Lý chẳng hạn.
+   *   2. `subjectIds` + `chapterIds` (legacy): 1 bucket duy nhất, 100% tổng câu.
+   *      Wrap thành 1 allocation với percentage=100 để dùng chung code path.
+   */
   async createTopicSession(userId: string, dto: CreateTopicSessionDto) {
     const mix = dto.difficultyMix ?? DEFAULT_DIFFICULTY_MIX;
     const sumPct = mix.EASY + mix.MEDIUM + mix.HARD;
@@ -364,41 +372,126 @@ export class PracticeSessionsService {
       );
     }
 
-    // Verify topics exist
-    const topicCount = await this.prisma.subject.count({
-      where: { id: { in: dto.subjectIds } },
-    });
-    if (topicCount !== dto.subjectIds.length) {
-      throw new BadRequestException('Một hoặc nhiều chủ đề không tồn tại.');
-    }
-
-    // Generate question set — chapterIds override subjectIds nếu có (DEC-13)
-    const questions = await this.pickQuestions({
-      subjectIds: dto.subjectIds,
-      chapterIds: dto.chapterIds,
-      mix,
-      total: dto.totalQuestions,
-    });
-
-    if (questions.length === 0) {
+    // Normalize input → array of allocations (mỗi cái có subjectId, chapterIds?, percentage).
+    type Allocation = { subjectId: string; chapterIds: string[]; percentage: number };
+    let allocations: Allocation[];
+    if (dto.subjectAllocations && dto.subjectAllocations.length > 0) {
+      const allocSum = dto.subjectAllocations.reduce((s, a) => s + a.percentage, 0);
+      if (allocSum !== 100) {
+        throw new BadRequestException(
+          `Tổng % phân bổ theo môn phải = 100% (hiện: ${allocSum}%)`,
+        );
+      }
+      allocations = dto.subjectAllocations.map((a) => ({
+        subjectId: a.subjectId,
+        chapterIds: a.chapterIds ?? [],
+        percentage: a.percentage,
+      }));
+    } else if (dto.subjectIds && dto.subjectIds.length > 0) {
+      // Legacy fallback — 1 bucket 100%. chapterIds là flat list áp cho cả bucket.
+      allocations = [
+        {
+          subjectId: '__legacy_multi__', // placeholder, không dùng để filter
+          chapterIds: dto.chapterIds ?? [],
+          percentage: 100,
+        },
+      ];
+    } else {
       throw new BadRequestException(
-        'Không có câu hỏi phù hợp với chủ đề + cấu hình. Hãy chọn chủ đề khác hoặc giảm số câu.',
+        'Phải có subjectAllocations (mới) hoặc subjectIds (legacy).',
       );
     }
 
-    // Create session + questions in transaction
+    // Verify subjects exist
+    const allSubjectIds =
+      dto.subjectAllocations && dto.subjectAllocations.length > 0
+        ? dto.subjectAllocations.map((a) => a.subjectId)
+        : (dto.subjectIds ?? []);
+    const subjectCount = await this.prisma.subject.count({
+      where: { id: { in: allSubjectIds } },
+    });
+    if (subjectCount !== allSubjectIds.length) {
+      throw new BadRequestException('Một hoặc nhiều môn học không tồn tại.');
+    }
+
+    // Pick questions cho từng allocation, dồn lại.
+    // Mỗi allocation đảm bảo ít nhất 1 câu (nếu percentage > 0).
+    // Rounding: ceil cho allocation đầu, floor cho phần còn lại; patch sum cuối.
+    const total = dto.totalQuestions;
+    const allocCounts: number[] = allocations.map((a) =>
+      Math.max(1, Math.round((a.percentage / 100) * total)),
+    );
+    // Patch rounding: nếu tổng vượt total → trim từ allocation cuối; thiếu → bù allocation đầu.
+    let sumAlloc = allocCounts.reduce((s, n) => s + n, 0);
+    while (sumAlloc > total) {
+      for (let i = allocCounts.length - 1; i >= 0 && sumAlloc > total; i--) {
+        if (allocCounts[i] > 1) {
+          allocCounts[i]--;
+          sumAlloc--;
+        }
+      }
+      // Failsafe — nếu mỗi alloc đã 1, vẫn vượt total (vd 10 môn, total 5)
+      if (allocCounts.every((c) => c <= 1)) break;
+    }
+    while (sumAlloc < total) {
+      allocCounts[0]++;
+      sumAlloc++;
+    }
+
+    const allQuestions: QuestionWithChapter[] = [];
+    const usedIds = new Set<string>();
+    for (let i = 0; i < allocations.length; i++) {
+      const a = allocations[i];
+      const need = allocCounts[i];
+      if (need <= 0) continue;
+      // pickQuestions accept legacy shape (subjectIds[] | chapterIds[]). Convert.
+      const isLegacy = a.subjectId === '__legacy_multi__';
+      const args = isLegacy
+        ? {
+            subjectIds: dto.subjectIds ?? [],
+            chapterIds: a.chapterIds.length > 0 ? a.chapterIds : undefined,
+            mix,
+            total: need,
+          }
+        : {
+            subjectIds: [a.subjectId],
+            chapterIds: a.chapterIds.length > 0 ? a.chapterIds : undefined,
+            mix,
+            total: need,
+          };
+      const picked = await this.pickQuestions(args);
+      for (const q of picked) {
+        if (!usedIds.has(q.id)) {
+          allQuestions.push(q);
+          usedIds.add(q.id);
+        }
+      }
+    }
+
+    if (allQuestions.length === 0) {
+      throw new BadRequestException(
+        'Không có câu hỏi phù hợp với cấu hình. Hãy chọn môn/chương khác hoặc giảm số câu.',
+      );
+    }
+
+    // Snapshot subject list + chapter list để lưu metadata phiên.
+    const finalSubjectIds = Array.from(new Set(allSubjectIds));
+    const finalChapterIds = Array.from(
+      new Set(allocations.flatMap((a) => a.chapterIds)),
+    );
+
     const session = await this.prisma.practiceSession.create({
       data: {
         userId,
         mode: PracticeMode.TOPIC,
-        subjectIds: dto.subjectIds,
-        chapterIds: dto.chapterIds ?? [],
+        subjectIds: finalSubjectIds,
+        chapterIds: finalChapterIds,
         difficultyMix: mix as unknown as Prisma.InputJsonValue,
         timeLimitMins: dto.timeLimitMins ?? null,
         revealAnswers: dto.revealAnswers ?? true,
-        totalQuestions: questions.length,
+        totalQuestions: allQuestions.length,
         questions: {
-          create: questions.map((q, idx) => ({
+          create: allQuestions.map((q, idx) => ({
             questionId: q.id,
             position: idx,
             questionSnapshot: buildSnapshot(q),

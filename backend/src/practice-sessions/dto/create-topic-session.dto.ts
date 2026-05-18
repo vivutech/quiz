@@ -35,25 +35,76 @@ export class DifficultyMixDto {
   HARD!: number;
 }
 
-/** Tạo phiên ôn luyện theo 1 hoặc nhiều chủ đề. */
-export class CreateTopicSessionDto {
-  @ApiProperty({
+/**
+ * 1 allocation = 1 môn + (optional) danh sách chương + tỉ lệ % câu phân bổ.
+ * Nếu chapterIds rỗng → lấy từ tất cả chương của môn đó.
+ */
+export class SubjectAllocationDto {
+  @ApiProperty({ description: 'Subject UUID' })
+  @IsUUID('4')
+  subjectId!: string;
+
+  @ApiPropertyOptional({
     type: [String],
-    description: 'Danh sách Subject UUID (1–5 môn học)',
+    description: 'Chapter UUIDs trong môn này (optional, empty = cả môn)',
   })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsUUID('4', { each: true })
+  chapterIds?: string[];
+
+  @ApiProperty({
+    minimum: 1,
+    maximum: 100,
+    description: '% câu phân bổ cho môn này (sum tất cả allocations phải = 100)',
+  })
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  percentage!: number;
+}
+
+/** Tạo phiên ôn luyện theo 1 hoặc nhiều môn học. */
+export class CreateTopicSessionDto {
+  /**
+   * P-A: Multi-subject allocations với percentage per subject.
+   * Recommended cho FE mới (sum percentage = 100).
+   * Nếu rỗng → fallback legacy subjectIds/chapterIds (1 allocation 100%).
+   */
+  @ApiPropertyOptional({
+    type: [SubjectAllocationDto],
+    description: 'Multi-subject allocations với percentage. Recommended cho FE 2026+.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(5)
+  @ValidateNested({ each: true })
+  @Type(() => SubjectAllocationDto)
+  subjectAllocations?: SubjectAllocationDto[];
+
+  /**
+   * Legacy single-bucket: subjectIds (1-5 môn, chia đều). Giữ cho FE cũ
+   * + scripts. Bỏ qua nếu subjectAllocations có.
+   */
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Legacy: Danh sách Subject UUID (1-5). Bỏ qua nếu subjectAllocations có.',
+  })
+  @IsOptional()
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(5)
   @IsUUID('4', { each: true })
-  subjectIds!: string[];
+  subjectIds?: string[];
 
   /**
-   * (Tuỳ chọn) Danh sách Chapter UUID. Nếu có giá trị, override `subjectIds` —
-   * pool câu hỏi sẽ chỉ lấy từ các chapter này (DEC-13).
+   * Legacy: chapter override flat list. Bỏ qua nếu subjectAllocations có.
    */
   @ApiPropertyOptional({
     type: [String],
-    description: 'Danh sách Chapter UUID (tuỳ chọn). Nếu có, override subjectIds.',
+    description: 'Legacy: Chapter UUID flat. Bỏ qua nếu subjectAllocations có.',
   })
   @IsOptional()
   @IsArray()
