@@ -199,23 +199,27 @@ export class MeService {
     });
 
     // Lookup lượt thi đã làm cho các examId này.
+    // Fix R3: examIds rỗng → query với `in: []` thay vì `['__none__']` (fail UUID cast).
+    // Hoặc skip query luôn để tiết kiệm 1 round-trip.
     const examIds = assignments.map((a) => a.examId);
-    const attempts = await this.prisma.examAttempt.findMany({
-      where: {
-        userId,
-        examId: { in: examIds.length ? examIds : ['__none__'] },
-        status: { in: ['COMPLETED', 'PENDING_GRADING'] },
-        isPreview: false,
-      },
-      select: {
-        id: true,
-        examId: true,
-        endTime: true,
-        totalScore: true,
-        status: true,
-      },
-      orderBy: { endTime: 'desc' },
-    });
+    const attempts = examIds.length
+      ? await this.prisma.examAttempt.findMany({
+          where: {
+            userId,
+            examId: { in: examIds },
+            status: { in: ['COMPLETED', 'PENDING_GRADING'] },
+            isPreview: false,
+          },
+          select: {
+            id: true,
+            examId: true,
+            endTime: true,
+            totalScore: true,
+            status: true,
+          },
+          orderBy: { endTime: 'desc' },
+        })
+      : [];
     const lastByExam = new Map<string, (typeof attempts)[number]>();
     for (const a of attempts) {
       if (!lastByExam.has(a.examId)) lastByExam.set(a.examId, a);

@@ -180,9 +180,9 @@ export function CourseContentManager({ courseId }: { courseId: string }) {
         note: v.note || undefined,
       };
       if (aDrawer.editing) {
-        const { examId: _e, type: _t, ...patch } = payload;
-        void _e;
-        void _t;
+        // PATCH không cần examId/type (immutable sau create) — strip out.
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { examId, type, ...patch } = payload;
         await apiFetch(`/courses/${courseId}/assignments/${aDrawer.editing.id}`, {
           method: 'PATCH',
           body: JSON.stringify(patch),
@@ -250,8 +250,9 @@ export function CourseContentManager({ courseId }: { courseId: string }) {
         offsetEndDays: v.offsetEndDays ?? undefined,
       };
       if (wDrawer.editing) {
-        const { weekNumber: _w, ...patch } = payload;
-        void _w;
+        // PATCH không cần weekNumber (immutable — strip out).
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { weekNumber, ...patch } = payload;
         await apiFetch(`/courses/${courseId}/weekly-plans/${wDrawer.editing.id}`, {
           method: 'PATCH',
           body: JSON.stringify(patch),
