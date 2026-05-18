@@ -133,6 +133,40 @@ export class UsersController {
     return this.storage.getPresignedPutUrl(`avatars/${userId}`, contentType, 900);
   }
 
+  // ── M2-5: Student-facing aggregation (course/class/feed/assignments) ──
+
+  @Get('me/courses')
+  @ApiOperation({ summary: 'Danh sách khoá học HV đang theo' })
+  myCourses(@CurrentUser('id') userId: string) {
+    return this.users.listMyCourses(userId);
+  }
+
+  @Get('me/classes')
+  @ApiOperation({ summary: 'Danh sách lớp của HV (array để mở rộng tương lai)' })
+  myClasses(@CurrentUser('id') userId: string) {
+    return this.users.listMyClasses(userId);
+  }
+
+  @Get('me/class-feed')
+  @ApiOperation({
+    summary:
+      'Hero data: tuần hiện tại + 3 assignments sắp đến hạn + 1 mock sắp diễn ra',
+  })
+  myClassFeed(@CurrentUser('id') userId: string) {
+    return this.users.getMyClassFeed(userId);
+  }
+
+  @Get('me/assignments')
+  @ApiOperation({
+    summary: 'Bài giao của HV với computed status (upcoming/overdue/done)',
+  })
+  myAssignments(
+    @CurrentUser('id') userId: string,
+    @Query('status') status?: 'upcoming' | 'overdue' | 'done',
+  ) {
+    return this.users.listMyAssignments(userId, status);
+  }
+
   // ── Admin endpoints ────────────────────────────────────────────────────────
 
   @Get()
