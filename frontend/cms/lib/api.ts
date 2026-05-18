@@ -15,7 +15,12 @@ function apiBaseUrl(): string {
 function decodeJwt<T>(token: string): T | null {
   try {
     const base64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-    const json = atob(base64);
+    // atob() trả binary string (mỗi char = 1 byte). JSON.parse mặc định
+    // đọc các byte này như Latin-1 → Vietnamese "Học" UTF-8 (E1 BB 8D)
+    // hiện ra mojibake "Há»". Fix: decode UTF-8 đúng cách qua TextDecoder.
+    const binary = atob(base64);
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    const json = new TextDecoder('utf-8').decode(bytes);
     return JSON.parse(json) as T;
   } catch {
     return null;
