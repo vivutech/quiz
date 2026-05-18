@@ -16,18 +16,17 @@
 import {
   CloseOutlined,
   PlayCircleOutlined,
-  SearchOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
 import {
   Alert,
   Button,
   Card,
-  Checkbox,
   Col,
   Input,
   InputNumber,
   Row,
+  Select,
   Slider,
   Space,
   Spin,
@@ -44,14 +43,10 @@ import {
   PageHero,
   PageShell,
 } from '@/components/learn/shell';
-import {
-  CategoryChipBar,
-  type ChipKey,
-} from '@/components/learn/practice/CategoryChipBar';
-import {
-  SubjectGrid,
-  type SubjectGridItem,
-} from '@/components/learn/practice/SubjectGrid';
+// FIX-3: CategoryChipBar + SubjectGrid retired — replaced by 2 AntD Select
+// in main render. Type aliases kept for gridItems memo + selectedChip state.
+import type { ChipKey } from '@/components/learn/practice/CategoryChipBar';
+import type { SubjectGridItem } from '@/components/learn/practice/SubjectGrid';
 
 const { Text } = Typography;
 const ACCENT = '#1d8fcf';
@@ -130,13 +125,11 @@ export default function PracticeSetupPage() {
   const [followedTopicIds, setFollowedTopicIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
-  // FIX-2: Bỏ chip 'ALL' để tránh "ma trận môn" (100+ card cùng lúc).
-  // Default sẽ tính sau khi load (FOLLOWED nếu có, else category đầu tiên).
-  // Tạm khởi tạo bằng empty string — overwrite trong useEffect.
+  // FIX-3: selectedChip vẫn dùng để filter dropdown options của Subject Select.
+  // Default = empty string (Tất cả) — user có thể chọn category trong Select #1
+  // để hẹp lại options của Select #2. Khác FIX-2: không còn ô search riêng (Select
+  // showSearch native handle filter), không còn chip bar.
   const [selectedChip, setSelectedChip] = useState<ChipKey>('');
-  // Search query xuyên category — khi có giá trị, override chip filter và
-  // hiển thị mọi môn match theo tên (case-insensitive, không phụ thuộc dấu).
-  const [search, setSearch] = useState('');
 
   // Subject groups: mỗi item = 1 môn + chapters + %. Khởi tạo rỗng — picker
   // bên trên thêm vào.
@@ -261,28 +254,21 @@ export default function PracticeSetupPage() {
   }, [categories]);
 
   /**
-   * Items hiển thị trong SubjectGrid theo chip đang chọn.
+   * Subject options cho Subject Select dropdown.
    *
-   * FIX-2 priority logic:
-   *   1. Search query (≥ 1 ký tự sau trim) → override chip, match cross-category
-   *      bằng tên môn (lowercase + strip dấu để search "phan tich" vẫn tìm
-   *      "Phân tích Báo cáo Tài chính").
-   *   2. Chip 'FOLLOWED' → chỉ subject user follow
-   *   3. Chip = categoryId → chỉ subject của category đó
+   * FIX-3 logic:
+   *   - Empty selectedChip (default) → trả về tất cả subject của mọi category
+   *     (Subject Select tự handle search filter via showSearch + filterOption).
+   *   - selectedChip = 'FOLLOWED' → chỉ subject user follow
+   *   - selectedChip = categoryId → chỉ subject của category đó
    */
   const gridItems: SubjectGridItem[] = useMemo(() => {
     const out: SubjectGridItem[] = [];
-    const q = normalizeSearch(search);
-    const useSearch = q.length > 0;
     for (const cat of categories) {
       for (const t of cat.topics ?? []) {
         const followed = followedTopicIds.has(t.id);
-        if (useSearch) {
-          if (!normalizeSearch(t.name).includes(q)) continue;
-        } else {
-          if (selectedChip === 'FOLLOWED' && !followed) continue;
-          if (selectedChip !== 'FOLLOWED' && cat.id !== selectedChip) continue;
-        }
+        if (selectedChip === 'FOLLOWED' && !followed) continue;
+        if (selectedChip && selectedChip !== 'FOLLOWED' && cat.id !== selectedChip) continue;
         out.push({
           id: t.id,
           name: t.name,
@@ -293,25 +279,13 @@ export default function PracticeSetupPage() {
       }
     }
     return out;
-  }, [categories, followedTopicIds, selectedChip, search]);
+  }, [categories, followedTopicIds, selectedChip]);
 
   const selectedSubjectIdSet = useMemo(() => new Set(groups.map((g) => g.subjectId)), [groups]);
 
-  /** Khi chip là 1 category cụ thể — tính số môn còn thêm được từ category đó. */
-  const bulkAddInfo = useMemo(() => {
-    // Disabled khi đang search (cross-category), khi chip = FOLLOWED, hoặc chip rỗng (init).
-    if (search.trim() || !selectedChip || selectedChip === 'FOLLOWED') return null;
-    const cat = categories.find((c) => c.id === selectedChip);
-    if (!cat) return null;
-    const addable = (cat.topics ?? []).filter(
-      (t) => (t.questionCount ?? 0) > 0 && !selectedSubjectIdSet.has(t.id),
-    );
-    if (addable.length === 0) return null;
-    const slots = MAX_SUBJECTS - groups.length;
-    const willAdd = Math.min(slots, addable.length);
-    if (willAdd <= 0) return null;
-    return { willAdd, total: addable.length, exceeds: addable.length > slots };
-  }, [selectedChip, categories, selectedSubjectIdSet, groups.length]);
+  // FIX-3: bulkAddInfo / handleBulkAddCategory retired — bulk "+ Chọn cả danh
+  // mục" giờ đã có ở trang `/learn/practice/c/[slug]` (drill-down rõ ràng hơn).
+  // User vào setup thường chỉ pick 1-3 môn cụ thể, không cần bulk.
 
   const sumDiffPct = difficultyMix.EASY + difficultyMix.MEDIUM + difficultyMix.HARD;
   const sumAllocPct = groups.reduce((s, g) => s + g.percentage, 0);
@@ -338,31 +312,8 @@ export default function PracticeSetupPage() {
     });
   }, []);
 
-  const handleBulkAddCategory = useCallback(() => {
-    // Bulk-add chỉ hợp lệ khi đang ở 1 category cụ thể (không phải FOLLOWED / init rỗng).
-    if (!selectedChip || selectedChip === 'FOLLOWED') return;
-    const cat = categories.find((c) => c.id === selectedChip);
-    if (!cat) return;
-    setGroups((prev) => {
-      const existing = new Set(prev.map((g) => g.subjectId));
-      const candidates = (cat.topics ?? []).filter(
-        (t) => (t.questionCount ?? 0) > 0 && !existing.has(t.id),
-      );
-      const slots = MAX_SUBJECTS - prev.length;
-      if (slots <= 0 || candidates.length === 0) return prev;
-      const toAdd = candidates.slice(0, slots);
-      const total = prev.length + toAdd.length;
-      const even = evenSplit(total);
-      return [
-        ...prev.map((g, i) => ({ ...g, percentage: even[i] })),
-        ...toAdd.map((t, i) => ({
-          subjectId: t.id,
-          chapterIds: [] as string[],
-          percentage: even[prev.length + i],
-        })),
-      ];
-    });
-  }, [selectedChip, categories]);
+  // FIX-3: handleBulkAddCategory retired — bulk "+ Chọn cả danh mục" giờ user
+  // có thể làm ở /learn/practice/c/[slug] (drill-down rõ ràng hơn).
 
   const handleChapterChange = (idx: number, chapterIds: string[]) => {
     setGroups((prev) => prev.map((g, i) => (i === idx ? { ...g, chapterIds } : g)));
@@ -453,19 +404,6 @@ export default function PracticeSetupPage() {
   const maxReached = groups.length >= MAX_SUBJECTS;
   const noCategories = chipCategories.length === 0;
 
-  let gridEmptyMessage: string | undefined;
-  if (selectedChip === 'FOLLOWED' && followedTopicIds.size === 0) {
-    gridEmptyMessage = 'Bạn chưa theo dõi môn học nào. Chọn 1 danh mục bên dưới hoặc dùng ô tìm kiếm.';
-  } else if (gridItems.length === 0) {
-    gridEmptyMessage = 'Danh mục này chưa có môn học có câu hỏi.';
-  }
-
-  const bulkAddLabel = bulkAddInfo
-    ? bulkAddInfo.exceeds
-      ? `+ Thêm ${bulkAddInfo.willAdd} môn (còn ${bulkAddInfo.total - bulkAddInfo.willAdd} sẽ không thêm)`
-      : `+ Chọn cả danh mục này (${bulkAddInfo.willAdd} môn)`
-    : null;
-
   return (
     <PageShell>
       <PageHero
@@ -478,7 +416,13 @@ export default function PracticeSetupPage() {
 
       {err && <Alert type="error" showIcon message={err} closable onClose={() => setErr(null)} style={{ marginBottom: 16 }} />}
 
-      {/* Step 1: Picker theo Danh mục + Môn học */}
+      {/* FIX-3: Step 1 redesign — 2 Select + per-subject blocks.
+          - Bỏ chip bar (scroll ngang) + grid 100+ môn.
+          - Category Select: combobox showSearch, filter dropdown của Subject Select.
+          - Subject Select: combobox showSearch (strip Vietnamese diacritics), pick →
+            add ngay vào groups, reset input.
+          - Per-subject block: chapter multi-select + % InputNumber + nút X.
+          - % allocation inline (bỏ Step 3 cũ). Sum validation hiển thị dưới cùng. */}
       <Card
         title={`1. Chọn môn học (${groups.length}/${MAX_SUBJECTS})`}
         extra={
@@ -500,63 +444,109 @@ export default function PracticeSetupPage() {
           />
         ) : (
           <>
-            {/* FIX-2: Search input phía trên — cho phép tìm môn xuyên category
-                bằng tên (strip Vietnamese diacritics). Khi có query, chip filter
-                bị override để hiện kết quả match từ mọi category. */}
-            <Input
-              allowClear
-              prefix={<SearchOutlined />}
-              placeholder="Tìm môn học theo tên… (vd: phan tich, bao hiem nhan tho)"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              style={{ marginBottom: 10, borderRadius: 10 }}
-              size="large"
-            />
-            {/* Chip bar chỉ render khi không search — tránh visual conflict. */}
-            {!search.trim() && (
-              <CategoryChipBar
-                categories={chipCategories}
-                followedCount={followedTopicIds.size}
-                selected={selectedChip}
-                onSelect={setSelectedChip}
-              />
-            )}
-            <SubjectGrid
-              items={gridItems}
-              selectedIds={selectedSubjectIdSet}
-              maxReached={maxReached}
-              bulkAddLabel={bulkAddLabel}
-              bulkAddDisabled={maxReached}
-              onPick={handlePickSubject}
-              onBulkAdd={handleBulkAddCategory}
-              emptyMessage={
-                search.trim() && gridItems.length === 0
-                  ? `Không tìm thấy môn nào khớp "${search.trim()}"`
-                  : gridEmptyMessage
-              }
-            />
+            {/* 2 Selects ngang nhau trên desktop, stacked trên mobile */}
+            <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
+              <Col xs={24} md={10}>
+                <Text style={{ fontSize: 12, color: 'var(--ink-500)', display: 'block', marginBottom: 6 }}>
+                  Lọc theo danh mục
+                </Text>
+                <Select
+                  showSearch
+                  allowClear
+                  size="large"
+                  placeholder="Tất cả danh mục"
+                  style={{ width: '100%' }}
+                  value={selectedChip || undefined}
+                  onChange={(v) => setSelectedChip(v ?? '')}
+                  optionFilterProp="label"
+                  options={[
+                    ...(followedTopicIds.size > 0
+                      ? [{ value: 'FOLLOWED', label: `⭐ Đang theo dõi (${followedTopicIds.size})` }]
+                      : []),
+                    ...chipCategories.map((c) => ({
+                      value: c.id,
+                      label: `${c.name} (${c.questionCount} câu)`,
+                    })),
+                  ]}
+                />
+              </Col>
+              <Col xs={24} md={14}>
+                <Text style={{ fontSize: 12, color: 'var(--ink-500)', display: 'block', marginBottom: 6 }}>
+                  Thêm môn học
+                </Text>
+                <Select
+                  showSearch
+                  size="large"
+                  placeholder={
+                    maxReached
+                      ? `Đã đủ ${MAX_SUBJECTS} môn — xoá bớt để thêm`
+                      : 'Tìm & chọn môn học (gõ tên không dấu cũng được)…'
+                  }
+                  style={{ width: '100%' }}
+                  value={null}
+                  disabled={maxReached}
+                  filterOption={(input, option) => {
+                    if (!option) return false;
+                    const q = normalizeSearch(input);
+                    return normalizeSearch(String(option.label ?? '')).includes(q);
+                  }}
+                  onChange={(subjectId: string | undefined) => {
+                    if (subjectId) handlePickSubject(subjectId);
+                  }}
+                  options={gridItems.map((s) => ({
+                    value: s.id,
+                    label: `${s.name} — ${s.categoryName}${s.followed ? ' ⭐' : ''} (${s.questionCount} câu)`,
+                    disabled: selectedSubjectIdSet.has(s.id) || s.questionCount === 0,
+                  }))}
+                  notFoundContent={
+                    <Text type="secondary" style={{ fontSize: 13 }}>
+                      Không tìm thấy môn nào khớp.
+                    </Text>
+                  }
+                />
+              </Col>
+            </Row>
           </>
         )}
 
         {groups.length > 0 && (
-          <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px dashed #e2e8f0' }}>
-            <Text strong style={{ fontSize: 13, color: 'var(--ink-700)', display: 'block', marginBottom: 10 }}>
-              Môn đã chọn — tinh chỉnh chương ôn:
-            </Text>
-            <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <div style={{ marginTop: 8 }}>
+            <Space direction="vertical" size={10} style={{ width: '100%' }}>
               {groups.map((group, idx) => (
-                <SubjectGroupCard
+                <SubjectBlock
                   key={group.subjectId}
                   index={idx}
                   group={group}
+                  totalQuestions={totalQuestions}
                   subjectName={subjectNameById.get(group.subjectId) ?? '—'}
                   chapters={chaptersBySubject[group.subjectId]}
                   loading={chaptersLoading.has(group.subjectId)}
+                  showAllocation={groups.length >= 2}
                   onChapterChange={(cids) => handleChapterChange(idx, cids)}
+                  onPercentChange={(p) => adjustAllocation(idx, p)}
                   onRemove={() => removeGroup(idx)}
                 />
               ))}
             </Space>
+            {/* Inline sum validation — only when ≥ 2 subjects */}
+            {groups.length >= 2 && (
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: '8px 12px',
+                  background: sumAllocPct === 100 ? '#f0fdf4' : '#fef2f2',
+                  border: `1px solid ${sumAllocPct === 100 ? '#bbf7d0' : '#fecaca'}`,
+                  borderRadius: 8,
+                  fontSize: 13,
+                  textAlign: 'center',
+                }}
+              >
+                <Text type={sumAllocPct === 100 ? 'success' : 'danger'}>
+                  Tổng tỷ lệ: <strong>{sumAllocPct}%</strong>{' '}
+                  {sumAllocPct === 100 ? '✓' : '— phải bằng 100% để tạo phiên'}
+                </Text>
+              </div>
+            )}
           </div>
         )}
       </Card>
@@ -587,49 +577,11 @@ export default function PracticeSetupPage() {
         </div>
       </Card>
 
-      {/* Step 3 (chỉ hiện ≥ 2 môn): Phân bổ câu theo môn */}
-      {showAllocStep && (
-        <Card
-          title={`3. Phân bổ câu theo môn (${groups.length} môn)`}
-          style={{ borderRadius: 16, marginBottom: 16 }}
-        >
-          <Text type="secondary" style={{ fontSize: 13, display: 'block', marginBottom: 12 }}>
-            Mặc định chia đều. Kéo slider để điều chỉnh — tổng phải = 100%.
-          </Text>
-          <Space direction="vertical" size={10} style={{ width: '100%' }}>
-            {groups.map((group, idx) => {
-              const name = subjectNameById.get(group.subjectId) ?? '—';
-              const previewCount = Math.max(1, Math.round((group.percentage / 100) * totalQuestions));
-              return (
-                <div key={group.subjectId} style={{ display: 'grid', gridTemplateColumns: '1fr 80px 60px', gap: 12, alignItems: 'center' }}>
-                  <Text strong style={{ fontSize: 13 }}>{name}</Text>
-                  <Slider
-                    value={group.percentage}
-                    onChange={(v) => adjustAllocation(idx, v as number)}
-                    min={0}
-                    max={100}
-                    step={5}
-                  />
-                  <Tag color={group.percentage > 0 ? 'blue' : 'default'} style={{ textAlign: 'center', margin: 0 }}>
-                    {group.percentage}% · {previewCount}c
-                  </Tag>
-                </div>
-              );
-            })}
-          </Space>
-          <div style={{ marginTop: 12, padding: 12, background: '#f8fafc', borderRadius: 8, textAlign: 'center' }}>
-            <Text type={sumAllocPct === 100 ? 'success' : 'danger'}>
-              Tổng: <strong>{sumAllocPct}%</strong> {sumAllocPct === 100 ? '✓' : '— phải bằng 100%'}
-            </Text>
-          </div>
-        </Card>
-      )}
+      {/* FIX-3: Step "Phân bổ câu theo môn" cũ đã bỏ — % nay inline trong
+          từng SubjectBlock ở Step 1, validation tổng hiển thị ngay dưới. */}
 
-      {/* Step (3 or 4): Độ khó */}
-      <Card
-        title={`${showAllocStep ? '4' : '3'}. Phân bổ độ khó`}
-        style={{ borderRadius: 16, marginBottom: 16 }}
-      >
+      {/* Step 3: Độ khó (FIX-3: step "Phân bổ câu" cũ đã merge inline vào Step 1) */}
+      <Card title="3. Phân bổ độ khó" style={{ borderRadius: 16, marginBottom: 16 }}>
         <Row gutter={16}>
           {(['EASY', 'MEDIUM', 'HARD'] as const).map((d) => {
             const meta = {
@@ -670,7 +622,7 @@ export default function PracticeSetupPage() {
 
       {/* Step (4 or 5): Timer + reveal */}
       <Card
-        title={`${showAllocStep ? '5' : '4'}. Tuỳ chọn nâng cao`}
+        title="4. Tuỳ chọn nâng cao"
         style={{ borderRadius: 16, marginBottom: 24 }}
       >
         <Space direction="vertical" size="middle" style={{ width: '100%' }}>
@@ -744,122 +696,175 @@ export default function PracticeSetupPage() {
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// SubjectGroupCard — 1 card cho 1 môn đã chọn: tên môn + chapter Checkbox.Group
+// SubjectBlock (FIX-3) — 1 block compact cho 1 môn đã chọn.
+// Header: tên môn + nút X.
+// Body: Chapter multi-Select + (nếu ≥ 2 môn) InputNumber % inline.
+//
+// Replace SubjectGroupCard (Checkbox.Group lớn) → tiết kiệm chiều dọc, không
+// còn "Chọn tất cả / Bỏ chọn" button vì Select native đã có clear + tag mode.
 // ────────────────────────────────────────────────────────────────────────────
 
-type SubjectGroupCardProps = {
+type SubjectBlockProps = {
   index: number;
   group: SubjectGroup;
+  totalQuestions: number;
   subjectName: string;
   chapters: ChapterOption[] | undefined;
   loading: boolean;
+  /** Show % InputNumber inline (chỉ khi ≥ 2 môn — 1 môn = 100% mặc định). */
+  showAllocation: boolean;
   onChapterChange: (cids: string[]) => void;
+  onPercentChange: (p: number) => void;
   onRemove: () => void;
 };
 
-function SubjectGroupCard({
+function SubjectBlock({
   index,
   group,
+  totalQuestions,
   subjectName,
   chapters,
   loading,
+  showAllocation,
   onChapterChange,
+  onPercentChange,
   onRemove,
-}: SubjectGroupCardProps) {
+}: SubjectBlockProps) {
+  const previewCount = showAllocation
+    ? Math.max(1, Math.round((group.percentage / 100) * totalQuestions))
+    : totalQuestions;
+
+  // Chapter options: disable chapter có 0 câu để không pick được.
+  const chapterOptions = (chapters ?? []).map((ch) => ({
+    value: ch.id,
+    label: `${ch.code} · ${ch.name}${ch.questionCount > 0 ? ` (${ch.questionCount} câu)` : ''}`,
+    disabled: ch.questionCount === 0,
+  }));
+
   return (
     <div
       style={{
-        position: 'relative',
-        padding: 12,
+        padding: '12px 14px',
         borderRadius: 12,
         background: 'rgba(29, 143, 207, 0.04)',
-        border: '1px solid rgba(29, 143, 207, 0.18)',
+        border: '1px solid rgba(29, 143, 207, 0.20)',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 8 }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <Tag style={{ margin: 0, fontSize: 11, padding: '0 6px', lineHeight: '18px', background: '#fff', color: ACCENT, border: `1px solid ${ACCENT}33`, borderRadius: 6 }}>
+      {/* Header: badge + tên môn + nút X */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 8,
+          marginBottom: 10,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
+          <Tag
+            style={{
+              margin: 0,
+              fontSize: 11,
+              padding: '0 8px',
+              lineHeight: '20px',
+              background: '#fff',
+              color: ACCENT,
+              border: `1px solid ${ACCENT}33`,
+              borderRadius: 6,
+              flexShrink: 0,
+            }}
+          >
             Môn {index + 1}
           </Tag>
-          <Text strong style={{ fontSize: 14, marginLeft: 6 }}>
+          <Text
+            strong
+            style={{
+              fontSize: 14,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
             {subjectName}
           </Text>
         </div>
         <Button
           size="small"
           type="text"
+          danger
           icon={<CloseOutlined />}
           onClick={onRemove}
-          aria-label="Bỏ chọn môn này"
+          aria-label={`Bỏ chọn môn ${subjectName}`}
         />
       </div>
 
-      <div>
-        {loading ? (
-          <Space>
-            <Spin size="small" /> <Text type="secondary" style={{ fontSize: 13 }}>Đang tải chương…</Text>
-          </Space>
-        ) : !chapters || chapters.length === 0 ? (
-          <Alert
-            type="info"
-            showIcon
-            message={`${subjectName} chưa có chương — sẽ ôn từ toàn bộ ngân hàng câu của môn.`}
-            style={{ borderRadius: 8 }}
-          />
-        ) : chapters.length === 1 ? (
-          <Text type="secondary" style={{ fontSize: 13 }}>
-            Toàn bộ câu hỏi
-            {chapters[0].questionCount > 0 && (
-              <span style={{ marginLeft: 4 }}>({chapters[0].questionCount} câu)</span>
-            )}
-          </Text>
-        ) : (
-          <>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <Text style={{ fontSize: 12, color: 'var(--ink-500)' }}>
-                Chọn chương ({group.chapterIds.length} / {chapters.length}) — bỏ trống = cả môn
-              </Text>
-              <Space size={4}>
-                <Button
-                  size="small"
-                  type="link"
-                  onClick={() => onChapterChange(chapters.filter((c) => c.questionCount > 0).map((c) => c.id))}
-                >
-                  Chọn tất cả
-                </Button>
-                {group.chapterIds.length > 0 && (
-                  <Button size="small" type="link" onClick={() => onChapterChange([])}>
-                    Bỏ chọn
-                  </Button>
-                )}
-              </Space>
-            </div>
-            <Checkbox.Group
+      {/* Body: chapter select + % inline */}
+      <Row gutter={[10, 8]} align="middle">
+        <Col xs={24} md={showAllocation ? 16 : 24}>
+          {loading ? (
+            <Space>
+              <Spin size="small" />
+              <Text type="secondary" style={{ fontSize: 13 }}>Đang tải chương…</Text>
+            </Space>
+          ) : chapterOptions.length === 0 ? (
+            <Text type="secondary" style={{ fontSize: 13 }}>
+              Môn này chưa có chương — sẽ ôn từ toàn bộ ngân hàng câu.
+            </Text>
+          ) : chapterOptions.length === 1 ? (
+            <Text type="secondary" style={{ fontSize: 13 }}>
+              Toàn bộ câu hỏi
+              {chapters?.[0]?.questionCount ? ` (${chapters[0].questionCount} câu)` : ''}
+            </Text>
+          ) : (
+            <Select
+              mode="multiple"
+              allowClear
+              showSearch
+              placeholder={`Chọn chương — bỏ trống = cả ${chapterOptions.length} chương`}
+              style={{ width: '100%' }}
               value={group.chapterIds}
               onChange={(v) => onChapterChange(v as string[])}
+              optionFilterProp="label"
+              options={chapterOptions}
+              maxTagCount="responsive"
+            />
+          )}
+        </Col>
+
+        {showAllocation && (
+          <Col xs={24} md={8}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                justifyContent: 'flex-end',
+              }}
             >
-              <Row gutter={[8, 6]}>
-                {chapters.map((ch) => (
-                  <Col xs={24} sm={12} key={ch.id}>
-                    <Checkbox value={ch.id} disabled={ch.questionCount === 0}>
-                      <span style={{ fontSize: 13 }}>
-                        <code style={{ fontSize: 11, opacity: 0.7 }}>{ch.code}</code> {ch.name}
-                        {ch.questionCount > 0 ? (
-                          <Text type="secondary" style={{ fontSize: 12, marginLeft: 4 }}>
-                            ({ch.questionCount} câu)
-                          </Text>
-                        ) : (
-                          <Tag style={{ marginLeft: 4 }}>Chưa có câu</Tag>
-                        )}
-                      </span>
-                    </Checkbox>
-                  </Col>
-                ))}
-              </Row>
-            </Checkbox.Group>
-          </>
+              <Text style={{ fontSize: 12, color: 'var(--ink-500)' }}>Tỷ lệ:</Text>
+              <InputNumber
+                min={0}
+                max={100}
+                step={5}
+                value={group.percentage}
+                onChange={(v) => onPercentChange(Number(v) || 0)}
+                addonAfter="%"
+                style={{ width: 110 }}
+              />
+              <Tag
+                style={{
+                  margin: 0,
+                  fontSize: 11,
+                  background: '#fff',
+                  flexShrink: 0,
+                }}
+              >
+                ~{previewCount} câu
+              </Tag>
+            </div>
+          </Col>
         )}
-      </div>
+      </Row>
     </div>
   );
 }
