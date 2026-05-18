@@ -798,29 +798,53 @@ function SubjectBlock({
         />
       </div>
 
-      {/* Body: chapter select + % inline */}
-      <Row gutter={[10, 8]} align="middle">
-        <Col xs={24} md={showAllocation ? 16 : 24}>
-          {loading ? (
-            <Space>
-              <Spin size="small" />
-              <Text type="secondary" style={{ fontSize: 13 }}>Đang tải chương…</Text>
-            </Space>
-          ) : chapterOptions.length === 0 ? (
-            <Text type="secondary" style={{ fontSize: 13 }}>
-              Môn này chưa có chương — sẽ ôn từ toàn bộ ngân hàng câu.
-            </Text>
-          ) : chapterOptions.length === 1 ? (
-            <Text type="secondary" style={{ fontSize: 13 }}>
-              Toàn bộ câu hỏi
-              {chapters?.[0]?.questionCount ? ` (${chapters[0].questionCount} câu)` : ''}
-            </Text>
-          ) : (
+      {/* FIX-4c: Visual divider rõ giữa subject-header và chapter section,
+          label "Chương:" + counter để user biết block này thuộc môn nào,
+          % ở row riêng dưới (KHÔNG side-by-side với chapter) tránh nhầm lẫn. */}
+      <div
+        style={{
+          paddingTop: 8,
+          borderTop: '1px dashed rgba(29, 143, 207, 0.25)',
+        }}
+      >
+        {loading ? (
+          <Space>
+            <Spin size="small" />
+            <Text type="secondary" style={{ fontSize: 13 }}>Đang tải chương…</Text>
+          </Space>
+        ) : chapterOptions.length === 0 ? (
+          <Text type="secondary" style={{ fontSize: 13, fontStyle: 'italic' }}>
+            Môn này chưa có chương — sẽ ôn từ toàn bộ ngân hàng câu.
+          </Text>
+        ) : chapterOptions.length === 1 ? (
+          <Text type="secondary" style={{ fontSize: 13, fontStyle: 'italic' }}>
+            Toàn bộ câu hỏi
+            {chapters?.[0]?.questionCount ? ` (${chapters[0].questionCount} câu)` : ''}
+          </Text>
+        ) : (
+          <>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 6,
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-700, #334155)' }}>
+                Chương của môn này
+              </Text>
+              <Text style={{ fontSize: 11, color: 'var(--ink-500, #64748b)' }}>
+                {group.chapterIds.length > 0
+                  ? `${group.chapterIds.length}/${chapterOptions.length} đã chọn`
+                  : `Bỏ trống = cả ${chapterOptions.length} chương`}
+              </Text>
+            </div>
             <Select
               mode="multiple"
               allowClear
               showSearch
-              placeholder={`Chọn chương — bỏ trống = cả ${chapterOptions.length} chương`}
+              placeholder="Chọn các chương muốn ôn…"
               style={{ width: '100%' }}
               value={group.chapterIds}
               onChange={(v) => onChapterChange(v as string[])}
@@ -828,43 +852,46 @@ function SubjectBlock({
               options={chapterOptions}
               maxTagCount="responsive"
             />
-          )}
-        </Col>
-
-        {showAllocation && (
-          <Col xs={24} md={8}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                justifyContent: 'flex-end',
-              }}
-            >
-              <Text style={{ fontSize: 12, color: 'var(--ink-500)' }}>Tỷ lệ:</Text>
-              <InputNumber
-                min={0}
-                max={100}
-                step={5}
-                value={group.percentage}
-                onChange={(v) => onPercentChange(Number(v) || 0)}
-                addonAfter="%"
-                style={{ width: 110 }}
-              />
-              <Tag
-                style={{
-                  margin: 0,
-                  fontSize: 11,
-                  background: '#fff',
-                  flexShrink: 0,
-                }}
-              >
-                ~{previewCount} câu
-              </Tag>
-            </div>
-          </Col>
+          </>
         )}
-      </Row>
+      </div>
+
+      {/* % allocation row — chỉ khi ≥ 2 môn. Row riêng dưới chapter để rõ
+          ranh giới giữa "chương của môn này" và "tỷ lệ tổng phiên". */}
+      {showAllocation && (
+        <div
+          style={{
+            marginTop: 10,
+            paddingTop: 8,
+            borderTop: '1px dashed rgba(29, 143, 207, 0.25)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            justifyContent: 'flex-end',
+          }}
+        >
+          <Text style={{ fontSize: 12, color: 'var(--ink-500)' }}>Tỷ lệ trong phiên:</Text>
+          <InputNumber
+            min={0}
+            max={100}
+            step={5}
+            value={group.percentage}
+            onChange={(v) => onPercentChange(Number(v) || 0)}
+            addonAfter="%"
+            style={{ width: 110 }}
+          />
+          <Tag
+            style={{
+              margin: 0,
+              fontSize: 11,
+              background: '#fff',
+              flexShrink: 0,
+            }}
+          >
+            ~{previewCount} câu
+          </Tag>
+        </div>
+      )}
     </div>
   );
 }

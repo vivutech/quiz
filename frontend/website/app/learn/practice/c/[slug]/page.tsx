@@ -260,9 +260,10 @@ function FilterChip({
 }
 
 function SubjectCard({ subject }: { subject: PracticeCategorySubjectItem }) {
-  // Phase 2 wired: link tới /learn/practice/s/[slug] (PC-P2-3).
-  // Subject không có slug (legacy data) → fallback '#' để không break UI.
-  const href = subject.slug ? `/learn/practice/s/${subject.slug}` : '#';
+  // FIX-4b: route sang /learn/topics/[slug] — trang đã có sẵn với layout đẹp
+  // (hero + chapter cards + tabs Đề chính/Đề liên quan/Ôn luyện + 3 preset CTA).
+  // Trang `/learn/practice/s/[slug]` redirect về đây để giữ URL backward-compat.
+  const href = subject.slug ? `/learn/topics/${subject.slug}` : '#';
   const masteryColor =
     subject.mastery >= 70 ? '#10b981' : subject.mastery >= 40 ? '#f59e0b' : '#ef4444';
 
