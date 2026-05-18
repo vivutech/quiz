@@ -37,6 +37,48 @@ for (const envName of ['.env', '.env.local', '.env.production']) {
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 
+// ── Slug helper (mirror migration 20260518_category_slug + src/categories/utils/slug.ts) ──
+
+const VN_DIA = [
+  [/[àáạảãâầấậẩẫăằắặẳẵ]/g, 'a'],
+  [/[èéẹẻẽêềếệểễ]/g, 'e'],
+  [/[ìíịỉĩ]/g, 'i'],
+  [/[òóọỏõôồốộổỗơờớợởỡ]/g, 'o'],
+  [/[ùúụủũưừứựửữ]/g, 'u'],
+  [/[ỳýỵỷỹ]/g, 'y'],
+  [/đ/g, 'd'],
+  [/[ÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴ]/g, 'A'],
+  [/[ÈÉẸẺẼÊỀẾỆỂỄ]/g, 'E'],
+  [/[ÌÍỊỈĨ]/g, 'I'],
+  [/[ÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠ]/g, 'O'],
+  [/[ÙÚỤỦŨƯỪỨỰỬỮ]/g, 'U'],
+  [/[ỲÝỴỶỸ]/g, 'Y'],
+  [/Đ/g, 'D'],
+];
+
+function slugifyVN(input) {
+  let s = String(input);
+  for (const [re, rep] of VN_DIA) s = s.replace(re, rep);
+  s = s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (!s) return '';
+  return s.length > 240 ? s.slice(0, 240) : s;
+}
+
+async function ensureUniqueCategorySlug(name) {
+  const base = slugifyVN(name) || `category-${Date.now().toString(36)}`;
+  let candidate = base;
+  let suffix = 2;
+  for (let i = 0; i < 1000; i++) {
+    const exists = await prisma.category.findUnique({
+      where: { slug: candidate },
+      select: { id: true },
+    });
+    if (!exists) return candidate;
+    candidate = `${base}-${suffix++}`;
+  }
+  return `${base}-${Date.now().toString(36)}`;
+}
+
 // ── Catalog data ───────────────────────────────────────────────────────────
 
 const CATEGORIES = [
@@ -193,10 +235,13 @@ async function main() {
       catIdByName[cat.name] = existing.id;
       catUpdated++;
     } else {
-      const created = await prisma.category.create({ data: { name: cat.name } });
+      // Category.slug giờ là NOT NULL → auto-generate từ name (xem migration
+      // 20260518_category_slug). Tránh collision bằng -2, -3, …
+      const slug = await ensureUniqueCategorySlug(cat.name);
+      const created = await prisma.category.create({ data: { name: cat.name, slug } });
       catIdByName[cat.name] = created.id;
       catCreated++;
-      console.log(`  [+] Danh mục mới: ${cat.name}`);
+      console.log(`  [+] Danh mục mới: ${cat.name} (slug=${slug})`);
     }
   }
   console.log(`\nDanh mục: +${catCreated} mới, ${catUpdated} đã tồn tại`);

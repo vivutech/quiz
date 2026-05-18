@@ -37,7 +37,7 @@ export class TopicsService {
   async findOne(id: string) {
     const row = await this.prisma.subject.findUnique({
       where: { id },
-      // �� count.questions tổng hợp từ chapters[]._count.questions (app layer)
+      // �� count.questions tổng hợp từ chapters[]._count.questions (app layer)
       include: {
         category: { select: { id: true, name: true } },
         _count: { select: { followers: true, chapters: true } },
@@ -352,14 +352,14 @@ export class TopicsService {
   }
 
   async getOnboardingStatus(userId: string) {
+    if (!userId) return { completed: false, mustOnboard: false };
     const u = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { hasCompletedTopicOnboarding: true, role: true },
     });
-    if (!u) throw new NotFoundException('Không tìm thấy user');
+    if (!u) return { completed: false, mustOnboard: false };
     return {
       completed: u.hasCompletedTopicOnboarding,
-      // Correction A2: TEACHER/ADMIN never required to onboard.
       mustOnboard: u.role === 'STUDENT' && !u.hasCompletedTopicOnboarding,
     };
   }

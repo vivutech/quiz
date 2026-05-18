@@ -49,7 +49,10 @@ export class ExamsController {
     summary:
       'Danh sách đề (STUDENT: PUBLISHED + theo đơn vị; để trống đơn vị trên đề = mọi đơn vị). ' +
       '?followedOnly=true → chỉ đề liên quan tới topic user đang follow. ' +
-      '?mixedOnly=true → chỉ đề tổng hợp (primary_topic_id IS NULL — Phase E).',
+      '?mixedOnly=true → chỉ đề tổng hợp (primary_topic_id IS NULL — Phase E). ' +
+      '?subjectId=<uuid> → lọc đề có primarySubjectId chính xác = subjectId (PC-2). ' +
+      '?categoryId=<uuid> → lọc đề có primarySubject thuộc category (PC-2). ' +
+      'Lưu ý: subjectId/categoryId loại trừ với mixedOnly (mixedOnly yêu cầu primary NULL).',
   })
   findAll(
     @CurrentUser() user: AuthUser,
@@ -57,10 +60,14 @@ export class ExamsController {
     @Query('type') type?: ExamType,
     @Query('followedOnly') followedOnly?: string,
     @Query('mixedOnly') mixedOnly?: string,
+    @Query('subjectId') subjectId?: string,
+    @Query('categoryId') categoryId?: string,
   ) {
     return this.exams.findAllForUser(user, status, type, {
       followedOnly: parseBoolFlag(followedOnly),
       mixedOnly: parseBoolFlag(mixedOnly),
+      subjectId: normalizeUuid(subjectId),
+      categoryId: normalizeUuid(categoryId),
     });
   }
 
@@ -279,4 +286,17 @@ export class ExamsController {
  */
 function parseBoolFlag(value: string | undefined): boolean {
   return value === 'true' || value === '1';
+}
+
+/**
+ * Validate + normalize UUID query param. Trả undefined nếu rỗng hoặc không
+ * đúng format (tránh raise 500 từ Prisma khi DB cast UUID — UI có thể pass
+ * chuỗi rỗng do bind URLSearchParams). Format chuẩn 36 ký tự với 4 dấu `-`.
+ */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function normalizeUuid(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || !UUID_RE.test(trimmed)) return undefined;
+  return trimmed.toLowerCase();
 }

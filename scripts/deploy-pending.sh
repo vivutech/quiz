@@ -65,14 +65,16 @@ sshpass -e ssh -o StrictHostKeyChecking=no "$SERVER" "
   echo '--- API health ---'
   curl -s -o /dev/null -w 'HTTP %{http_code}\n' http://localhost:3000/api/health
   TOKEN=\$(curl -s -X POST -H 'Content-Type: application/json' -d '{\"email\":\"admin@squiz.local\",\"password\":\"Admin@123\"}' http://localhost:3000/api/auth/login | python3 -c 'import sys,json; print(json.load(sys.stdin).get(\"accessToken\",\"\"))')
-  echo '--- /me/courses ---'
-  curl -s -o /dev/null -w 'HTTP %{http_code}\n' -H \"Authorization: Bearer \$TOKEN\" http://localhost:3000/api/users/me/courses
-  echo '--- /me/classes ---'
-  curl -s -o /dev/null -w 'HTTP %{http_code}\n' -H \"Authorization: Bearer \$TOKEN\" http://localhost:3000/api/users/me/classes
-  echo '--- /me/class-feed ---'
-  curl -s -o /dev/null -w 'HTTP %{http_code}\n' -H \"Authorization: Bearer \$TOKEN\" http://localhost:3000/api/users/me/class-feed
-  echo '--- /me/assignments ---'
-  curl -s -o /dev/null -w 'HTTP %{http_code}\n' -H \"Authorization: Bearer \$TOKEN\" http://localhost:3000/api/users/me/assignments
+  echo '--- /api/me/courses ---'
+  curl -s -o /dev/null -w 'HTTP %{http_code}\n' -H \"Authorization: Bearer \$TOKEN\" http://localhost:3000/api/me/courses
+  echo '--- /api/me/classes ---'
+  curl -s -o /dev/null -w 'HTTP %{http_code}\n' -H \"Authorization: Bearer \$TOKEN\" http://localhost:3000/api/me/classes
+  echo '--- /api/me/assignments ---'
+  curl -s -o /dev/null -w 'HTTP %{http_code}\n' -H \"Authorization: Bearer \$TOKEN\" http://localhost:3000/api/me/assignments
+  echo '--- Website /learn/courses ---'
+  curl -s -o /dev/null -w 'HTTP %{http_code}\n' http://localhost:3002/learn/courses
+  echo '--- CMS /dashboard/classes ---'
+  curl -s -o /dev/null -w 'HTTP %{http_code}\n' -L http://localhost:3001/dashboard/classes
 "
 
 echo ""

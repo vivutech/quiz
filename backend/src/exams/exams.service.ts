@@ -116,7 +116,22 @@ export class ExamsService {
     user: AuthUser,
     status?: ExamStatus,
     type?: ExamType,
-    opts?: { followedOnly?: boolean; mixedOnly?: boolean },
+    opts?: {
+      followedOnly?: boolean;
+      mixedOnly?: boolean;
+      /**
+       * PC-2 — lọc theo subject của đề (Exam.primarySubjectId). Dùng khi
+       * học viên duyệt đề trong /learn/practice/s/[slug]. Null subjectId hoặc
+       * subjectId không hợp lệ đã được normalize ở controller layer.
+       */
+      subjectId?: string;
+      /**
+       * PC-2 — lọc theo category. Trace qua primarySubject.categoryId. Đề
+       * tổng hợp (primarySubjectId NULL) sẽ KHÔNG xuất hiện trong category page
+       * — đó là chủ đích vì tổng hợp không thuộc category đơn lẻ nào.
+       */
+      categoryId?: string;
+    },
   ) {
     const where: Prisma.ExamWhereInput = {};
     // Exam nào sở hữu bởi Contest là *internal exam* — chỉ truy cập qua
@@ -184,6 +199,25 @@ export class ExamsService {
     if (opts?.mixedOnly) {
       where.primarySubjectId = null;
       where.examQuestions = where.examQuestions ?? { some: {} };
+    }
+
+    // PC-2 — subject / category filter cho trang category & subject của
+    // Trung tâm Ôn luyện. Hai filter NÀY chỉ ăn primary subject (Exam.primarySubjectId),
+    // không xét examSubjectStats vì multi-subject coverage được expose qua endpoint
+    // riêng (subject detail page Phase 2 sẽ dùng examSubjectStats để show "Đề liên quan").
+    //
+    // Tổ hợp: subjectId + mixedOnly hợp lệ về cú pháp nhưng luôn trả [] (vì
+    // mixedOnly đặt primarySubjectId=null đã ghi đè). Không raise lỗi — để FE
+    // tự bảo vệ; backend giữ behaviour deterministic.
+    if (opts?.subjectId) {
+      where.primarySubjectId = opts.subjectId;
+    }
+    if (opts?.categoryId) {
+      // Trace primary subject → category. Đề có primarySubjectId NULL
+      // tự loại vì NULL primary không match relation filter.
+      where.primarySubject = {
+        is: { categoryId: opts.categoryId },
+      };
     }
 
     const exams = await this.prisma.exam.findMany({

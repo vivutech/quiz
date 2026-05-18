@@ -130,6 +130,7 @@ const ROLES = [
     permissions: [
       'attempts:start', 'attempts:submit', 'attempts:write',
       'media:read',
+      'topics:read',
     ],
   },
 ];

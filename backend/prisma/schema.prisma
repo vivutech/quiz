@@ -592,8 +592,14 @@ model Feedback {
 }
 
 model Category {
-  id       String    @id @default(uuid()) @db.Uuid
-  name     String    @db.VarChar(255)
+  id   String @id @default(uuid()) @db.Uuid
+  name String @db.VarChar(255)
+  /**
+   * Slug cho URL `/learn/practice/c/[slug]`. Global unique, auto-suffix khi conflict.
+   * Backfill từ name (slugify Vietnamese) trong migration 20260518_category_slug.
+   */
+  slug String @unique @db.VarChar(255)
+
   subjects Subject[]
 
   @@map("categories")

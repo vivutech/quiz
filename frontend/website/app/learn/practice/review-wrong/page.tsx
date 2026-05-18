@@ -9,40 +9,46 @@
  */
 
 import {
+  ArrowRightOutlined,
+  BookOutlined,
+  FireOutlined,
   PlayCircleOutlined,
   ReadOutlined,
   RedoOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Card, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Empty, Space, Tag, Typography } from 'antd';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import {
+  fetchWrongReviewBreakdown,
+  type WrongReviewBreakdown,
+} from '@/lib/practice-browse';
 import {
   EmptyState,
   LoadingPlaceholder,
   PageShell,
 } from '@/components/learn/shell';
 
-const { Title, Paragraph, Text } = Typography;
+const { Title, Paragraph } = Typography;
 
 export default function ReviewWrongPage() {
   const router = useRouter();
-  const [count, setCount] = useState<number | null>(null);
+  const [breakdown, setBreakdown] = useState<WrongReviewBreakdown | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [batchSize, setBatchSize] = useState(10);
 
   useEffect(() => {
-    (async () => {
-      try {
-        const r = await apiFetch<{ count: number }>('/practice/sessions/wrong-review/count');
-        setCount(r.count);
-      } catch {
-        setCount(0);
-      }
-    })();
+    // PC-P2-4: dùng endpoint breakdown thay vì chỉ count. Tổng vẫn có trong
+    // `total`, plus per-subject list để render "câu sai theo môn".
+    fetchWrongReviewBreakdown()
+      .then(setBreakdown)
+      .catch(() => setBreakdown({ total: 0, bySubject: [] }));
   }, []);
+
+  const count = breakdown?.total ?? null;
 
   const startReview = async () => {
     setErr(null);
@@ -111,7 +117,33 @@ export default function ReviewWrongPage() {
           />
         </Card>
       ) : (
-        <Card title="Cấu hình phiên ôn câu sai" style={{ borderRadius: 'var(--radius-lg)' }}>
+        <>
+          {/* PC-P2-4: Breakdown theo môn — hợp lý hơn breakdown theo chương
+              (quyết định Q4 plan). User dễ chọn ôn theo môn nào cụ thể. */}
+          {breakdown && breakdown.bySubject.length > 0 ? (
+            <Card
+              title={
+                <Space>
+                  <FireOutlined style={{ color: '#ef4444' }} />
+                  <span>Câu sai theo môn</span>
+                </Space>
+              }
+              style={{ borderRadius: 'var(--radius-lg)', marginBottom: 16 }}
+            >
+              <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                {breakdown.bySubject.map((s) => (
+                  <SubjectWrongRow
+                    key={s.subjectId}
+                    name={s.subjectName}
+                    slug={s.subjectSlug}
+                    count={s.count}
+                  />
+                ))}
+              </Space>
+            </Card>
+          ) : null}
+
+          <Card title="Cấu hình phiên ôn câu sai" style={{ borderRadius: 'var(--radius-lg)' }}>
           {err && (
             <Alert type="error" showIcon message={err} closable onClose={() => setErr(null)} style={{ marginBottom: 16 }} />
           )}
@@ -145,7 +177,54 @@ export default function ReviewWrongPage() {
             Bắt đầu ôn {Math.min(batchSize, count)} câu sai
           </Button>
         </Card>
+        </>
       )}
     </PageShell>
+  );
+}
+
+/**
+ * Row hiển thị 1 môn + count câu sai + nút "Vào môn" → subject detail page
+ * (nơi user có CTA "Ôn ngay" scope theo môn đó qua tab Câu sai).
+ */
+function SubjectWrongRow({
+  name,
+  slug,
+  count,
+}: {
+  name: string;
+  slug: string | null;
+  count: number;
+}) {
+  const href = slug ? `/learn/practice/s/${slug}` : null;
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 12,
+        padding: '10px 14px',
+        background: '#fff',
+        border: '1px solid #fee2e2',
+        borderRadius: 10,
+      }}
+    >
+      <BookOutlined style={{ color: '#dc2626', fontSize: 16 }} />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <Typography.Text strong style={{ fontSize: 14 }}>
+          {name}
+        </Typography.Text>
+      </div>
+      <Tag color="error" style={{ margin: 0, fontSize: 13, padding: '2px 10px' }}>
+        {count} câu
+      </Tag>
+      {href ? (
+        <Link href={href}>
+          <Button size="small" type="link" icon={<ArrowRightOutlined />}>
+            Vào môn
+          </Button>
+        </Link>
+      ) : null}
+    </div>
   );
 }

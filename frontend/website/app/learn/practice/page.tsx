@@ -2,7 +2,9 @@
 
 import {
   AimOutlined,
+  ArrowRightOutlined,
   BookOutlined,
+  BulbOutlined,
   CheckCircleOutlined,
   ClockCircleOutlined,
   FieldTimeOutlined,
@@ -11,21 +13,19 @@ import {
   PlusOutlined,
   ReadOutlined,
   RedoOutlined,
-  SearchOutlined,
+  RiseOutlined,
+  StarOutlined,
   TeamOutlined,
   ThunderboltOutlined,
   TrophyOutlined,
 } from '@ant-design/icons';
 import {
+  Alert,
   Button,
   Card,
   Col,
-  Empty,
-  Input,
   Progress,
   Row,
-  Segmented,
-  Select,
   Space,
   Spin,
   Tag,
@@ -36,6 +36,13 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { formatExamAvailability, formatExamCourses } from '@/lib/learn-exam';
+import {
+  fetchPracticeCategories,
+  fetchPracticeRecommendations,
+  type PracticeCategoryListItem,
+  type RecommendationItem,
+  type RecommendationReason,
+} from '@/lib/practice-browse';
 import { BookmarkButton } from '@/components/learn/BookmarkButton';
 import { PageHero, PageShell, StatCard } from '@/components/learn/shell';
 
@@ -76,6 +83,16 @@ type ExamStats = {
 type SortKey = 'recommended' | 'newest' | 'popular' | 'unattempted' | 'completed';
 
 const ACCENT = '#1d8fcf';
+
+/** Default ExamStats — dùng khi statsByExam chưa có entry cho exam vừa load.
+ *  Module-level const để các sub-component khác trong file cùng dùng. */
+const emptyStats: ExamStats = {
+  attemptCount: 0,
+  bestPercent: null,
+  lastAttemptAt: null,
+  inProgressAttemptId: null,
+  completed: false,
+};
 
 function percentFromScore(totalScore: string | null): number | null {
   if (totalScore == null) return null;
@@ -414,16 +431,8 @@ export default function PracticeHubPage() {
     return map;
   }, [exams, attempts]);
 
-  const emptyStats: ExamStats = useMemo(
-    () => ({
-      attemptCount: 0,
-      bestPercent: null,
-      lastAttemptAt: null,
-      inProgressAttemptId: null,
-      completed: false,
-    }),
-    [],
-  );
+  // emptyStats giờ là module-level const (xem dưới cuối file) — RecommendedZone
+  // cần dùng để fallback khi statsByExam chưa có entry cho exam vừa load.
 
   /** Resume section data — exams where user has an IN_PROGRESS attempt. */
   const inProgressList = useMemo(() => {
@@ -756,105 +765,278 @@ export default function PracticeHubPage() {
           <Spin />
         </div>
       ) : (
-        <Space direction="vertical" size={20} style={{ width: '100%' }}>
-          {/* Recommended picks */}
-          {recommended.length > 0 ? (
-            <section>
-              <Space align="center" style={{ marginBottom: 10 }}>
-                <FireOutlined style={{ color: '#ef4444', fontSize: 18 }} />
-                <Typography.Title level={5} style={{ margin: 0, fontSize: 16 }}>
-                  Đề xuất cho bạn
-                </Typography.Title>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  Chưa làm · sắp xếp theo phổ biến
-                </Typography.Text>
-              </Space>
-              <Row gutter={[12, 12]}>
-                {recommended.map((exam) => (
-                  <Col key={exam.id} xs={24} md={12} lg={8}>
-                    <ExamCard exam={exam} stats={statsByExam.get(exam.id) ?? emptyStats} />
-                  </Col>
-                ))}
-              </Row>
-            </section>
-          ) : null}
+        <Space direction="vertical" size={28} style={{ width: '100%' }}>
+          {/* ── ZONE 2: Đề xuất CÓ LÝ DO (PC-7) ─────────────────────────────
+              Replace "Recommended picks" cũ — không còn lấy "top 3 popular toàn
+              hệ thống" mà gọi /practice/recommendations: mix WEAK_CHAPTER +
+              UNTRIED + NEW với reason badge ngay trên card. */}
+          <RecommendedZone statsByExam={statsByExam} />
 
-          {/* Full list with filters */}
-          <section>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 12,
-                marginBottom: 12,
-              }}
-            >
-              <Typography.Title level={5} style={{ margin: 0, fontSize: 16, flex: '0 0 auto' }}>
-                Tất cả đề ôn luyện
-              </Typography.Title>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {visibleExams.length}/{exams.length}
-              </Typography.Text>
-              <div style={{ flex: 1 }} />
-              <Input
-                allowClear
-                prefix={<SearchOutlined />}
-                placeholder="Tìm theo tên đề…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                style={{ maxWidth: 260 }}
-              />
-              {deptOptions.length > 1 ? (
-                <Select
-                  placeholder="Khoá học"
-                  allowClear
-                  value={deptFilter}
-                  onChange={setDeptFilter}
-                  options={deptOptions}
-                  style={{ minWidth: 180 }}
-                />
-              ) : null}
-            </div>
-            <Segmented
-              block
-              value={sortKey}
-              onChange={(v) => setSortKey(v as SortKey)}
-              options={[
-                { label: 'Đề xuất', value: 'recommended' },
-                { label: 'Mới nhất', value: 'newest' },
-                { label: 'Phổ biến', value: 'popular' },
-                { label: 'Chưa làm', value: 'unattempted' },
-                { label: 'Đã hoàn thành', value: 'completed' },
-              ]}
-              style={{ marginBottom: 14, background: '#ffffff', borderRadius: 10 }}
-            />
-
-            {visibleExams.length === 0 ? (
-              <Card style={{ borderRadius: 14, border: '1px dashed var(--learn-border)' }}>
-                <Empty
-                  image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description={
-                    <Typography.Text type="secondary">
-                      {exams.length === 0
-                        ? 'Chưa có đề ôn luyện nào được xuất bản. Vui lòng quay lại sau.'
-                        : 'Không có đề nào phù hợp với bộ lọc hiện tại.'}
-                    </Typography.Text>
-                  }
-                />
-              </Card>
-            ) : (
-              <Row gutter={[12, 12]}>
-                {visibleExams.map((exam) => (
-                  <Col key={exam.id} xs={24} sm={12} lg={8}>
-                    <ExamCard exam={exam} stats={statsByExam.get(exam.id) ?? emptyStats} />
-                  </Col>
-                ))}
-              </Row>
-            )}
-          </section>
+          {/* ── ZONE 3: Khám phá theo DANH MỤC (PC-7) ───────────────────────
+              Replace "Tất cả đề ôn luyện" flat grid — đề được nhóm vào tile
+              category. User click tile → /learn/practice/c/[slug] để xem subjects
+              + đề theo môn. Giải quyết vấn đề "ma trận đề" mà user phản ánh. */}
+          <CategoryExploreZone />
         </Space>
       )}
     </PageShell>
+  );
+}
+
+// ============================================================================
+// ZONE 2 — RECOMMENDED (PC-7): Đề xuất có lý do (WEAK / UNTRIED / NEW)
+// ============================================================================
+
+const REASON_META: Record<RecommendationReason, { icon: React.ReactNode; color: string; bg: string }> = {
+  WEAK_CHAPTER: { icon: <RiseOutlined />, color: '#dc2626', bg: '#fef2f2' },
+  UNTRIED: { icon: <BulbOutlined />, color: '#2563eb', bg: '#eff6ff' },
+  NEW: { icon: <StarOutlined />, color: '#7c3aed', bg: '#f5f3ff' },
+};
+
+function RecommendedZone({ statsByExam }: { statsByExam: Map<string, ExamStats> }) {
+  const [items, setItems] = useState<RecommendationItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchPracticeRecommendations(6)
+      .then((rows) => {
+        if (cancelled) return;
+        setItems(rows);
+        setError(null);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setError(e instanceof Error ? e.message : 'Không tải được đề xuất');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return (
+    <section>
+      <Space align="center" style={{ marginBottom: 12 }}>
+        <FireOutlined style={{ color: '#ef4444', fontSize: 18 }} />
+        <Typography.Title level={5} style={{ margin: 0, fontSize: 16 }}>
+          Đề xuất theo insight của bạn
+        </Typography.Title>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          Sửa điểm yếu · chưa thử · đề mới
+        </Typography.Text>
+      </Space>
+
+      {loading ? (
+        <div style={{ textAlign: 'center', padding: 24 }}>
+          <Spin size="small" />
+        </div>
+      ) : error ? (
+        <Alert type="warning" showIcon message={error} style={{ borderRadius: 12 }} />
+      ) : !items || items.length === 0 ? (
+        <Card style={{ borderRadius: 14, border: '1px dashed var(--learn-border, #e5e7eb)' }}>
+          <Typography.Text type="secondary">
+            Chưa có đề xuất phù hợp. Hãy theo dõi một vài môn học để hệ thống đề xuất chính xác hơn.
+          </Typography.Text>
+        </Card>
+      ) : (
+        <Row gutter={[12, 12]}>
+          {items.map((rec) => (
+            <Col key={rec.exam.id} xs={24} md={12} lg={8}>
+              <RecommendationCard rec={rec} stats={statsByExam.get(rec.exam.id) ?? emptyStats} />
+            </Col>
+          ))}
+        </Row>
+      )}
+    </section>
+  );
+}
+
+function RecommendationCard({ rec, stats }: { rec: RecommendationItem; stats: ExamStats }) {
+  const meta = REASON_META[rec.reason];
+  const subjectName = rec.exam.primarySubject?.name ?? 'Đề tổng hợp';
+  const categoryName = rec.exam.primarySubject?.category.name ?? null;
+
+  return (
+    <Card
+      hoverable
+      styles={{ body: { padding: 14 } }}
+      style={{ borderRadius: 14, border: '1px solid var(--learn-border, #e5e7eb)', height: '100%' }}
+    >
+      {/* Reason badge ngay đầu card — informational, không phải primary CTA */}
+      <div
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 6,
+          fontSize: 11,
+          fontWeight: 600,
+          padding: '3px 10px',
+          borderRadius: 999,
+          color: meta.color,
+          background: meta.bg,
+          marginBottom: 10,
+        }}
+      >
+        <span style={{ fontSize: 11 }}>{meta.icon}</span>
+        {rec.reasonText}
+      </div>
+
+      <Typography.Title
+        level={5}
+        style={{ margin: 0, fontSize: 15, color: 'var(--ink-800, #1f2937)', lineHeight: 1.4 }}
+        ellipsis={{ rows: 2 }}
+      >
+        {rec.exam.title}
+      </Typography.Title>
+
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8, marginBottom: 12 }}>
+        <Tag style={{ fontSize: 11, margin: 0 }}>{subjectName}</Tag>
+        {categoryName ? (
+          <Tag style={{ fontSize: 11, margin: 0, background: '#f3f4f6', border: 'none' }}>{categoryName}</Tag>
+        ) : null}
+      </div>
+
+      <Space size={12} style={{ fontSize: 12, color: 'var(--ink-500, #6b7280)' }}>
+        {rec.exam.timeLimitMins ? (
+          <span>
+            <ClockCircleOutlined /> {rec.exam.timeLimitMins} phút
+          </span>
+        ) : (
+          <span>Không giới hạn</span>
+        )}
+        <span>
+          <ReadOutlined /> {rec.exam._count.examQuestions} câu
+        </span>
+        {stats.attemptCount > 0 ? (
+          <span style={{ color: '#10b981' }}>
+            <CheckCircleOutlined /> Đã làm {stats.attemptCount}
+          </span>
+        ) : null}
+      </Space>
+
+      <Link href={`/learn/attempt/start?examId=${rec.exam.id}`} style={{ marginTop: 12, display: 'block' }}>
+        <Button type="primary" block icon={<PlayCircleOutlined />}>
+          Bắt đầu
+        </Button>
+      </Link>
+    </Card>
+  );
+}
+
+// ============================================================================
+// ZONE 3 — CATEGORY EXPLORE (PC-7): Tile lớn cho 12 danh mục
+// ============================================================================
+
+function CategoryExploreZone() {
+  const [cats, setCats] = useState<PracticeCategoryListItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchPracticeCategories()
+      .then((rows) => {
+        if (cancelled) return;
+        setCats(rows);
+        setError(null);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setError(e instanceof Error ? e.message : 'Không tải được danh mục');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return (
+    <section>
+      <Space align="center" style={{ marginBottom: 12 }}>
+        <BookOutlined style={{ color: '#0891b2', fontSize: 18 }} />
+        <Typography.Title level={5} style={{ margin: 0, fontSize: 16 }}>
+          Khám phá theo danh mục
+        </Typography.Title>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          Chọn danh mục → chọn môn → đề phù hợp
+        </Typography.Text>
+      </Space>
+
+      {loading ? (
+        <div style={{ textAlign: 'center', padding: 24 }}>
+          <Spin size="small" />
+        </div>
+      ) : error ? (
+        <Alert type="warning" showIcon message={error} style={{ borderRadius: 12 }} />
+      ) : !cats || cats.length === 0 ? (
+        <Card style={{ borderRadius: 14, border: '1px dashed var(--learn-border, #e5e7eb)' }}>
+          <Typography.Text type="secondary">Chưa có danh mục nào.</Typography.Text>
+        </Card>
+      ) : (
+        <Row gutter={[12, 12]}>
+          {cats.map((cat) => (
+            <Col key={cat.id} xs={24} sm={12} lg={8} xl={6}>
+              <CategoryTile cat={cat} />
+            </Col>
+          ))}
+        </Row>
+      )}
+    </section>
+  );
+}
+
+function CategoryTile({ cat }: { cat: PracticeCategoryListItem }) {
+  return (
+    <Link href={`/learn/practice/c/${cat.slug}`} style={{ textDecoration: 'none' }}>
+      <Card
+        hoverable
+        styles={{ body: { padding: 16 } }}
+        style={{ borderRadius: 14, border: '1px solid var(--learn-border, #e5e7eb)', height: '100%' }}
+      >
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 }}>
+          <BookOutlined style={{ fontSize: 22, color: '#0891b2' }} />
+          {cat.followedSubjectCount > 0 ? (
+            <Tag color="orange" style={{ fontSize: 11, margin: 0 }}>
+              ⭐ {cat.followedSubjectCount} đang theo dõi
+            </Tag>
+          ) : null}
+        </div>
+        <Typography.Title level={5} style={{ margin: 0, fontSize: 15, color: 'var(--ink-800, #1f2937)' }}>
+          {cat.name}
+        </Typography.Title>
+        <Space size={10} style={{ fontSize: 12, color: 'var(--ink-500, #6b7280)', marginTop: 8 }}>
+          <span>
+            <BookOutlined /> {cat.subjectCount} môn
+          </span>
+          {cat.examCount > 0 ? (
+            <span>
+              <ReadOutlined /> {cat.examCount} đề
+            </span>
+          ) : (
+            <span style={{ color: 'var(--ink-400, #9ca3af)' }}>Chưa có đề</span>
+          )}
+        </Space>
+        <div
+          style={{
+            marginTop: 14,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            color: '#0891b2',
+            fontSize: 13,
+            fontWeight: 600,
+          }}
+        >
+          <span>Vào danh mục</span>
+          <ArrowRightOutlined />
+        </div>
+      </Card>
+    </Link>
   );
 }
