@@ -3,32 +3,32 @@
   "configurations": [
     {
       "name": "API (NestJS)",
-      "runtimeExecutable": "/Users/motbit/.nvm/versions/node/v20.19.5/bin/npm",
-      "runtimeArgs": ["run", "start:dev"],
+      "runtimeExecutable": "/bin/bash",
+      "runtimeArgs": ["-c", "export PATH=/Users/motbit/.nvm/versions/node/v20.19.5/bin:$PATH && npm run start:dev"],
       "cwd": "${workspaceRoot}/backend",
       "port": 4000,
       "autoPort": false
     },
     {
       "name": "CMS (Next.js)",
-      "runtimeExecutable": "/Users/motbit/.nvm/versions/node/v20.19.5/bin/npm",
-      "runtimeArgs": ["run", "dev", "--", "-p", "4001"],
+      "runtimeExecutable": "/bin/bash",
+      "runtimeArgs": ["-c", "export PATH=/Users/motbit/.nvm/versions/node/v20.19.5/bin:$PATH && npm run dev -- -p 4001"],
       "cwd": "${workspaceRoot}/frontend/cms",
       "port": 4001,
       "autoPort": false
     },
     {
       "name": "Website (Next.js)",
-      "runtimeExecutable": "/Users/motbit/.nvm/versions/node/v20.19.5/bin/npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeExecutable": "/bin/bash",
+      "runtimeArgs": ["-c", "export PATH=/Users/motbit/.nvm/versions/node/v20.19.5/bin:$PATH && npm run dev -- -p 4002"],
       "cwd": "${workspaceRoot}/frontend/website",
       "port": 4002,
-      "autoPort": true
+      "autoPort": false
     },
     {
       "name": "Full Stack (API + CMS + Website)",
-      "runtimeExecutable": "/Users/motbit/.nvm/versions/node/v20.19.5/bin/npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeExecutable": "/bin/bash",
+      "runtimeArgs": ["-c", "export PATH=/Users/motbit/.nvm/versions/node/v20.19.5/bin:$PATH && npm run dev"],
       "cwd": "${workspaceRoot}",
       "port": 4001,
       "autoPort": false
