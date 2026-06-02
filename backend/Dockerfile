@@ -5,7 +5,11 @@ RUN apk add --no-cache python3 make g++
 
 COPY package*.json ./
 COPY prisma ./prisma/
-RUN npm ci
+# `--legacy-peer-deps`: bypass strict peer dep validation. Dep tree có conflict
+# giữa ajv ^6 (transitive cũ) vs ajv ^8 (mới) — local macOS resolver tolerant
+# nhưng Linux strict reject. Legacy flag dùng npm pre-7 resolver, match local.
+# Sau khi stable nên migrate lên npm v11 + fix peer dep conflict thật sự.
+RUN npm ci --legacy-peer-deps
 
 COPY . .
 # Tránh Prisma Client bị stale do cache layer/buildkit:
