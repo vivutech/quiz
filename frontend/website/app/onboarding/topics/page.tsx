@@ -6,7 +6,10 @@
  * Flow:
  *   1. GET /topics/feed?pageSize=200&sort=popular  → load all ACTIVE topics.
  *   2. User toggles selections in TopicGridPicker (≥3 enables CTA).
- *   3. POST /topics/feed/me/onboarding { topicIds } in one transaction.
+ *   3. POST /topics/feed/me/onboarding { subjectIds } in one transaction.
+ *      (Phase 5 rename — backend DTO field is `subjectIds`. Field name là
+ *      subject sau khi rename Topic→Subject; URL path giữ `/topics/feed` cho
+ *      backward compat.)
  *   4. Redirect to /learn on success.
  */
 
@@ -159,7 +162,9 @@ export default function OnboardingTopicsPage() {
     try {
       await apiFetch('/topics/feed/me/onboarding', {
         method: 'POST',
-        body: JSON.stringify({ topicIds: Array.from(selected) }),
+        // BE DTO field rename (Phase 5): subjectIds. Trước đây FE gửi topicIds
+        // → BE reject 400 "property topicIds should not exist".
+        body: JSON.stringify({ subjectIds: Array.from(selected) }),
       });
       message.success(`Đã lưu ${selected.size} môn học. Chào mừng bạn!`);
       router.replace('/learn');
@@ -262,6 +267,7 @@ export default function OnboardingTopicsPage() {
           onToggle={onToggle}
           loading={loading}
           mode="onboarding"
+          layout="accordion"
         />
       </div>
 

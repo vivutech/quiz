@@ -12,10 +12,10 @@
  * unfollow APIs — the parent owns selection state + side effects.
  */
 
-import { CheckOutlined, SearchOutlined } from '@ant-design/icons';
+import { CheckOutlined, DownOutlined, SearchOutlined } from '@ant-design/icons';
 import { Empty, Input } from 'antd';
 import Image from 'next/image';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { TopicIcon } from '@/components/TopicIcon';
 
 // ── Types ─────────────────────────────────────────────────────────────────
@@ -40,6 +40,13 @@ interface Props {
   mode?: 'onboarding' | 'manage';
   showCategoryFilter?: boolean;
   showSearch?: boolean;
+  /**
+   * 'grid'      : flat grid mọi môn (default — dùng cho manage page).
+   * 'accordion' : group theo danh mục, mỗi danh mục là 1 panel thu gọn được.
+   *               Giảm tải thị giác cho người mới ở onboarding (30+ môn 1 màn
+   *               → ~12 header gọn, mở theo nhu cầu).
+   */
+  layout?: 'grid' | 'accordion';
 }
 
 // ── Color avatars — deterministic from topic id ────────────────────────────
@@ -117,15 +124,27 @@ export function TopicGridPicker({
   mode = 'onboarding',
   showCategoryFilter = true,
   showSearch = true,
+  layout = 'grid',
 }: Props) {
   const [search, setSearch] = useState('');
   const [activeCat, setActiveCat] = useState<string | 'all'>('all');
+  // Accordion: danh mục nào đang mở. Default mở danh mục đầu tiên (để user
+  // thấy ngay có gì bên trong, không phải màn hình toàn header trống).
+  const [openCats, setOpenCats] = useState<Set<string>>(new Set());
 
   const categories = useMemo(() => {
     const map = new Map<string, string>();
     for (const t of topics) map.set(t.category.id, t.category.name);
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
   }, [topics]);
+
+  // Mở sẵn danh mục đầu tiên 1 lần khi topics load (accordion mode).
+  useEffect(() => {
+    if (layout === 'accordion' && categories.length > 0 && openCats.size === 0) {
+      setOpenCats(new Set([categories[0].id]));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layout, categories.length]);
 
   const visibleTopics = useMemo(() => {
     let list = topics;
@@ -140,6 +159,24 @@ export function TopicGridPicker({
     }
     return list;
   }, [topics, search, activeCat]);
+
+  // Group visibleTopics theo danh mục cho accordion layout. Giữ thứ tự
+  // category xuất hiện trong `categories` (ổn định).
+  const groupedByCategory = useMemo(() => {
+    if (layout !== 'accordion') return [];
+    const byCat = new Map<string, { id: string; name: string; items: TopicForPicker[] }>();
+    for (const cat of categories) {
+      byCat.set(cat.id, { id: cat.id, name: cat.name, items: [] });
+    }
+    for (const t of visibleTopics) {
+      byCat.get(t.category.id)?.items.push(t);
+    }
+    return Array.from(byCat.values()).filter((g) => g.items.length > 0);
+  }, [layout, categories, visibleTopics]);
+
+  // Khi đang search → coi như mọi panel có kết quả đều mở (user cần thấy hết
+  // match, không phải click mở từng cái).
+  const searching = search.trim().length > 0;
 
   if (loading) {
     return (
@@ -180,7 +217,9 @@ export function TopicGridPicker({
               }}
             />
           )}
-          {showCategoryFilter && categories.length > 1 && (
+          {/* Category chip filter — chỉ cho grid layout. Accordion đã group
+              theo danh mục nên chip thừa. */}
+          {layout === 'grid' && showCategoryFilter && categories.length > 1 && (
             <div
               style={{
                 display: 'flex',
@@ -229,6 +268,56 @@ export function TopicGridPicker({
             }
           />
         </div>
+      ) : layout === 'accordion' ? (
+        <div
+          role="group"
+          aria-label="Chọn môn học quan tâm theo danh mục"
+          style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+        >
+          {groupedByCategory.map((group) => {
+            const selectedInCat = group.items.filter((t) => selectedIds.has(t.id)).length;
+            const isOpen = searching || openCats.has(group.id);
+            return (
+              <CategoryAccordion
+                key={group.id}
+                name={group.name}
+                total={group.items.length}
+                selectedCount={selectedInCat}
+                open={isOpen}
+                // Khi đang search, panel luôn mở → disable toggle để không gây nhầm.
+                onToggle={
+                  searching
+                    ? undefined
+                    : () =>
+                        setOpenCats((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(group.id)) next.delete(group.id);
+                          else next.add(group.id);
+                          return next;
+                        })
+                }
+              >
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+                    gap: 10,
+                    padding: '4px 2px 6px',
+                  }}
+                >
+                  {group.items.map((t) => (
+                    <TopicCard
+                      key={t.id}
+                      topic={t}
+                      selected={selectedIds.has(t.id)}
+                      onToggle={() => onToggle(t.id)}
+                    />
+                  ))}
+                </div>
+              </CategoryAccordion>
+            );
+          })}
+        </div>
       ) : (
         <div
           role="group"
@@ -247,6 +336,121 @@ export function TopicGridPicker({
               onToggle={() => onToggle(t.id)}
             />
           ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Category accordion panel (onboarding layout) ───────────────────────────
+
+function CategoryAccordion({
+  name,
+  total,
+  selectedCount,
+  open,
+  onToggle,
+  children,
+}: {
+  name: string;
+  total: number;
+  selectedCount: number;
+  open: boolean;
+  /** undefined = khoá toggle (vd: đang search, luôn mở). */
+  onToggle?: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      style={{
+        borderRadius: 14,
+        border: `1.5px solid ${selectedCount > 0 ? 'rgba(29,143,207,0.35)' : 'rgba(15,23,42,0.08)'}`,
+        background: '#fff',
+        overflow: 'hidden',
+        transition: 'border-color 180ms ease',
+      }}
+    >
+      {/* Header — click toggle */}
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        disabled={!onToggle}
+        style={{
+          width: '100%',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          padding: '14px 16px',
+          background: selectedCount > 0 ? 'rgba(29,143,207,0.04)' : '#fff',
+          border: 'none',
+          cursor: onToggle ? 'pointer' : 'default',
+          font: 'inherit',
+          textAlign: 'left',
+        }}
+      >
+        <span
+          style={{
+            fontSize: 15,
+            fontWeight: 600,
+            color: 'var(--ink-900)',
+            flex: 1,
+            minWidth: 0,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {name}
+        </span>
+
+        {/* Selected badge */}
+        {selectedCount > 0 && (
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              background: 'var(--brand-primary)',
+              color: '#fff',
+              borderRadius: 999,
+              padding: '2px 10px',
+              fontSize: 12,
+              fontWeight: 600,
+              flexShrink: 0,
+            }}
+          >
+            <CheckOutlined style={{ fontSize: 10 }} /> {selectedCount}
+          </span>
+        )}
+
+        {/* Total count */}
+        <span
+          style={{
+            fontSize: 12,
+            color: 'var(--ink-400)',
+            flexShrink: 0,
+          }}
+        >
+          {total} môn
+        </span>
+
+        {/* Chevron */}
+        <DownOutlined
+          style={{
+            fontSize: 12,
+            color: 'var(--ink-400)',
+            transform: open ? 'rotate(180deg)' : 'rotate(0deg)',
+            transition: 'transform 200ms ease',
+            flexShrink: 0,
+          }}
+        />
+      </button>
+
+      {/* Body — collapsed via max-height */}
+      {open && (
+        <div style={{ padding: '0 14px 10px', borderTop: '1px solid rgba(15,23,42,0.05)' }}>
+          {children}
         </div>
       )}
     </div>
