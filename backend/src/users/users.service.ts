@@ -75,7 +75,7 @@ export class UsersService {
     });
     const valid = await bcrypt.compare(dto.currentPassword, u.passwordHash ?? '');
     if (!valid) throw new BadRequestException('Mật khẩu hiện tại không đúng');
-    const passwordHash = await bcrypt.hash(dto.newPassword, 10);
+    const passwordHash = await bcrypt.hash(dto.newPassword, 12); // vbsec L6: cost 12
     await this.prisma.user.update({ where: { id: userId }, data: { passwordHash } });
     return { ok: true };
   }
@@ -114,7 +114,7 @@ export class UsersService {
     const email = dto.email.trim().toLowerCase();
     const clash = await this.prisma.user.findUnique({ where: { email } });
     if (clash) throw new ConflictException('Email đã tồn tại');
-    const passwordHash = await bcrypt.hash(dto.password, 10);
+    const passwordHash = await bcrypt.hash(dto.password, 12); // vbsec L6: cost 12
     const roleIds = dto.roleIds ?? [];
     if (roleIds.length) {
       const roles = await this.prisma.role.findMany({ where: { id: { in: roleIds } }, select: { id: true } });
@@ -190,7 +190,7 @@ export class UsersService {
   /** Đặt mật khẩu mới (admin reset) — optional */
   async setPassword(id: string, plain: string) {
     await this.prisma.user.findUniqueOrThrow({ where: { id } });
-    const passwordHash = await bcrypt.hash(plain, 10);
+    const passwordHash = await bcrypt.hash(plain, 12); // vbsec L6: cost 12
     await this.prisma.user.update({ where: { id }, data: { passwordHash } });
     return { ok: true };
   }

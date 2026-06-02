@@ -6,6 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { assertSafeProviderUrl } from '../common/utils/ssrf-guard.util';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -496,6 +497,9 @@ Chỉ trả về JSON, KHÔNG markdown, KHÔNG giải thích thêm:
     // gpt-4o-mini: rẻ hơn ~30× gpt-4o, đủ tốt cho chấm essay theo rubric.
     const model = cfg.model || 'gpt-4o-mini';
     const baseUrl = cfg.baseUrl || 'https://api.openai.com';
+    // vbsec M6: provider public — bắt buộc https, chặn nội bộ/metadata (SSRF).
+    // Cần endpoint nội bộ thì dùng provider "gemma" (OpenAI-compatible local).
+    assertSafeProviderUrl(baseUrl, { requireHttps: true, allowPrivate: false });
     const res = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: 'POST',
       headers: {
@@ -575,6 +579,9 @@ Chỉ trả về JSON, KHÔNG markdown, KHÔNG giải thích thêm:
     // Compatible with Ollama / LM Studio / any OpenAI-compatible local server
     const model = cfg.model || 'gemma2:9b';
     const baseUrl = cfg.baseUrl || 'http://localhost:11434';
+    // vbsec M6: self-hosted (Ollama/LM Studio) → cho phép localhost/LAN, nhưng
+    // vẫn chặn dải link-local/metadata cloud (169.254.169.254…).
+    assertSafeProviderUrl(baseUrl, { requireHttps: false, allowPrivate: true });
     const url = `${baseUrl}/v1/chat/completions`;
 
     const res = await fetch(url, {

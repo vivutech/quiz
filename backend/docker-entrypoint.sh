@@ -16,19 +16,10 @@ until npx prisma migrate deploy --schema prisma/schema.prisma; do
   sleep 3
 done
 
-# 2. db push như safety net — pickup ad-hoc schema changes chưa có migration.
-#    Sau migrate deploy, hầu hết case này là no-op.
-echo "[api] prisma db push (safety net) …"
-n=0
-until npx prisma db push --skip-generate --accept-data-loss; do
-  n=$((n + 1))
-  if [ "$n" -ge 15 ]; then
-    echo "[api] prisma db push thất bại sau $n lần thử"
-    exit 1
-  fi
-  echo "[api] thử lại prisma db push sau 3s ($n/15)…"
-  sleep 3
-done
+# 2. (vbsec M7) ĐÃ BỎ `prisma db push --accept-data-loss`.
+#    Lệnh này chạy mỗi lần khởi động có thể TỰ DROP cột/bảng khi schema.prisma
+#    lệch DB (vd rollback code) → mất dữ liệu thật âm thầm. Nguồn chân lý duy
+#    nhất là `migrate deploy` ở bước 1; mọi thay đổi schema phải đi qua migration.
 
 echo "[api] apply legacy SQL patch …"
 npx prisma db execute --file prisma/migrations/20260416_legacy_backfill_question_topic_fields/migration.sql --schema prisma/schema.prisma

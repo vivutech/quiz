@@ -1453,6 +1453,16 @@ export class ExamAttemptsService {
 
     let finalStatus: ExamAttemptStatus | null = null;
     await this.prisma.$transaction(async (tx) => {
+      // vbsec L3: re-check status TRONG transaction để chặn 2 submit đồng thời
+      // cùng chấm + gửi thông báo + gọi AI 2 lần. Lần submit thứ 2 sẽ thấy status
+      // đã đổi → throw, rollback, không đi tiếp tới AI grading.
+      const fresh = await tx.examAttempt.findUnique({
+        where: { id: attemptId },
+        select: { status: true },
+      });
+      if (fresh?.status !== ExamAttemptStatus.IN_PROGRESS) {
+        throw new BadRequestException('Đã nộp bài hoặc đã kết thúc');
+      }
       await tx.attemptDetail.deleteMany({ where: { attemptId } });
 
       for (const eaq of att.examAttemptQuestions) {
@@ -1503,14 +1513,19 @@ export class ExamAttemptsService {
       const nextStatus = needsManual ? ExamAttemptStatus.PENDING_GRADING : ExamAttemptStatus.COMPLETED;
       finalStatus = nextStatus;
 
-      await tx.examAttempt.update({
-        where: { id: attemptId },
+      // vbsec L3: update có điều kiện status=IN_PROGRESS (guard race ở mức DB).
+      // Nếu count=0 → lượt khác đã nộp trước → throw, rollback.
+      const updated = await tx.examAttempt.updateMany({
+        where: { id: attemptId, status: ExamAttemptStatus.IN_PROGRESS },
         data: {
           endTime: end,
           status: nextStatus,
           totalScore: needsManual ? null : total,
         },
       });
+      if (updated.count === 0) {
+        throw new BadRequestException('Đã nộp bài hoặc đã kết thúc');
+      }
     });
 
     // ── AI auto-grade essay (if enabled on exam) ─────────────────────────
@@ -1621,6 +1636,31 @@ export class ExamAttemptsService {
       // để giáo viên vào "Chờ chấm" xem gợi ý → xác nhận/sửa rồi mới finalize.
       const autoFinalize =
         exam.type === ExamType.PRACTICE || exam.type === ExamType.USER_CUSTOM;
+
+      // vbsec H1: cap chi phí AI theo user/ngày. Nếu user đã được AI chấm quá
+      // nhiều câu hôm nay → BỎ QUA AI (giữ PENDING để chấm tay), tránh đốt quota
+      // qua loop start→submit. Cap chỉnh qua env AI_GRADE_DAILY_CAP (mặc định 300).
+      const dailyCap = Number(process.env.AI_GRADE_DAILY_CAP) || 300;
+      const owner = await this.prisma.examAttempt.findUnique({
+        where: { id: attemptId },
+        select: { userId: true },
+      });
+      if (owner) {
+        const startOfDay = new Date();
+        startOfDay.setHours(0, 0, 0, 0);
+        const usedToday = await this.prisma.attemptDetail.count({
+          where: {
+            teacherComment: { startsWith: '[AI' },
+            attempt: { userId: owner.userId, endTime: { gte: startOfDay } },
+          },
+        });
+        if (usedToday >= dailyCap) {
+          console.warn(
+            `[AI auto-grade] user=${owner.userId} đạt cap ${dailyCap} câu/ngày — bỏ qua AI, chuyển chấm tay.`,
+          );
+          return { finalStatus: ExamAttemptStatus.PENDING_GRADING, stats: null };
+        }
+      }
 
       const results = await this.aiGrading.gradeAttemptEssays(attemptId);
       if (results.length === 0) {

@@ -9,12 +9,14 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { ExamAttemptsService } from '../exam-attempts/exam-attempts.service';
+import { resolveCorsOrigin } from '../common/utils/cors-origin.util';
 
 type JwtPayload = { sub: string; email?: string; role?: string };
 
 @WebSocketGateway({
   namespace: '/realtime',
-  cors: { origin: true, credentials: true },
+  // CORS theo allowlist CORS_ORIGIN (fail-closed ở prod) — vbsec M2.
+  cors: { origin: resolveCorsOrigin(), credentials: true },
 })
 export class AttemptsGateway {
   private readonly logger = new Logger(AttemptsGateway.name);

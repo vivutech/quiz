@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { ExamStatus, ExamType, Prisma } from '@prisma/client';
+import { ExamStatus, ExamType, Prisma, QuestionLifecycleState } from '@prisma/client';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { userCanAccessExamByCourses } from '../common/utils/exam-access.util';
 // Phase X — parseMatrixRows removed; matrix-config legacy gone.
@@ -700,13 +700,19 @@ export class ExamsService {
       throw new BadRequestException('Đề tối đa 200 câu.');
     }
 
-    // Verify all questions exist
+    // Verify all questions exist VÀ đã APPROVED (vbsec L5) — chặn học viên
+    // nhúng UUID câu DRAFT/IN_REVIEW/RETIRED để đọc nội dung chưa công bố.
     const questions = await this.prisma.question.findMany({
-      where: { id: { in: args.questionIds } },
+      where: {
+        id: { in: args.questionIds },
+        lifecycleState: QuestionLifecycleState.APPROVED,
+      },
       select: { id: true },
     });
     if (questions.length !== args.questionIds.length) {
-      throw new BadRequestException('Một hoặc nhiều câu hỏi không tồn tại.');
+      throw new BadRequestException(
+        'Một hoặc nhiều câu hỏi không tồn tại hoặc chưa được duyệt.',
+      );
     }
 
     return this.prisma.$transaction(async (tx) => {

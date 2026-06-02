@@ -1344,6 +1344,12 @@ export default function QuestionsPage() {
       const data = await apiFetch<UsageResponse>(`/questions/${r.id}/usages`);
       const container = document.getElementById(`usages-${r.id}`);
       if (!container) return;
+      // vbsec M5: escape mọi giá trị free-text trước khi nhúng vào innerHTML
+      // (tiêu đề đề/phần do người dùng đặt → chống DOM XSS chạy trong session admin).
+      const esc = (v: unknown) =>
+        String(v ?? '').replace(/[&<>"']/g, (c) =>
+          ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string),
+        );
       const exposureRisk =
         data.stats.published > 5
           ? 'cao — câu này đã trong nhiều đề đã publish, cân nhắc retire để chống lộ.'
@@ -1367,9 +1373,9 @@ export default function QuestionsPage() {
                 .map(
                   (u) => `
                     <tr style="border-top:1px solid rgba(0,0,0,0.06)">
-                      <td style="padding:6px"><a href="/dashboard/exams/${u.examId}" target="_blank">${u.examTitle}</a></td>
-                      <td style="padding:6px">${u.sectionTitle} <span style="color:#94a3b8">(${u.sectionMode})</span></td>
-                      <td style="padding:6px;text-align:center">${u.examStatus}</td>
+                      <td style="padding:6px"><a href="/dashboard/exams/${esc(u.examId)}" target="_blank">${esc(u.examTitle)}</a></td>
+                      <td style="padding:6px">${esc(u.sectionTitle)} <span style="color:#94a3b8">(${esc(u.sectionMode)})</span></td>
+                      <td style="padding:6px;text-align:center">${esc(u.examStatus)}</td>
                     </tr>`,
                 )
                 .join('') +
@@ -1380,7 +1386,11 @@ export default function QuestionsPage() {
       const container = document.getElementById(`usages-${r.id}`);
       if (container) {
         container.innerHTML = `<em style="color:#dc2626">Lỗi: ${
-          e instanceof Error ? e.message : 'Không tải được'
+          e instanceof Error
+            ? String(e.message).replace(/[&<>"']/g, (c) =>
+                ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string),
+              )
+            : 'Không tải được'
         }</em>`;
       }
     }

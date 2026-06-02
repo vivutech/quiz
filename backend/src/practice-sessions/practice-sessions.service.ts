@@ -712,8 +712,10 @@ export class PracticeSessionsService {
 
     // Update PSQ + counters
     await this.prisma.$transaction(async (tx) => {
-      await tx.practiceSessionQuestion.update({
-        where: { id: psq.id },
+      // vbsec L4: update có điều kiện answeredAt=null (guard race ở mức DB) →
+      // 2 request đồng thời cho cùng câu chỉ 1 cái thắng, tránh cộng XP/counter 2 lần.
+      const answered = await tx.practiceSessionQuestion.updateMany({
+        where: { id: psq.id, answeredAt: null },
         data: {
           userAnswer: dto.userAnswer as Prisma.InputJsonValue,
           isCorrect,
@@ -721,6 +723,9 @@ export class PracticeSessionsService {
           timeSpentSec: dto.timeSpentSec ?? null,
         },
       });
+      if (answered.count === 0) {
+        throw new BadRequestException('Câu này đã được trả lời rồi.');
+      }
       await tx.practiceSession.update({
         where: { id: sessionId },
         data: {

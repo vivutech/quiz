@@ -167,6 +167,34 @@ export function sanitizeRichHtml(input: unknown): string {
 }
 
 /**
+ * Sanitize `customHead` (SEO override) — HTML chèn vào <head> cho mọi khách qua
+ * endpoint public /api/public/seo. CHỈ cho phép thẻ metadata an toàn; loại bỏ
+ * <script>, on*, javascript:/data: → chống stored XSS toàn site (vbsec M4).
+ *
+ * Allowlist: meta, link, title (kèm các thuộc tính chuẩn của chúng). Mọi thẻ
+ * khác (script, style, iframe, base…) bị discard hoàn toàn.
+ */
+const HEAD_HTML_OPTS: sanitizeHtml.IOptions = {
+  allowedTags: ['meta', 'link', 'title'],
+  allowedAttributes: {
+    meta: ['name', 'property', 'content', 'charset', 'http-equiv', 'itemprop'],
+    link: ['rel', 'href', 'sizes', 'type', 'media', 'as', 'crossorigin', 'hreflang'],
+    title: [],
+  },
+  // href/content chỉ cho http/https/mailto — chặn javascript:/data:
+  allowedSchemes: ['http', 'https', 'mailto'],
+  allowProtocolRelative: false,
+  disallowedTagsMode: 'discard',
+};
+
+export function sanitizeHeadHtml(input: unknown): string {
+  if (typeof input !== 'string') return '';
+  const trimmed = input.trim();
+  if (!trimmed) return '';
+  return sanitizeHtml(trimmed, HEAD_HTML_OPTS);
+}
+
+/**
  * Process studentAnswer JSON từ ExamAttempt submit/save.
  *
  * Shape variants:

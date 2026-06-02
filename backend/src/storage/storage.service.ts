@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   PutObjectCommand,
@@ -64,13 +64,41 @@ export class StorageService implements OnModuleInit {
     }
   }
 
+  // vbsec M9: bucket public-read → chỉ cho upload các content-type an toàn.
+  // KHÔNG cho image/svg+xml, text/html, *.xml… (chứa script → stored XSS khi
+  // browser mở trực tiếp object URL công khai).
+  private static readonly ALLOWED_CONTENT_TYPES = new Set([
+    'image/png',
+    'image/jpeg',
+    'image/gif',
+    'image/webp',
+    'image/avif',
+    'application/pdf',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document', // .docx
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // .xlsx
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation', // .pptx
+    'text/csv',
+  ]);
+
   async getPresignedPutUrl(key: string, contentType: string, expiresSec = 3600) {
     if (!this.client) throw new Error('S3/MinIO chưa cấu hình');
-    
+
+    // Chặn path-traversal/absolute trong object key.
+    const safeKey = (key ?? '').replace(/^\/+/, '');
+    if (!safeKey || safeKey.includes('..') || safeKey.includes('\\')) {
+      throw new BadRequestException('key không hợp lệ.');
+    }
+    const ct = (contentType || '').split(';')[0].trim().toLowerCase();
+    if (!StorageService.ALLOWED_CONTENT_TYPES.has(ct)) {
+      throw new BadRequestException(
+        `contentType "${ct}" không được phép upload. Chỉ chấp nhận ảnh (png/jpeg/gif/webp/avif), pdf, docx, xlsx, pptx, csv.`,
+      );
+    }
+
     const cmd = new PutObjectCommand({
       Bucket: this.bucket,
-      Key: key,
-      ContentType: contentType,
+      Key: safeKey,
+      ContentType: ct,
     });
 
     let uploadUrl = await getSignedUrl(this.client, cmd, { expiresIn: expiresSec });
@@ -92,7 +120,7 @@ export class StorageService implements OnModuleInit {
 
     let downloadUrl: string | undefined;
     try {
-      const getCmd = new GetObjectCommand({ Bucket: this.bucket, Key: key });
+      const getCmd = new GetObjectCommand({ Bucket: this.bucket, Key: safeKey });
       if (this.publicBase && this.creds) {
         const origin = new URL(this.publicBase).origin;
         const signer = new S3Client({
@@ -111,9 +139,9 @@ export class StorageService implements OnModuleInit {
 
     return {
       uploadUrl,
-      key,
+      key: safeKey,
       bucket: this.bucket,
-      publicUrl: this.publicBase ? `${this.publicBase.replace(/\/$/, '')}/${key}` : undefined,
+      publicUrl: this.publicBase ? `${this.publicBase.replace(/\/$/, '')}/${safeKey}` : undefined,
       downloadUrl,
       expiresIn: expiresSec,
     };

@@ -42,7 +42,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <script
             type="application/ld+json"
             // eslint-disable-next-line react/no-danger
-            dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
+            // vbsec L2: escape "</script>" để không thoát khỏi thẻ <script> (XSS).
+            dangerouslySetInnerHTML={{
+              __html: JSON.stringify(orgJsonLd).replace(/</g, '\\u003c'),
+            }}
           />
         ) : null}
       </head>

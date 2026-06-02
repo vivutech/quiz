@@ -38,6 +38,11 @@ COPY docker-entrypoint.sh ./
 # Windows CRLF trong script khiến shebang/exec báo "no such file or directory"
 RUN tr -d '\r' < docker-entrypoint.sh > /tmp/entry.sh && mv /tmp/entry.sh docker-entrypoint.sh && chmod +x docker-entrypoint.sh
 
+# vbsec hardening: chạy bằng user non-root `node` (có sẵn trong image node:20-alpine).
+# /app chỉ cần đọc + exec (prisma migrate ghi DB qua network, không ghi fs).
+RUN chown -R node:node /app
+USER node
+
 EXPOSE 3000
 
 ENTRYPOINT ["/bin/sh", "/app/docker-entrypoint.sh"]

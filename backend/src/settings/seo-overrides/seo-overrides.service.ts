@@ -7,6 +7,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogService } from '../../common/services/audit-log.service';
 import { getCurrentTenantId } from '../../common/utils/tenant.util';
+import { sanitizeHeadHtml } from '../../common/utils/sanitize-rich-html.util';
 import { CreateSeoOverrideDto } from './dto/create-seo-override.dto';
 import { UpdateSeoOverrideDto } from './dto/update-seo-override.dto';
 
@@ -64,7 +65,8 @@ export class SeoOverridesService {
         ogImage: dto.ogImage ?? null,
         robots: dto.robots ?? null,
         jsonLd: (dto.jsonLd ?? Prisma.JsonNull) as Prisma.InputJsonValue,
-        customHead: dto.customHead ?? null,
+        // vbsec M4: sanitize HTML chèn <head> (strip script/on*/js:) chống stored XSS.
+        customHead: dto.customHead != null ? sanitizeHeadHtml(dto.customHead) : null,
         isActive: dto.isActive ?? true,
       },
     });
@@ -91,7 +93,9 @@ export class SeoOverridesService {
       ...(dto.jsonLd !== undefined
         ? { jsonLd: (dto.jsonLd ?? Prisma.JsonNull) as Prisma.InputJsonValue }
         : {}),
-      ...(dto.customHead !== undefined ? { customHead: dto.customHead } : {}),
+      ...(dto.customHead !== undefined
+        ? { customHead: dto.customHead != null ? sanitizeHeadHtml(dto.customHead) : null }
+        : {}),
       ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
     };
 

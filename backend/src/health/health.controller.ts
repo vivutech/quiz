@@ -40,10 +40,11 @@ export class HealthController {
       'Chẩn đoán đăng nhập (dev): host DB, số user, email mẫu — gọi khi POST /auth/login trả 401',
   })
   async authDb() {
+    // vbsec H2: FAIL-CLOSED — chỉ bật khi opt-in tường minh bằng env, KHÔNG
+    // dựa vào NODE_ENV (tránh fail-open nếu deploy quên set NODE_ENV=production).
     const allowDiag =
       process.env.EXPOSE_AUTH_DB_HEALTH === '1' ||
-      process.env.AUTH_DIAGNOSTICS === '1' ||
-      process.env.NODE_ENV !== 'production';
+      process.env.AUTH_DIAGNOSTICS === '1';
     if (!allowDiag) {
       throw new NotFoundException();
     }
@@ -66,17 +67,13 @@ export class HealthController {
     const seedHint =
       userCount === 0
         ? 'Không có user — chạy: cd backend && npm run prisma:setup  HOẶC  docker compose run --rm seed'
-        : 'Nếu vẫn 401: dùng đúng email/mật khẩu seed (admin@squiz.local / Admin@123) hoặc reset mật khẩu trong DB.';
+        : 'Nếu vẫn 401: kiểm tra email/mật khẩu seed trong tài liệu nội bộ hoặc reset mật khẩu trong DB.';
+    // vbsec H2: KHÔNG bao giờ trả mật khẩu trong response (kể cả diagnostics).
     return {
       databaseHost,
       databaseName: databaseName || '(default)',
       userCount,
       sampleUsers,
-      seedCredentials: {
-        email: 'admin@squiz.local',
-        password: 'Admin@123',
-        note: 'Chỉ đúng nếu đã chạy prisma seed vào đúng database này',
-      },
       hint: seedHint,
     };
   }

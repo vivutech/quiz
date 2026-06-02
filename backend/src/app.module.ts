@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { join } from 'path';
 import { AuthModule } from './auth/auth.module';
 import { CategoriesModule } from './categories/categories.module';
@@ -52,6 +53,10 @@ import { ReportsModule } from './reports/reports.module';
         join(__dirname, '..', '.env'),
       ],
     }),
+    // vbsec H1: cấu hình throttler. KHÔNG bật guard toàn cục (tránh phá lớp học
+    // chung IP NAT + guard global chạy trước JwtAuth nên không key theo user).
+    // Chỉ áp @UseGuards(ThrottlerGuard) + @Throttle trên endpoint auth nhạy cảm.
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 60 }]),
     PrismaModule,
     CommonServicesModule,
     RedisModule,
