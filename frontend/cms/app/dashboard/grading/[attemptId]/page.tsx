@@ -14,6 +14,7 @@ import {
   ThunderboltFilled,
   UserOutlined,
   WarningFilled,
+  WarningOutlined,
 } from '@ant-design/icons';
 import {
   Alert,
@@ -28,6 +29,7 @@ import {
   Row,
   Select,
   Space,
+  Spin,
   Tabs,
   Tag,
   Typography,
@@ -718,6 +720,18 @@ export default function GradingDetailPage() {
                   }}
                 />
               ),
+            },
+            // PB-3: Tab "Hành vi" — timeline anti-cheat events.
+            {
+              key: 'events',
+              forceRender: false,
+              label: (
+                <TabLabel
+                  icon={<WarningOutlined />}
+                  text="Hành vi"
+                />
+              ),
+              children: <AntiCheatEventsTab attemptId={attemptId} />,
             },
           ]}
         />
@@ -2167,6 +2181,219 @@ function SummaryHint({ text }: { text: string }) {
       }}
     >
       {text}
+    </div>
+  );
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// PB-3: AntiCheatEventsTab — timeline events trong attempt detail
+// ────────────────────────────────────────────────────────────────────────────
+
+interface AntiCheatEvent {
+  id: string;
+  type:
+    | 'TAB_HIDDEN'
+    | 'WINDOW_BLUR'
+    | 'FULLSCREEN_EXIT'
+    | 'COPY'
+    | 'PASTE'
+    | 'RIGHT_CLICK'
+    | 'PRINT_ATTEMPT'
+    | 'DEVTOOLS_OPEN'
+    | 'AUTO_SUBMITTED';
+  occurredAt: string;
+  durationMs: number | null;
+  metadata: Record<string, unknown> | null;
+}
+
+const EVENT_LABELS: Record<AntiCheatEvent['type'], { label: string; severity: 'high' | 'medium' | 'low'; icon: string }> = {
+  TAB_HIDDEN: { label: 'Chuyển tab / ẩn cửa sổ', severity: 'high', icon: '👁️‍🗨️' },
+  WINDOW_BLUR: { label: 'Click ra ngoài cửa sổ', severity: 'medium', icon: '🪟' },
+  FULLSCREEN_EXIT: { label: 'Thoát toàn màn hình', severity: 'high', icon: '🔓' },
+  COPY: { label: 'Copy nội dung (Ctrl+C)', severity: 'low', icon: '📋' },
+  PASTE: { label: 'Paste nội dung (Ctrl+V)', severity: 'high', icon: '📝' },
+  RIGHT_CLICK: { label: 'Chuột phải', severity: 'low', icon: '🖱️' },
+  PRINT_ATTEMPT: { label: 'In màn hình (Ctrl+P)', severity: 'medium', icon: '🖨️' },
+  DEVTOOLS_OPEN: { label: 'Mở DevTools (nghi vấn)', severity: 'medium', icon: '🔧' },
+  AUTO_SUBMITTED: { label: 'Tự động nộp bài', severity: 'high', icon: '⚠️' },
+};
+
+const SEVERITY_COLOR: Record<'high' | 'medium' | 'low', string> = {
+  high: '#dc2626',
+  medium: '#f59e0b',
+  low: '#94a3b8',
+};
+
+function AntiCheatEventsTab({ attemptId }: { attemptId: string }) {
+  const [events, setEvents] = useState<AntiCheatEvent[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [filterSeverity, setFilterSeverity] = useState<'all' | 'medium-plus'>('all');
+
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch<AntiCheatEvent[]>(`/attempts/${attemptId}/events`)
+      .then((rows) => {
+        if (!cancelled) setEvents(rows);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : 'Không tải được dữ liệu');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [attemptId]);
+
+  const summary = useMemo(() => {
+    if (!events) return null;
+    const byType = new Map<string, number>();
+    let highCount = 0;
+    let mediumCount = 0;
+    for (const e of events) {
+      byType.set(e.type, (byType.get(e.type) ?? 0) + 1);
+      const sev = EVENT_LABELS[e.type]?.severity;
+      if (sev === 'high') highCount++;
+      else if (sev === 'medium') mediumCount++;
+    }
+    return { total: events.length, highCount, mediumCount, byType };
+  }, [events]);
+
+  const filteredEvents = useMemo(() => {
+    if (!events) return [];
+    if (filterSeverity === 'all') return events;
+    return events.filter((e) => {
+      const sev = EVENT_LABELS[e.type]?.severity;
+      return sev === 'high' || sev === 'medium';
+    });
+  }, [events, filterSeverity]);
+
+  if (error) {
+    return <Alert type="error" showIcon message={error} style={{ borderRadius: 8 }} />;
+  }
+  if (!events) {
+    return <Spin />;
+  }
+  if (events.length === 0) {
+    return (
+      <Alert
+        type="success"
+        showIcon
+        message="Không có hành vi đáng chú ý"
+        description="Học viên không có vi phạm anti-cheat nào được ghi nhận trong lượt thi này."
+        style={{ borderRadius: 8 }}
+      />
+    );
+  }
+
+  return (
+    <div style={{ padding: 12 }}>
+      {/* Summary card */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+          gap: 12,
+          marginBottom: 16,
+        }}
+      >
+        <SummaryTile label="Tổng sự kiện" value={summary?.total ?? 0} color={C.text} />
+        <SummaryTile label="Nghiêm trọng" value={summary?.highCount ?? 0} color={SEVERITY_COLOR.high} />
+        <SummaryTile label="Cảnh báo" value={summary?.mediumCount ?? 0} color={SEVERITY_COLOR.medium} />
+      </div>
+
+      {/* Filter */}
+      <div style={{ marginBottom: 12 }}>
+        <Space>
+          <Typography.Text style={{ fontSize: 13, color: C.textSecondary }}>Hiển thị:</Typography.Text>
+          <Button
+            size="small"
+            type={filterSeverity === 'all' ? 'primary' : 'default'}
+            onClick={() => setFilterSeverity('all')}
+          >
+            Tất cả ({events.length})
+          </Button>
+          <Button
+            size="small"
+            type={filterSeverity === 'medium-plus' ? 'primary' : 'default'}
+            onClick={() => setFilterSeverity('medium-plus')}
+          >
+            Quan trọng ({(summary?.highCount ?? 0) + (summary?.mediumCount ?? 0)})
+          </Button>
+        </Space>
+      </div>
+
+      {/* Timeline */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {filteredEvents.map((evt) => {
+          const meta = EVENT_LABELS[evt.type] ?? {
+            label: evt.type,
+            severity: 'low' as const,
+            icon: '•',
+          };
+          const color = SEVERITY_COLOR[meta.severity];
+          const time = new Date(evt.occurredAt).toLocaleString('vi-VN', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          });
+          return (
+            <div
+              key={evt.id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                padding: '8px 12px',
+                borderRadius: 8,
+                background: C.surface,
+                border: `1px solid ${C.border}`,
+                borderLeft: `3px solid ${color}`,
+              }}
+            >
+              <span style={{ fontSize: 16 }}>{meta.icon}</span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 500, color: C.text }}>{meta.label}</div>
+                <div style={{ fontSize: 11, color: C.textSecondary }}>
+                  {time}
+                  {evt.durationMs ? ` · kéo dài ${(evt.durationMs / 1000).toFixed(1)}s` : ''}
+                </div>
+              </div>
+              <span
+                style={{
+                  fontSize: 10,
+                  padding: '2px 8px',
+                  borderRadius: 999,
+                  background: color + '22',
+                  color,
+                  fontWeight: 600,
+                  textTransform: 'uppercase',
+                  flexShrink: 0,
+                }}
+              >
+                {meta.severity === 'high' ? 'Cao' : meta.severity === 'medium' ? 'TB' : 'Thấp'}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SummaryTile({ label, value, color }: { label: string; value: number; color: string }) {
+  return (
+    <div
+      style={{
+        padding: 12,
+        background: C.surfaceMuted,
+        border: `1px solid ${C.border}`,
+        borderRadius: 8,
+      }}
+    >
+      <div style={{ fontSize: 11, color: C.textSecondary, marginBottom: 4 }}>{label}</div>
+      <div style={{ fontSize: 24, fontWeight: 700, color }}>{value}</div>
     </div>
   );
 }

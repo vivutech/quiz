@@ -1363,6 +1363,8 @@ model ExamAttempt {
   examAttemptQuestions ExamAttemptQuestion[]
   attemptDetails       AttemptDetail[]
   submissionFiles      SubmissionFile[]
+  // Phase B — anti-cheat events tracking
+  antiCheatEvents      ExamAttemptEvent[]
 
   @@index([userId])
   @@index([examId])
@@ -1372,6 +1374,60 @@ model ExamAttempt {
   @@index([isPreview])
   @@index([gradedById, gradedAt(sort: Desc)])
   @@map("exam_attempts")
+}
+
+/**
+ * Anti-cheat event log cho exam attempt.
+ *
+ * FE gửi batch khi học viên có hành vi đáng ngờ (chuyển tab, thoát fullscreen,
+ * paste, right-click...). Backend chỉ store, không enforce — auto-submit
+ * decision do FE trigger qua endpoint submit thường.
+ *
+ * Idempotency: clientEventId là UUID client-gen → upsert tránh duplicate khi
+ * beacon retry. KHÔNG có FK constraint vào client column — chỉ unique pair.
+ */
+model ExamAttemptEvent {
+  id            String                @id @default(uuid()) @db.Uuid
+  attemptId     String                @map("attempt_id") @db.Uuid
+  /** UUID do client tự gen, dùng để dedupe khi beacon retry. */
+  clientEventId String                @map("client_event_id") @db.Uuid
+  type          ExamAttemptEventType
+  occurredAt    DateTime              @map("occurred_at") @db.Timestamptz(6)
+  /** ms duration của event (vd: tab hidden trong N ms). Null nếu instantaneous. */
+  durationMs    Int?                  @map("duration_ms")
+  /** Metadata tự do: tabUrl, key combo, screen size... JSON nhỏ. */
+  metadata      Json?                 @db.JsonB
+  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  attempt ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, clientEventId])
+  @@index([attemptId, occurredAt])
+  @@index([type])
+  @@map("exam_attempt_events")
+}
+
+enum ExamAttemptEventType {
+  /** document.visibilityState = 'hidden' (chuyển tab, minimize, screen lock) */
+  TAB_HIDDEN
+  /** window.blur — alt+tab, click ngoài window */
+  WINDOW_BLUR
+  /** Học viên thoát fullscreen — trigger auto-submit */
+  FULLSCREEN_EXIT
+  /** Ctrl+C / oncopy */
+  COPY
+  /** Ctrl+V / onpaste */
+  PASTE
+  /** contextmenu — right-click */
+  RIGHT_CLICK
+  /** Ctrl+P / window.print — học viên thử in màn hình */
+  PRINT_ATTEMPT
+  /** DevTools detection (heuristic — window size jump) */
+  DEVTOOLS_OPEN
+  /** Auto-submit triggered bởi anti-cheat policy */
+  AUTO_SUBMITTED
+
+  @@map("exam_attempt_event_type")
 }
 
 model ExamAttemptQuestion {

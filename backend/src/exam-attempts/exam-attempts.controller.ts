@@ -6,6 +6,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { GradeAttemptDto } from './dto/grade-attempt.dto';
+import { RecordEventsDto } from './dto/record-event.dto';
 import { RegisterSubmissionDto } from './dto/register-submission.dto';
 import { SaveAnswersDto } from './dto/save-answers.dto';
 import { ExamAttemptsService } from './exam-attempts.service';
@@ -135,5 +136,34 @@ export class ExamAttemptsController {
   @ApiOperation({ summary: 'Danh sách lượt thi theo đề (CMS)' })
   listByExam(@Param('examId', ParseUUIDPipe) examId: string) {
     return this.attempts.listByExam(examId);
+  }
+
+  // ── Phase B — Anti-cheat event tracking ──────────────────────────────────
+
+  @Post('attempts/:id/events')
+  @ApiOperation({
+    summary:
+      'PB-1 — Ghi nhận batch anti-cheat events (tab hidden, fullscreen exit, ' +
+      'copy/paste...). Idempotent qua clientEventId UUID. Tối đa 50 events/batch.',
+  })
+  recordEvents(
+    @Param('id', ParseUUIDPipe) attemptId: string,
+    @CurrentUser('id') userId: string,
+    @Body() dto: RecordEventsDto,
+  ) {
+    return this.attempts.recordEvents(attemptId, userId, dto.events);
+  }
+
+  @Get('attempts/:id/events')
+  @ApiOperation({
+    summary:
+      'PB-3 — List events theo attemptId. Student xem được lượt mình, ' +
+      'teacher/admin xem mọi lượt (cho grading screen).',
+  })
+  listEvents(
+    @Param('id', ParseUUIDPipe) attemptId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.attempts.listEvents(attemptId, user);
   }
 }

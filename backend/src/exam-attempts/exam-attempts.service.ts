@@ -1471,6 +1471,96 @@ export class ExamAttemptsService {
     }
   }
 
+  // ── Phase B — Anti-cheat events ──────────────────────────────────────────
+
+  /**
+   * Ghi nhận batch events từ FE trong khi attempt đang IN_PROGRESS.
+   *
+   * Idempotent: dùng `attemptId + clientEventId` unique constraint — beacon
+   * retry cùng UUID sẽ no-op (skipDuplicates).
+   *
+   * Reject nếu:
+   *   - Attempt không thuộc user (ngăn injection event vào lượt của bạn cùng lớp)
+   *   - Attempt đã ngoài IN_PROGRESS (kết thúc rồi — không cần track nữa)
+   *
+   * Trả về { accepted: N } để FE biết bao nhiêu event ghi nhận sau dedupe.
+   */
+  async recordEvents(
+    attemptId: string,
+    userId: string,
+    events: Array<{
+      clientEventId: string;
+      type: import('@prisma/client').ExamAttemptEventType;
+      occurredAt: string;
+      durationMs?: number;
+      metadata?: Record<string, unknown>;
+    }>,
+  ) {
+    if (!Array.isArray(events) || events.length === 0) return { accepted: 0 };
+    // Cap 50 events per batch — DTO đã validate nhưng defense in depth.
+    const safeEvents = events.slice(0, 50);
+
+    const att = await this.prisma.examAttempt.findUnique({
+      where: { id: attemptId },
+      select: { id: true, userId: true, status: true },
+    });
+    if (!att) throw new NotFoundException('Không tìm thấy lượt thi');
+    if (att.userId !== userId) throw new ForbiddenException();
+    // Cho phép ghi event sau khi auto-submit nếu type = AUTO_SUBMITTED (FE
+    // beacon sau khi trigger submit). Các status khác = bài đã đóng từ lâu, reject.
+    const isInProgress = att.status === 'IN_PROGRESS';
+    const acceptAutoSubmit =
+      safeEvents.every((e) => e.type === 'AUTO_SUBMITTED') &&
+      (att.status === 'PENDING_GRADING' || att.status === 'COMPLETED');
+    if (!isInProgress && !acceptAutoSubmit) {
+      throw new BadRequestException('Lượt thi không còn mở để ghi event');
+    }
+
+    const result = await this.prisma.examAttemptEvent.createMany({
+      data: safeEvents.map((e) => ({
+        attemptId,
+        clientEventId: e.clientEventId,
+        type: e.type,
+        occurredAt: new Date(e.occurredAt),
+        durationMs: e.durationMs ?? null,
+        metadata: (e.metadata as Prisma.InputJsonValue | undefined) ?? Prisma.JsonNull,
+      })),
+      skipDuplicates: true,
+    });
+
+    return { accepted: result.count };
+  }
+
+  /**
+   * List events theo attemptId — dùng cho teacher view trong grading screen.
+   *
+   * Sort: occurredAt ASC để dễ đọc timeline. Limit 500 events default (nếu
+   * attempt có > 500 thì user spam — vẫn cap để response nhẹ).
+   */
+  async listEvents(attemptId: string, requestor: AuthUser) {
+    const att = await this.prisma.examAttempt.findUnique({
+      where: { id: attemptId },
+      select: { id: true, userId: true },
+    });
+    if (!att) throw new NotFoundException('Không tìm thấy lượt thi');
+    // STUDENT chỉ xem được event của lượt mình. Teacher/admin xem tất cả.
+    if (requestor.role === 'STUDENT' && att.userId !== requestor.id) {
+      throw new ForbiddenException();
+    }
+    return this.prisma.examAttemptEvent.findMany({
+      where: { attemptId },
+      orderBy: { occurredAt: 'asc' },
+      take: 500,
+      select: {
+        id: true,
+        type: true,
+        occurredAt: true,
+        durationMs: true,
+        metadata: true,
+      },
+    });
+  }
+
   private presentAttempt(att: any, strip: boolean) {
     const eaq = (att.examAttemptQuestions || []).map((row: any) => ({
       ...row,

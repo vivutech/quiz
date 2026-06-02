@@ -7,6 +7,7 @@ import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch, getToken, presignUpload, registerSubmission } from '@/lib/api';
 import { createAttemptsSocket } from '@/lib/realtime';
+import { useAntiCheat, type AntiCheatEventType } from '@/hooks/useAntiCheat';
 import type { Socket } from 'socket.io-client';
 import { PageHeader } from '@/components/learn/PageHeader';
 import Image from 'next/image';
@@ -538,6 +539,44 @@ function ResultInlineBlock({
   );
 }
 
+/**
+ * PB-2: Banner gợi ý học viên bấm vào fullscreen mode. Vì browser yêu cầu
+ * fullscreen request trong user-gesture, ta KHÔNG thể auto-trigger — banner
+ * này hiển thị nút "Vào toàn màn hình" mà học viên click thủ công.
+ *
+ * Banner tự ẩn khi document.fullscreenElement đã set.
+ */
+function FullscreenEntryBanner({ onEnter }: { onEnter: () => void }) {
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', onChange);
+    onChange();
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  if (isFullscreen) return null;
+  return (
+    <Alert
+      type="info"
+      showIcon
+      banner
+      style={{ marginBottom: 16 }}
+      message={
+        <Space>
+          <span>
+            <strong>Chế độ chống gian lận:</strong> Đề nghị bấm vào{' '}
+            <em>Vào toàn màn hình</em> để tập trung làm bài. Thoát fullscreen sẽ
+            tự động nộp bài.
+          </span>
+          <Button size="small" type="primary" onClick={onEnter}>
+            Vào toàn màn hình
+          </Button>
+        </Space>
+      }
+    />
+  );
+}
+
 export default function AttemptPage() {
   const { message, modal } = App.useApp();
   const screens = Grid.useBreakpoint();
@@ -996,6 +1035,38 @@ export default function AttemptPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [submitting, attemptId]);
+
+  // ── PB-2: Anti-cheat tracking ────────────────────────────────────────────
+  // Active khi attempt đang IN_PROGRESS và KHÔNG phải preview (teacher mode).
+  const antiCheatActive =
+    data?.status === 'IN_PROGRESS' && !data?.isPreview;
+  const [violationWarning, setViolationWarning] = useState<{
+    type: AntiCheatEventType;
+    at: string;
+  } | null>(null);
+  const antiCheat = useAntiCheat({
+    attemptId: data?.id ?? null,
+    active: !!antiCheatActive,
+    getToken,
+    onAutoSubmit: (reason) => {
+      // Force auto-submit khi học viên thoát fullscreen / tab hidden > threshold.
+      // KHÔNG modal confirm — chính sách strictest đã chốt với user (Q3).
+      message.warning(
+        reason === 'FULLSCREEN_EXIT'
+          ? 'Bạn đã thoát chế độ toàn màn hình — bài thi tự động nộp.'
+          : 'Bạn rời màn hình quá lâu — bài thi tự động nộp.',
+        4,
+      );
+      void doSubmit();
+    },
+    onEvent: (evt) => {
+      // Show transient warning cho các event soft (copy/paste/right-click).
+      // FULLSCREEN/TAB_HIDDEN đã có message.warning ở onAutoSubmit.
+      if (['COPY', 'PASTE', 'RIGHT_CLICK', 'PRINT_ATTEMPT'].includes(evt.type)) {
+        setViolationWarning({ type: evt.type, at: evt.occurredAt });
+      }
+    },
+  });
 
   // `submit` được khai báo SAU `flat` (xem bên dưới) vì cần predicate trên flat.
 
@@ -1590,6 +1661,38 @@ export default function AttemptPage() {
               Bạn có thể nộp bài để xem kết quả như học viên thật.
             </span>
           }
+        />
+      )}
+
+      {/* PB-2: Anti-cheat banners — chỉ hiện trong IN_PROGRESS + không phải preview */}
+      {antiCheatActive && (
+        <FullscreenEntryBanner
+          onEnter={async () => {
+            const ok = await antiCheat.requestFullscreen();
+            if (!ok) {
+              message.error('Trình duyệt từ chối fullscreen — vui lòng bấm thử lại hoặc dùng phím F11.');
+            }
+          }}
+        />
+      )}
+      {violationWarning && (
+        <Alert
+          type="warning"
+          showIcon
+          banner
+          closable
+          onClose={() => setViolationWarning(null)}
+          style={{ marginBottom: 16 }}
+          message={(() => {
+            const labels: Record<string, string> = {
+              COPY: 'Hệ thống đã ghi nhận thao tác copy nội dung.',
+              PASTE: 'Hệ thống đã ghi nhận thao tác paste — có thể bị giáo viên trừ điểm.',
+              RIGHT_CLICK: 'Chuột phải bị chặn trong khi thi.',
+              PRINT_ATTUMPT: 'Hệ thống đã ghi nhận thao tác in màn hình.',
+              PRINT_ATTEMPT: 'Hệ thống đã ghi nhận thao tác in màn hình.',
+            };
+            return labels[violationWarning.type] || `Hành vi đáng chú ý đã được ghi nhận: ${violationWarning.type}`;
+          })()}
         />
       )}
 
