@@ -39,6 +39,7 @@ import { DailyQuestsModule } from './daily-quests/daily-quests.module';
 import { PredictionsModule } from './predictions/predictions.module';
 import { QuickTestModule } from './quick-test/quick-test.module';
 import { AiGradingModule } from './ai-grading/ai-grading.module';
+import { ReportsModule } from './reports/reports.module';
 
 @Module({
   imports: [
@@ -89,6 +90,7 @@ import { AiGradingModule } from './ai-grading/ai-grading.module';
     PredictionsModule,
     QuickTestModule,
     AiGradingModule,
+    ReportsModule,
   ],
 })
 export class AppModule {}

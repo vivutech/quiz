@@ -19,6 +19,7 @@ import {
   BookOutlined,
   CalendarOutlined,
   DeleteOutlined,
+  DownloadOutlined,
   ReloadOutlined,
   TeamOutlined,
   TrophyOutlined,
@@ -31,6 +32,7 @@ import {
   Card,
   Col,
   Drawer,
+  Dropdown,
   Empty,
   Popconfirm,
   Progress,
@@ -340,6 +342,8 @@ export default function ClassDetailPage() {
               <Link href={`/dashboard/courses/${detail.courseId}`}>
                 <Button icon={<BookOutlined />}>Lộ trình & đề của khoá</Button>
               </Link>
+              {/* PC-4: Dropdown xuất bảng điểm Excel/Word/PDF */}
+              <ExportGradesButton classId={detail.id} />
               <Button
                 icon={<ReloadOutlined />}
                 onClick={() => {
@@ -391,5 +395,81 @@ export default function ClassDetailPage() {
         />
       </Drawer>
     </div>
+  );
+}
+
+/**
+ * PC-4: Dropdown button "Xuất bảng điểm" → 3 format Excel/Word/PDF.
+ *
+ * Auth: dùng fetch + Authorization header (download không qua apiFetch vì
+ * apiFetch parse response as JSON, ta cần blob). Trigger download bằng anchor
+ * tag tạo URL từ blob.
+ */
+function ExportGradesButton({ classId }: { classId: string }) {
+  const [downloading, setDownloading] = useState<string | null>(null);
+
+  const download = async (format: 'xlsx' | 'docx' | 'pdf') => {
+    setDownloading(format);
+    try {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
+      const res = await fetch(`/api/reports/classes/${classId}/grades.${format}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const blob = await res.blob();
+      // Trigger browser download dialog
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      // Filename từ Content-Disposition (backend đã set)
+      const cd = res.headers.get('Content-Disposition') ?? '';
+      const m = /filename="([^"]+)"/.exec(cd);
+      a.download = m?.[1] ?? `bang-diem.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Xuất file thất bại';
+      // antd message global qua App context — fallback alert nếu không có
+      // eslint-disable-next-line no-alert
+      alert(msg);
+    } finally {
+      setDownloading(null);
+    }
+  };
+
+  return (
+    <Dropdown
+      menu={{
+        items: [
+          {
+            key: 'xlsx',
+            label: downloading === 'xlsx' ? 'Đang xuất Excel…' : 'Xuất Excel (.xlsx)',
+            disabled: !!downloading,
+          },
+          {
+            key: 'docx',
+            label: downloading === 'docx' ? 'Đang xuất Word…' : 'Xuất Word (.docx)',
+            disabled: !!downloading,
+          },
+          {
+            key: 'pdf',
+            label: downloading === 'pdf' ? 'Đang xuất PDF…' : 'Xuất PDF (.pdf)',
+            disabled: !!downloading,
+          },
+        ],
+        onClick: ({ key }) => {
+          void download(key as 'xlsx' | 'docx' | 'pdf');
+        },
+      }}
+      trigger={['click']}
+    >
+      <Button icon={<DownloadOutlined />} loading={!!downloading}>
+        Xuất bảng điểm
+      </Button>
+    </Dropdown>
   );
 }
