@@ -130,20 +130,35 @@ export class AiGradingService {
       );
     }
 
-    const provider = params.provider ?? config.defaultProvider;
+    // Provider resolution order:
+    //   1. Explicit param.provider (caller chỉ định)
+    //   2. config.defaultProvider (admin set)
+    //   3. Auto-pick: provider ĐẦU TIÊN có apiKey hợp lệ (không masked)
+    // Bước 3 quan trọng: config cũ có thể thiếu defaultProvider (undefined) →
+    // trước đây providers[undefined] = undefined → fail dù có key. Giờ auto-fall
+    // back để AI vẫn chấm được.
+    const isUsableKey = (k: string | undefined): boolean =>
+      typeof k === 'string' && k.trim().length > 0 && !/\*{3,}/.test(k);
+
+    const configuredProviders = Object.entries(config.providers)
+      .filter(([, cfg]) => isUsableKey(cfg?.apiKey))
+      .map(([k]) => k as 'anthropic' | 'openai' | 'google' | 'gemma');
+
+    if (configuredProviders.length === 0) {
+      throw new BadRequestException(
+        'Chưa cấu hình API key hợp lệ cho provider nào. Mở Settings → AI Chấm bài để nhập key.',
+      );
+    }
+
+    let provider = params.provider ?? config.defaultProvider;
+    // defaultProvider thiếu/không có key → auto-pick provider có key đầu tiên.
+    if (!provider || !isUsableKey(config.providers[provider]?.apiKey)) {
+      provider = configuredProviders[0];
+    }
     const providerCfg = config.providers[provider];
     if (!providerCfg?.apiKey) {
-      // Check if user picked a provider but only configured a different one
-      const configuredProviders = Object.entries(config.providers)
-        .filter(([, cfg]) => cfg?.apiKey)
-        .map(([k]) => k);
-      if (configuredProviders.length === 0) {
-        throw new BadRequestException(
-          'Chưa cấu hình API key cho provider nào. Mở Settings → AI Chấm bài để nhập key.',
-        );
-      }
       throw new BadRequestException(
-        `Provider "${provider}" chưa có API key. Đã có key cho: ${configuredProviders.join(', ')}. Đổi default provider hoặc thêm key cho ${provider}.`,
+        `Provider "${provider}" chưa có API key. Đã có key cho: ${configuredProviders.join(', ')}.`,
       );
     }
 
@@ -478,7 +493,8 @@ Chỉ trả về JSON, KHÔNG markdown, KHÔNG giải thích thêm:
     prompt: string,
     cfg: AiProviderConfig,
   ): Promise<GradeEssayResult> {
-    const model = cfg.model || 'gpt-4o';
+    // gpt-4o-mini: rẻ hơn ~30× gpt-4o, đủ tốt cho chấm essay theo rubric.
+    const model = cfg.model || 'gpt-4o-mini';
     const baseUrl = cfg.baseUrl || 'https://api.openai.com';
     const res = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: 'POST',
@@ -518,7 +534,10 @@ Chỉ trả về JSON, KHÔNG markdown, KHÔNG giải thích thêm:
     prompt: string,
     cfg: AiProviderConfig,
   ): Promise<GradeEssayResult> {
-    const model = cfg.model || 'gemini-1.5-pro';
+    // gemini-1.5-pro đã bị Google gỡ khỏi v1beta (404 NOT_FOUND). Default mới
+    // gemini-2.0-flash — nhanh, rẻ, ổn định cho chấm essay. Free tier có quota
+    // riêng cho từng model nhỏ; flash-lite quota cao nhất.
+    const model = cfg.model || 'gemini-2.0-flash';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${cfg.apiKey}`;
 
     const res = await fetch(url, {
