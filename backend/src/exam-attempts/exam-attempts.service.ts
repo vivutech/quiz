@@ -498,10 +498,22 @@ export class ExamAttemptsService {
     });
   }
 
-  /** Lượt chờ chấm tay (tự luận / office task, …) */
+  /**
+   * Lượt chờ chấm tay (tự luận / office task, …).
+   *
+   * CHỈ trả về bài THI THẬT (MOCK / CONTEST). Bài ÔN LUYỆN (PRACTICE /
+   * USER_CUSTOM) do AI tự chấm theo rubric — KHÔNG cần giáo viên duyệt, nên
+   * không xuất hiện trong hàng chờ chấm dù vì lý do nào đó còn ở PENDING_GRADING
+   * (vd AI thiếu rubric, provider lỗi, hoặc đề ôn luyện không bật auto-grade).
+   * Theo dõi bài ôn luyện ở trang /dashboard/practice-reviews.
+   */
   async listPendingGrading() {
     return this.prisma.examAttempt.findMany({
-      where: { status: ExamAttemptStatus.PENDING_GRADING },
+      where: {
+        status: ExamAttemptStatus.PENDING_GRADING,
+        isPreview: false,
+        exam: { type: { in: [ExamType.MOCK, ExamType.CONTEST] } },
+      },
       orderBy: { endTime: 'desc' },
       include: {
         exam: { select: { id: true, title: true } },
