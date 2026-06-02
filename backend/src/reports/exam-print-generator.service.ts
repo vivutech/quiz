@@ -17,14 +17,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import * as path from 'path';
 import * as fs from 'fs';
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const PdfPrinter = require('pdfmake');
+// pdfmake v0.3.x: instance API qua `setFonts()` + `createPdf()` — KHÔNG dùng
+// PdfPrinter constructor (đã deprecate ở version này).
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
+const pdfMake: any = require('pdfmake');
 import { PrismaService } from '../prisma/prisma.service';
-
-type TFontDictionary = Record<
-  string,
-  { normal: string; bold: string; italics: string; bolditalics: string }
->;
 
 export interface PrintExamOptions {
   variant?: 'student' | 'teacher';
@@ -38,9 +35,9 @@ export interface PrintExamOptions {
 
 @Injectable()
 export class ExamPrintGeneratorService {
-  private fonts: TFontDictionary;
-
   constructor(private readonly prisma: PrismaService) {
+    // pdfMake.setFonts() idempotent — gọi cả 2 service (PdfGen + ExamPrintGen)
+    // cùng config OK. Font config global cho instance.
     const robotoDir = path.join(
       __dirname,
       '..',
@@ -59,14 +56,14 @@ export class ExamPrintGeneratorService {
       throw new Error(`pdfmake font not found: ${filename}`);
     };
 
-    this.fonts = {
+    pdfMake.setFonts({
       Roboto: {
         normal: resolveFont('Roboto-Regular.ttf'),
         bold: resolveFont('Roboto-Medium.ttf'),
         italics: resolveFont('Roboto-Italic.ttf'),
         bolditalics: resolveFont('Roboto-MediumItalic.ttf'),
       },
-    };
+    });
   }
 
   async generate(examId: string, opts: PrintExamOptions = {}): Promise<Buffer> {
@@ -265,16 +262,10 @@ export class ExamPrintGeneratorService {
       };
     }
 
-    const printer = new PdfPrinter(this.fonts);
-    const pdfDoc = printer.createPdfKitDocument(docDefinition);
-
-    return new Promise<Buffer>((resolve, reject) => {
-      const chunks: Buffer[] = [];
-      pdfDoc.on('data', (c: Buffer) => chunks.push(c));
-      pdfDoc.on('end', () => resolve(Buffer.concat(chunks)));
-      pdfDoc.on('error', reject);
-      pdfDoc.end();
-    });
+    // pdfmake v0.3.x API: createPdf() → OutputDocumentServer.getBuffer()
+    const pdfDoc = pdfMake.createPdf(docDefinition);
+    const buf = await pdfDoc.getBuffer();
+    return buf as Buffer;
   }
 
   /**
