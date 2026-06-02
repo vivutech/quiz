@@ -2,6 +2,7 @@ import { ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundExce
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { availabilityErrorMessage, userCanAccessExamByCourses } from '../common/utils/exam-access.util';
 import { answerMatches, localDayKey, shuffle } from '../common/utils/quiz-grading.util';
+import { sanitizeAnswersState, sanitizeRichHtml, sanitizeStudentAnswer } from '../common/utils/sanitize-rich-html.util';
 import {
   ExamAttemptStatus,
   ExamStatus,
@@ -514,9 +515,12 @@ export class ExamAttemptsService {
    * PENDING_GRADING (e.g., partial grading session) or already COMPLETED.
    */
   async saveTeacherFeedback(attemptId: string, feedback: string) {
+    // PA-1: feedback có thể chứa HTML từ rich editor (giáo viên gõ công thức,
+    // bold/italic). Sanitize trước khi save để không lưu script.
+    const sanitized = sanitizeRichHtml(feedback);
     await this.prisma.examAttempt.update({
       where: { id: attemptId },
-      data: { teacherFeedback: feedback },
+      data: { teacherFeedback: sanitized },
     });
     return { ok: true };
   }
@@ -548,11 +552,17 @@ export class ExamAttemptsService {
         if (!row) {
           throw new BadRequestException(`Chi tiết ${d.id} không thuộc lượt này`);
         }
+        // PA-1: teacherComment có thể chứa rich HTML (gv gõ math, format).
+        // Sanitize trước save. null hoặc undefined → giữ null.
+        const safeComment =
+          d.teacherComment !== undefined && d.teacherComment !== null
+            ? sanitizeRichHtml(d.teacherComment)
+            : null;
         await tx.attemptDetail.update({
           where: { id: d.id },
           data: {
             scoreEarned: new Prisma.Decimal(d.scoreEarned),
-            teacherComment: d.teacherComment ?? null,
+            teacherComment: safeComment,
           },
         });
       }
@@ -573,7 +583,9 @@ export class ExamAttemptsService {
           // Persist overall feedback ONLY if explicitly provided by the caller.
           // `undefined` skips the field entirely (Prisma quirk); empty string
           // is a valid value meaning "clear the feedback".
-          ...(teacherFeedback !== undefined ? { teacherFeedback } : {}),
+          ...(teacherFeedback !== undefined
+            ? { teacherFeedback: sanitizeRichHtml(teacherFeedback) }
+            : {}),
         },
       });
     });
@@ -776,7 +788,13 @@ export class ExamAttemptsService {
             attemptId,
             questionId: eaq.questionId,
             examAttemptQuestionId: eaq.id,
-            studentAnswer: studentAns === undefined ? Prisma.JsonNull : (studentAns as Prisma.InputJsonValue),
+            // PA-1: defense-in-depth — sanitize lần nữa khi materialize vào
+            // attempt_details, dù saveAnswers đã sanitize. Đảm bảo dữ liệu cũ
+            // (trước migration) chạy qua cùng filter.
+            studentAnswer:
+              studentAns === undefined
+                ? Prisma.JsonNull
+                : (sanitizeStudentAnswer(studentAns) as Prisma.InputJsonValue),
             isCorrect,
             scoreEarned,
             chapterIdAtAttempt: taxonomy.chapterId,
@@ -1192,7 +1210,11 @@ export class ExamAttemptsService {
       throw new BadRequestException('Lượt thi không còn mở để lưu');
     }
     const prev = (att.answersState as Record<string, unknown>) || {};
-    const merged = { ...prev, ...answersState };
+    // PA-1: Sanitize HTML từ rich text editor (essay). Apply per-answer trước
+    // khi merge — tránh attacker inject `<script>` qua answersState payload.
+    // MCQ/single-choice không có field `richHtml` → pass-through không đổi.
+    const sanitized = sanitizeAnswersState(answersState);
+    const merged = { ...prev, ...sanitized };
     return this.prisma.examAttempt.update({
       where: { id: attemptId },
       data: { answersState: merged as Prisma.InputJsonValue },
@@ -1258,7 +1280,13 @@ export class ExamAttemptsService {
             attemptId,
             questionId: eaq.questionId,
             examAttemptQuestionId: eaq.id,
-            studentAnswer: studentAns === undefined ? Prisma.JsonNull : (studentAns as Prisma.InputJsonValue),
+            // PA-1: defense-in-depth — sanitize lần nữa khi materialize vào
+            // attempt_details, dù saveAnswers đã sanitize. Đảm bảo dữ liệu cũ
+            // (trước migration) chạy qua cùng filter.
+            studentAnswer:
+              studentAns === undefined
+                ? Prisma.JsonNull
+                : (sanitizeStudentAnswer(studentAns) as Prisma.InputJsonValue),
             isCorrect,
             scoreEarned,
             chapterIdAtAttempt: taxonomy.chapterId,

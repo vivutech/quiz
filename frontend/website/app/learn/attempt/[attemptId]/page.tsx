@@ -10,6 +10,13 @@ import { createAttemptsSocket } from '@/lib/realtime';
 import type { Socket } from 'socket.io-client';
 import { PageHeader } from '@/components/learn/PageHeader';
 import Image from 'next/image';
+import dynamic from 'next/dynamic';
+
+// PA-3: TipTap RichTextEditor + RichTextRenderer lazy-loaded để tránh
+// bundle KaTeX + mathlive trong initial page load. Cả 2 đều client-only
+// vì TipTap dùng ProseMirror DOM, mathlive là Web Component.
+const RichTextEditor = dynamic(() => import('@/components/editor/RichTextEditor'), { ssr: false });
+const RichTextRenderer = dynamic(() => import('@/components/editor/RichTextRenderer'), { ssr: false });
 
 const CLIENT_META = '__client' as const;
 
@@ -208,11 +215,32 @@ function fmtAnswer(v: unknown): string {
   if (v === undefined || v === null) return '—';
   if (Array.isArray(v)) return v.map(String).join(', ');
   if (typeof v === 'string') return v;
+  // PA-3: ESSAY answer giờ là { richHtml, text } object. Format theo plain text
+  // (text field) cho review mode TextInline; nếu cần render rich → component
+  // riêng tự đọc richHtml.
+  if (typeof v === 'object') {
+    const o = v as { text?: unknown; richHtml?: unknown };
+    if (typeof o.text === 'string' && o.text.trim()) return o.text;
+    if (typeof o.richHtml === 'string') {
+      // Strip HTML tags cho display fallback — KHÔNG bypass sanitize, chỉ
+      // tránh hiển thị `<p>...</p>` literal.
+      return o.richHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+  }
   try {
     return JSON.stringify(v);
   } catch {
     return String(v);
   }
+}
+
+/** Extract richHtml từ answer value cho rendering trong review mode. */
+function extractRichHtml(v: unknown): string | null {
+  if (v && typeof v === 'object' && 'richHtml' in (v as Record<string, unknown>)) {
+    const r = (v as { richHtml?: unknown }).richHtml;
+    return typeof r === 'string' && r.trim() ? r : null;
+  }
+  return null;
 }
 
 /**
@@ -364,16 +392,22 @@ function QuestionStatusBadge({
 function ResultInlineBlock({
   isCorrect,
   studentAnswer,
+  studentAnswerHtml,
   correctAnswer,
   scoreEarned,
   teacherComment,
+  teacherCommentHtml,
   isEssay,
 }: {
   isCorrect: boolean | null;
   studentAnswer: string;
+  /** PA-3: HTML đã render KaTeX cho essay answer. Khi có + isEssay → render rich. */
+  studentAnswerHtml?: string | null;
   correctAnswer: string;
   scoreEarned: string | null;
   teacherComment: string | null;
+  /** PA-3: teacherComment cũng có thể là rich HTML (gv gõ math trong feedback). */
+  teacherCommentHtml?: string | null;
   isEssay: boolean;
 }) {
   const stripeColor =
@@ -446,16 +480,22 @@ function ResultInlineBlock({
           lineHeight: 1.5,
         }}
       >
-        <dt style={{ color: '#64748b', fontWeight: 500 }}>Bạn chọn:</dt>
+        <dt style={{ color: '#64748b', fontWeight: 500 }}>{isEssay ? 'Bài làm:' : 'Bạn chọn:'}</dt>
         <dd
           style={{
             margin: 0,
             color: isCorrect === false ? '#dc2626' : '#0f172a',
-            fontWeight: 500,
+            fontWeight: isEssay ? 400 : 500,
             wordBreak: 'break-word',
           }}
         >
-          {studentAnswer}
+          {/* PA-3: Essay với rich HTML → render qua RichTextRenderer (KaTeX-safe).
+              Plain text fallback cho legacy data hoặc MCQ. */}
+          {isEssay && studentAnswerHtml ? (
+            <RichTextRenderer html={studentAnswerHtml} />
+          ) : (
+            studentAnswer
+          )}
         </dd>
         {!isEssay && (
           <>
@@ -474,8 +514,9 @@ function ResultInlineBlock({
         )}
       </dl>
 
-      {/* Teacher / AI comment — separate visually with a divider */}
-      {teacherComment?.trim() && (
+      {/* Teacher / AI comment — separate visually with a divider.
+          PA-3: comment có thể chứa rich HTML (gv gõ math) — dùng Renderer. */}
+      {(teacherCommentHtml?.trim() || teacherComment?.trim()) && (
         <div
           style={{
             marginTop: 8,
@@ -483,11 +524,14 @@ function ResultInlineBlock({
             borderTop: '1px dashed #e2e8f0',
             fontSize: 12,
             color: '#475569',
-            fontStyle: 'italic',
             lineHeight: 1.5,
           }}
         >
-          {teacherComment}
+          {teacherCommentHtml?.trim() ? (
+            <RichTextRenderer html={teacherCommentHtml} />
+          ) : (
+            <span style={{ fontStyle: 'italic' }}>{teacherComment}</span>
+          )}
         </div>
       )}
     </div>
@@ -1039,13 +1083,30 @@ export default function AttemptPage() {
 
     if (t === 'ESSAY') {
       const files = (data?.submissionFiles || []).filter((f) => f.questionId === eaq.questionId);
+      // PA-3: Rich text editor cho ESSAY. Backward compat: `v` có thể là
+      // string (legacy plain text) hoặc object {richHtml, text}. Wrap string
+      // thành HTML <p> để editor display đúng.
+      const currentHtml = (() => {
+        if (typeof v === 'string') {
+          const escaped = v
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+          return escaped ? `<p>${escaped.replace(/\n/g, '<br/>')}</p>` : '';
+        }
+        if (v && typeof v === 'object' && 'richHtml' in (v as Record<string, unknown>)) {
+          const r = (v as { richHtml?: unknown }).richHtml;
+          return typeof r === 'string' ? r : '';
+        }
+        return '';
+      })();
       return (
         <Space direction="vertical" style={{ width: '100%' }} size="middle">
-          <Input.TextArea
-            rows={6}
-            value={typeof v === 'string' ? v : ''}
-            onChange={(e) => patchAnswer(eaq, e.target.value)}
-            placeholder="Viết câu trả lời…"
+          <RichTextEditor
+            value={currentHtml}
+            placeholder="Viết câu trả lời (bấm nút Toán để chèn công thức)…"
+            minHeight={160}
+            onChange={({ html, text }) => patchAnswer(eaq, { richHtml: html, text })}
           />
           {files.length > 0 && (
             <Typography.Text type="secondary">
@@ -1274,13 +1335,30 @@ export default function AttemptPage() {
 
     if (t === 'ESSAY') {
       const files = (data?.submissionFiles || []).filter((f) => f.questionId === eaq.questionId);
+      // PA-3: Rich text editor cho ESSAY. Backward compat: `v` có thể là
+      // string (legacy plain text) hoặc object {richHtml, text}. Wrap string
+      // thành HTML <p> để editor display đúng.
+      const currentHtml = (() => {
+        if (typeof v === 'string') {
+          const escaped = v
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+          return escaped ? `<p>${escaped.replace(/\n/g, '<br/>')}</p>` : '';
+        }
+        if (v && typeof v === 'object' && 'richHtml' in (v as Record<string, unknown>)) {
+          const r = (v as { richHtml?: unknown }).richHtml;
+          return typeof r === 'string' ? r : '';
+        }
+        return '';
+      })();
       return (
         <Space direction="vertical" style={{ width: '100%' }} size="middle">
-          <Input.TextArea
-            rows={6}
-            value={typeof v === 'string' ? v : ''}
-            onChange={(e) => patchAnswer(eaq, e.target.value)}
-            placeholder="Viết câu trả lời…"
+          <RichTextEditor
+            value={currentHtml}
+            placeholder="Viết câu trả lời (bấm nút Toán để chèn công thức)…"
+            minHeight={160}
+            onChange={({ html, text }) => patchAnswer(eaq, { richHtml: html, text })}
           />
           {files.length > 0 && (
             <Typography.Text type="secondary">
@@ -3059,9 +3137,15 @@ export default function AttemptPage() {
                                         <ResultInlineBlock
                                           isCorrect={isCorrect ?? null}
                                           studentAnswer={fmtAnswer(v) || '—'}
+                                          studentAnswerHtml={extractRichHtml(v)}
                                           correctAnswer={fmtAnswer(eaq.snapshot?.correctAnswer)}
                                           scoreEarned={d?.scoreEarned ?? null}
                                           teacherComment={d?.teacherComment ?? null}
+                                          teacherCommentHtml={
+                                            d?.teacherComment && d.teacherComment.includes('<')
+                                              ? d.teacherComment
+                                              : null
+                                          }
                                           isEssay={qType === 'ESSAY'}
                                         />
                                       )}

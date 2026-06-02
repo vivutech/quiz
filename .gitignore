@@ -17,3 +17,6 @@ Thumbs.db
 
 # Local agent state
 .claude/scheduled_tasks.lock
+
+# vbsec security scan reports
+vbsec-reports/

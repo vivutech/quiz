@@ -45,6 +45,7 @@
     "passport-jwt": "^4.0.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
+    "sanitize-html": "^2.17.4",
     "socket.io": "^4.8.1",
     "squiz-sfb": "file:..",
     "swagger-ui-express": "^5.0.1",
