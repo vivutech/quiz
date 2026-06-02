@@ -689,6 +689,194 @@ export class ExamAttemptsService {
     };
   }
 
+  // ── Quản lý lượt thi tổng (admin) ────────────────────────────────────────
+
+  /**
+   * Danh sách MỌI lượt thi cho trang quản lý tổng (/dashboard/attempts).
+   *
+   * Đây là "lưới an toàn" — phủ mọi tổ hợp (exam.type × status) để không lượt
+   * nào bị mồ côi khỏi CMS. Các view chuyên biệt (chờ chấm, bài ôn luyện AI)
+   * vẫn giữ nguyên; trang này bao phủ phía dưới.
+   *
+   * Lọc đa chiều, phân trang. Mặc định ẩn preview (isPreview=null → ẩn);
+   * truyền isPreview=true để xem riêng preview, hoặc 'all' (undefined ở đây
+   * nghĩa là ẩn — controller map 'all' thành bỏ filter bằng cách set allPreview).
+   */
+  async listAttempts(opts: {
+    status?: ExamAttemptStatus[];
+    type?: ExamType[];
+    examId?: string;
+    userId?: string;
+    classId?: string;
+    from?: string | null;
+    to?: string | null;
+    /** true = chỉ preview; false = ẩn preview (mặc định); null = tất cả. */
+    preview?: boolean | null;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  }) {
+    const page = Math.max(1, opts.page ?? 1);
+    const pageSize = Math.min(100, Math.max(1, opts.pageSize ?? 20));
+
+    const where: Prisma.ExamAttemptWhereInput = {};
+    if (opts.preview === true) where.isPreview = true;
+    else if (opts.preview === null) {
+      /* tất cả — không filter isPreview */
+    } else where.isPreview = false; // mặc định ẩn preview
+
+    if (opts.status?.length) where.status = { in: opts.status };
+    if (opts.examId) where.examId = opts.examId;
+    if (opts.userId) where.userId = opts.userId;
+    if (opts.classId) where.classIdAtAttempt = opts.classId;
+    if (opts.type?.length) where.exam = { type: { in: opts.type } };
+    if (opts.from || opts.to) {
+      where.endTime = {};
+      if (opts.from) where.endTime.gte = new Date(opts.from);
+      if (opts.to) where.endTime.lte = new Date(opts.to);
+    }
+    if (opts.search) {
+      where.OR = [
+        { user: { fullName: { contains: opts.search, mode: 'insensitive' } } },
+        { user: { email: { contains: opts.search, mode: 'insensitive' } } },
+        { exam: { title: { contains: opts.search, mode: 'insensitive' } } },
+      ];
+    }
+
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.examAttempt.count({ where }),
+      this.prisma.examAttempt.findMany({
+        where,
+        orderBy: { startTime: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: {
+          id: true,
+          examId: true,
+          userId: true,
+          status: true,
+          totalScore: true,
+          isPreview: true,
+          startTime: true,
+          endTime: true,
+          gradedAt: true,
+          gradedById: true,
+          user: { select: { id: true, fullName: true, email: true } },
+          exam: { select: { id: true, title: true, type: true } },
+          gradedBy: { select: { id: true, fullName: true } },
+          // Đủ để tính tiến độ chấm + cờ AI, KHÔNG load snapshot (nặng).
+          attemptDetails: {
+            select: { isCorrect: true, scoreEarned: true, teacherComment: true },
+          },
+        },
+      }),
+    ]);
+
+    const items = rows.map((r) => {
+      const details = r.attemptDetails;
+      const detailCount = details.length;
+      const ungraded = details.filter(
+        (d) => d.isCorrect == null && d.scoreEarned == null,
+      ).length;
+      const aiGraded = details.filter((d) =>
+        d.teacherComment?.startsWith('[AI'),
+      ).length;
+      return {
+        attemptId: r.id,
+        studentId: r.userId,
+        studentName: r.user.fullName ?? '(không tên)',
+        studentEmail: r.user.email,
+        examId: r.exam.id,
+        examTitle: r.exam.title,
+        examType: r.exam.type,
+        status: r.status,
+        totalScore: r.totalScore != null ? Number(r.totalScore) : null,
+        isPreview: r.isPreview,
+        startTime: r.startTime,
+        endTime: r.endTime,
+        gradedAt: r.gradedAt,
+        gradedByName: r.gradedBy?.fullName ?? null,
+        hasTeacherGrade: r.gradedById != null,
+        totalDetails: detailCount,
+        gradedDetails: detailCount - ungraded,
+        ungradedDetails: ungraded,
+        aiGradedCount: aiGraded,
+        // Có thể "Hoàn tất" tự động: đang chờ/đã nộp + mọi câu đã có điểm.
+        canFinalize:
+          (r.status === ExamAttemptStatus.PENDING_GRADING ||
+            r.status === ExamAttemptStatus.SUBMITTED) &&
+          ungraded === 0 &&
+          detailCount > 0,
+      };
+    });
+
+    return { items, total, page, pageSize };
+  }
+
+  /**
+   * Hoàn tất một lượt đang kẹt (PENDING_GRADING / SUBMITTED) mà MỌI câu đã có
+   * điểm — cộng dồn scoreEarned → totalScore, chuyển COMPLETED. Idempotent.
+   * KHÔNG set gradedById (không phải chấm tay) — giống auto-finalize.
+   */
+  async finalizeAttempt(attemptId: string) {
+    const att = await this.prisma.examAttempt.findUnique({
+      where: { id: attemptId },
+      select: {
+        status: true,
+        attemptDetails: { select: { isCorrect: true, scoreEarned: true } },
+      },
+    });
+    if (!att) throw new NotFoundException('Không tìm thấy lượt thi');
+    if (att.status === ExamAttemptStatus.COMPLETED) {
+      return { ok: true, alreadyCompleted: true };
+    }
+    if (
+      att.status !== ExamAttemptStatus.PENDING_GRADING &&
+      att.status !== ExamAttemptStatus.SUBMITTED
+    ) {
+      throw new BadRequestException(
+        'Chỉ hoàn tất lượt đang chờ chấm hoặc đã nộp.',
+      );
+    }
+    const stillPending = att.attemptDetails.some(
+      (d) => d.isCorrect == null && d.scoreEarned == null,
+    );
+    if (stillPending) {
+      throw new BadRequestException(
+        'Còn câu chưa chấm — không thể hoàn tất tự động. Hãy chấm tay trước.',
+      );
+    }
+    const total = att.attemptDetails.reduce(
+      (acc, d) => acc.add(d.scoreEarned ?? new Prisma.Decimal(0)),
+      new Prisma.Decimal(0),
+    );
+    await this.prisma.examAttempt.update({
+      where: { id: attemptId },
+      data: { status: ExamAttemptStatus.COMPLETED, totalScore: total },
+    });
+    await this.recomputeTagMasteryForAttempt(attemptId);
+    return { ok: true, totalScore: total.toString() };
+  }
+
+  /**
+   * Xóa lượt PREVIEW (giáo viên thử đề). CHỈ xóa được khi isPreview=true —
+   * chặn xóa nhầm bài thật của học viên. Cascade xóa details/questions/events.
+   */
+  async deletePreviewAttempt(attemptId: string) {
+    const att = await this.prisma.examAttempt.findUnique({
+      where: { id: attemptId },
+      select: { isPreview: true },
+    });
+    if (!att) throw new NotFoundException('Không tìm thấy lượt thi');
+    if (!att.isPreview) {
+      throw new BadRequestException(
+        'Chỉ xóa được lượt PREVIEW (bài thử của giáo viên), không xóa bài thật của học viên.',
+      );
+    }
+    await this.prisma.examAttempt.delete({ where: { id: attemptId } });
+    return { ok: true };
+  }
+
   /**
    * Phase 3 (taxonomy refactor) — batch fetch chapter/subject snapshot info
    * cho danh sách questionIds. Dùng để snapshot vào AttemptDetail tại thời

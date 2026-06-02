@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ExamAttemptStatus, ExamType } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -68,6 +69,86 @@ export class ExamAttemptsController {
       limit: limit ? Number(limit) : undefined,
       search: search?.trim() || undefined,
     });
+  }
+
+  // ── Quản lý lượt thi tổng (admin) ────────────────────────────────────────
+
+  @Get('attempts')
+  @Permissions('grading:read')
+  @ApiOperation({
+    summary:
+      'Quản lý lượt thi tổng — lọc đa chiều (status, type, examId, userId, ' +
+      'classId, from, to, preview, search) + phân trang. Lưới an toàn phủ mọi trạng thái.',
+  })
+  @ApiQuery({ name: 'status', required: false, description: 'CSV: IN_PROGRESS,SUBMITTED,PENDING_GRADING,COMPLETED,EXPIRED' })
+  @ApiQuery({ name: 'type', required: false, description: 'CSV: PRACTICE,MOCK,CONTEST,USER_CUSTOM' })
+  @ApiQuery({ name: 'examId', required: false })
+  @ApiQuery({ name: 'userId', required: false })
+  @ApiQuery({ name: 'classId', required: false })
+  @ApiQuery({ name: 'from', required: false })
+  @ApiQuery({ name: 'to', required: false })
+  @ApiQuery({ name: 'preview', required: false, description: 'hide (mặc định) | only | all' })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'pageSize', required: false })
+  listAttempts(
+    @Query('status') status?: string,
+    @Query('type') type?: string,
+    @Query('examId') examId?: string,
+    @Query('userId') userId?: string,
+    @Query('classId') classId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('preview') preview?: string,
+    @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    const validStatus = Object.values(ExamAttemptStatus);
+    const validType = Object.values(ExamType);
+    const parseCsv = (v: string | undefined, valid: readonly string[]) =>
+      v
+        ? v
+            .split(',')
+            .map((s) => s.trim())
+            .filter((s) => valid.includes(s))
+        : undefined;
+
+    // preview: 'only' → chỉ preview; 'all' → tất cả; mặc định ẩn preview.
+    const previewMode =
+      preview === 'only' ? true : preview === 'all' ? null : false;
+
+    return this.attempts.listAttempts({
+      status: parseCsv(status, validStatus) as ExamAttemptStatus[] | undefined,
+      type: parseCsv(type, validType) as ExamType[] | undefined,
+      examId: examId || undefined,
+      userId: userId || undefined,
+      classId: classId || undefined,
+      from: from || null,
+      to: to || null,
+      preview: previewMode,
+      search: search?.trim() || undefined,
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
+  }
+
+  @Post('attempts/:id/finalize')
+  @Permissions('grading:write')
+  @ApiOperation({
+    summary:
+      'Hoàn tất lượt đang kẹt (PENDING_GRADING/SUBMITTED) khi mọi câu đã có điểm ' +
+      '→ cộng điểm + COMPLETED. Idempotent.',
+  })
+  finalize(@Param('id', ParseUUIDPipe) id: string) {
+    return this.attempts.finalizeAttempt(id);
+  }
+
+  @Delete('attempts/:id')
+  @Permissions('grading:write')
+  @ApiOperation({ summary: 'Xóa lượt PREVIEW (chỉ isPreview=true) — dọn bài thử của giáo viên.' })
+  deletePreview(@Param('id', ParseUUIDPipe) id: string) {
+    return this.attempts.deletePreviewAttempt(id);
   }
 
   @Get('attempts/:id')

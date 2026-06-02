@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import {
   AlertOutlined,
   BookOutlined,
@@ -595,30 +596,36 @@ export default function DashboardPage() {
           />
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          <KpiCard
-            loaded={!!s}
-            icon={<AlertOutlined />}
-            title="Bài chờ chấm"
-            value={s?.counts.pendingGradingCount ?? '—'}
-            alert={pendingAlert}
-            sub={
-              s ? (
-                <Space size={4} wrap>
-                  {s.grading.pendingGt72h > 0 && (
-                    <Tag color="red" style={{ marginRight: 0 }}>
-                      <WarningOutlined /> &gt;72h: {s.grading.pendingGt72h}
-                    </Tag>
-                  )}
-                  {s.grading.pendingGt24h > 0 && (
-                    <Tag color="orange" style={{ marginRight: 0 }}>&gt;24h: {s.grading.pendingGt24h}</Tag>
-                  )}
-                  {s.grading.pendingCount === 0 && (
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>Không có bài chờ</Typography.Text>
-                  )}
-                </Space>
-              ) : undefined
-            }
-          />
+          <Link
+            href="/dashboard/attempts?status=PENDING_GRADING"
+            style={{ color: 'inherit', display: 'block', height: '100%' }}
+            title="Xem mọi lượt chờ chấm trong Quản lý lượt thi"
+          >
+            <KpiCard
+              loaded={!!s}
+              icon={<AlertOutlined />}
+              title="Bài chờ chấm"
+              value={s?.counts.pendingGradingCount ?? '—'}
+              alert={pendingAlert}
+              sub={
+                s ? (
+                  <Space size={4} wrap>
+                    {s.grading.pendingGt72h > 0 && (
+                      <Tag color="red" style={{ marginRight: 0 }}>
+                        <WarningOutlined /> &gt;72h: {s.grading.pendingGt72h}
+                      </Tag>
+                    )}
+                    {s.grading.pendingGt24h > 0 && (
+                      <Tag color="orange" style={{ marginRight: 0 }}>&gt;24h: {s.grading.pendingGt24h}</Tag>
+                    )}
+                    {s.grading.pendingCount === 0 && (
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>Không có bài chờ</Typography.Text>
+                    )}
+                  </Space>
+                ) : undefined
+              }
+            />
+          </Link>
         </Col>
       </Row>
 

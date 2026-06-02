@@ -180,6 +180,15 @@ function buildMenuItems(): MenuProps['items'] {
         </Link>
       ),
     },
+    {
+      key: '/dashboard/attempts',
+      icon: <DatabaseOutlined />,
+      label: (
+        <Link href="/dashboard/attempts" title="Quản lý toàn bộ lượt thi — mọi loại đề, mọi trạng thái">
+          Quản lý lượt thi
+        </Link>
+      ),
+    },
   ];
 
   // ── Trung tâm tài khoản — gom các menu liên quan tới user/khoá/lớp/RBAC ──
@@ -430,6 +439,7 @@ const PAGE_META: Record<string, PageMeta> = {
   '/dashboard/contests': { title: 'Cuộc thi', parent: 'Đề thi & chấm điểm' },
   '/dashboard/grading': { title: 'Chấm bài', parent: 'Đề thi & chấm điểm' },
   '/dashboard/practice-reviews': { title: 'Bài ôn luyện AI', parent: 'Đề thi & chấm điểm' },
+  '/dashboard/attempts': { title: 'Quản lý lượt thi', parent: 'Đề thi & chấm điểm' },
   '/dashboard/users': { title: 'Quản lý người dùng', parent: 'Trung tâm tài khoản' },
   '/dashboard/courses': { title: 'Quản lý khoá học', parent: 'Trung tâm tài khoản' },
   '/dashboard/classes': { title: 'Quản lý lớp', parent: 'Trung tâm tài khoản' },
