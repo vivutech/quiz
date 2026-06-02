@@ -22,6 +22,7 @@ import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { ExamPrintGeneratorService } from './exam-print-generator.service';
 import { ExcelGeneratorService } from './excel-generator.service';
 import { PdfGeneratorService } from './pdf-generator.service';
 import { ReportsService } from './reports.service';
@@ -37,6 +38,7 @@ export class ReportsController {
     private readonly excelGen: ExcelGeneratorService,
     private readonly wordGen: WordGeneratorService,
     private readonly pdfGen: PdfGeneratorService,
+    private readonly examPrintGen: ExamPrintGeneratorService,
   ) {}
 
   @Get('classes/:classId/grades.xlsx')
@@ -105,6 +107,50 @@ export class ReportsController {
     });
     const buf = await this.pdfGen.generateClassGrades(report);
     const filename = this.buildFilename(report.className, 'pdf');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', String(buf.length));
+    res.send(buf);
+  }
+
+  // ── Phase D — Print exam ─────────────────────────────────────────────────
+
+  @Get('exams/:examId/print.pdf')
+  @Permissions('exams:write')
+  @ApiOperation({
+    summary:
+      'PD-1 — Xuất đề thi PDF để in giấy. ?variant=student|teacher, ' +
+      '?paperSize=A4|A5, ?fontSize=12, ?shuffleQ=1, ?shuffleA=1, ?headerText=..., ?watermark=...',
+  })
+  @ApiQuery({ name: 'variant', required: false, enum: ['student', 'teacher'] })
+  @ApiQuery({ name: 'paperSize', required: false, enum: ['A4', 'A5'] })
+  @ApiQuery({ name: 'fontSize', required: false })
+  @ApiQuery({ name: 'shuffleQ', required: false, description: '1 = shuffle thứ tự câu' })
+  @ApiQuery({ name: 'shuffleA', required: false, description: '1 = shuffle thứ tự A/B/C/D' })
+  @ApiQuery({ name: 'headerText', required: false })
+  @ApiQuery({ name: 'watermark', required: false })
+  async printExam(
+    @Param('examId', ParseUUIDPipe) examId: string,
+    @Query('variant') variant: 'student' | 'teacher' | undefined,
+    @Query('paperSize') paperSize: 'A4' | 'A5' | undefined,
+    @Query('fontSize') fontSize: string | undefined,
+    @Query('shuffleQ') shuffleQ: string | undefined,
+    @Query('shuffleA') shuffleA: string | undefined,
+    @Query('headerText') headerText: string | undefined,
+    @Query('watermark') watermark: string | undefined,
+    @Res() res: Response,
+  ) {
+    const fs = fontSize ? Math.max(8, Math.min(20, Number(fontSize) || 12)) : 12;
+    const buf = await this.examPrintGen.generate(examId, {
+      variant: variant === 'teacher' ? 'teacher' : 'student',
+      paperSize: paperSize === 'A5' ? 'A5' : 'A4',
+      fontSize: fs,
+      shuffleQuestions: shuffleQ === '1' || shuffleQ === 'true',
+      shuffleOptions: shuffleA === '1' || shuffleA === 'true',
+      headerText: headerText?.trim() || null,
+      watermark: watermark?.trim() || null,
+    });
+    const filename = `de-thi-${examId.slice(0, 8)}-${variant === 'teacher' ? 'gv' : 'hs'}.pdf`;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Content-Length', String(buf.length));

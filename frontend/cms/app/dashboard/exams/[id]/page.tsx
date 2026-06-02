@@ -14,6 +14,7 @@ import {
   InfoCircleOutlined,
   NumberOutlined,
   PlusOutlined,
+  PrinterOutlined,
   RobotOutlined,
   RocketOutlined,
   SaveOutlined,
@@ -3743,6 +3744,18 @@ export default function ExamDetailPage() {
                 </Card>
               ),
             },
+            // PD-2: Tab "In đề" — config + preview + download PDF
+            {
+              key: 'print',
+              forceRender: false,
+              label: (
+                <Space size={8}>
+                  <PrinterOutlined style={{ color: C.primary }} />
+                  In đề
+                </Space>
+              ),
+              children: exam ? <PrintExamTab examId={exam.id} /> : null,
+            },
           ]}
         />
       )}
@@ -4631,5 +4644,262 @@ export default function ExamDetailPage() {
 
       {/* Phase X — Legacy pool-group / pool-member / pool-slot modals removed. */}
     </div>
+  );
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// PD-2: PrintExamTab — config + preview + download PDF
+// ────────────────────────────────────────────────────────────────────────────
+
+function PrintExamTab({ examId }: { examId: string }) {
+  const [variant, setVariant] = useState<'student' | 'teacher'>('student');
+  const [paperSize, setPaperSize] = useState<'A4' | 'A5'>('A4');
+  const [fontSize, setFontSize] = useState<number>(12);
+  const [shuffleQ, setShuffleQ] = useState(false);
+  const [shuffleA, setShuffleA] = useState(false);
+  const [headerText, setHeaderText] = useState('');
+  const [watermark, setWatermark] = useState('');
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+
+  const buildQuery = () => {
+    const p = new URLSearchParams();
+    p.set('variant', variant);
+    p.set('paperSize', paperSize);
+    p.set('fontSize', String(fontSize));
+    if (shuffleQ) p.set('shuffleQ', '1');
+    if (shuffleA) p.set('shuffleA', '1');
+    if (headerText.trim()) p.set('headerText', headerText.trim());
+    if (watermark.trim()) p.set('watermark', watermark.trim());
+    return p.toString();
+  };
+
+  const fetchPdf = async (): Promise<Blob | null> => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
+    const url = `/api/reports/exams/${examId}/print.pdf?${buildQuery()}`;
+    const res = await fetch(url, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return res.blob();
+  };
+
+  const generatePreview = async () => {
+    setGenerating(true);
+    try {
+      const blob = await fetchPdf();
+      if (!blob) return;
+      // Revoke URL cũ tránh memory leak
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(URL.createObjectURL(blob));
+    } catch (e) {
+      // eslint-disable-next-line no-alert
+      alert(e instanceof Error ? e.message : 'Không tạo được preview');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const downloadPdf = async () => {
+    setDownloading(true);
+    try {
+      const blob = await fetchPdf();
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `de-thi-${examId.slice(0, 8)}-${variant === 'teacher' ? 'gv' : 'hs'}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      // eslint-disable-next-line no-alert
+      alert(e instanceof Error ? e.message : 'Tải PDF thất bại');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  // Cleanup preview URL khi unmount
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <Card
+      variant="borderless"
+      style={{
+        borderRadius: 18,
+        background: 'linear-gradient(180deg, rgba(29,143,207,0.06), rgba(255,255,255,1))',
+        border: '1px solid rgba(29,143,207,0.10)',
+      }}
+      styles={{ body: { padding: 14 } }}
+    >
+      <Row gutter={[16, 16]}>
+        {/* Config column */}
+        <Col xs={24} lg={10}>
+          <Typography.Title level={5} style={{ margin: 0 }}>
+            Cấu hình in đề
+          </Typography.Title>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            Chỉnh các tuỳ chọn rồi bấm <em>Xem trước</em> để render PDF.
+          </Typography.Text>
+
+          <div style={{ marginTop: 16 }}>
+            <Typography.Text strong style={{ display: 'block', marginBottom: 6 }}>
+              Bản in
+            </Typography.Text>
+            <Space direction="vertical" style={{ width: '100%' }}>
+              <Button
+                block
+                type={variant === 'student' ? 'primary' : 'default'}
+                onClick={() => setVariant('student')}
+              >
+                Bản học sinh (không đáp án)
+              </Button>
+              <Button
+                block
+                danger={variant === 'teacher'}
+                type={variant === 'teacher' ? 'primary' : 'default'}
+                onClick={() => setVariant('teacher')}
+              >
+                Bản giáo viên (kèm đáp án + giải thích)
+              </Button>
+            </Space>
+          </div>
+
+          <div style={{ marginTop: 16 }}>
+            <Typography.Text strong style={{ display: 'block', marginBottom: 6 }}>
+              Khổ giấy
+            </Typography.Text>
+            <Space>
+              <Button
+                type={paperSize === 'A4' ? 'primary' : 'default'}
+                onClick={() => setPaperSize('A4')}
+              >
+                A4
+              </Button>
+              <Button
+                type={paperSize === 'A5' ? 'primary' : 'default'}
+                onClick={() => setPaperSize('A5')}
+              >
+                A5
+              </Button>
+            </Space>
+          </div>
+
+          <div style={{ marginTop: 16 }}>
+            <Typography.Text strong style={{ display: 'block', marginBottom: 6 }}>
+              Cỡ chữ: {fontSize}pt
+            </Typography.Text>
+            <input
+              type="range"
+              min={9}
+              max={16}
+              step={1}
+              value={fontSize}
+              onChange={(e) => setFontSize(Number(e.target.value))}
+              style={{ width: '100%' }}
+            />
+          </div>
+
+          <div style={{ marginTop: 16 }}>
+            <Space direction="vertical" style={{ width: '100%' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={shuffleQ}
+                  onChange={(e) => setShuffleQ(e.target.checked)}
+                />
+                <span>Xáo trộn thứ tự câu hỏi (mỗi lần in 1 thứ tự khác)</span>
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={shuffleA}
+                  onChange={(e) => setShuffleA(e.target.checked)}
+                />
+                <span>Xáo trộn đáp án A/B/C/D (chống copy bài)</span>
+              </label>
+            </Space>
+          </div>
+
+          <div style={{ marginTop: 16 }}>
+            <Typography.Text strong style={{ display: 'block', marginBottom: 6 }}>
+              Header tuỳ chỉnh (tuỳ chọn)
+            </Typography.Text>
+            <Input
+              placeholder="Vd: TRƯỜNG ABC - NĂM HỌC 2025-2026"
+              value={headerText}
+              onChange={(e) => setHeaderText(e.target.value)}
+              maxLength={120}
+            />
+          </div>
+
+          <div style={{ marginTop: 12 }}>
+            <Typography.Text strong style={{ display: 'block', marginBottom: 6 }}>
+              Watermark (tuỳ chọn)
+            </Typography.Text>
+            <Input
+              placeholder='Vd: "BẢN MẪU" — chữ chìm xéo qua trang'
+              value={watermark}
+              onChange={(e) => setWatermark(e.target.value)}
+              maxLength={40}
+            />
+          </div>
+
+          <Space style={{ marginTop: 20 }}>
+            <Button type="primary" loading={generating} onClick={generatePreview}>
+              Xem trước
+            </Button>
+            <Button icon={<PrinterOutlined />} loading={downloading} onClick={downloadPdf}>
+              Tải PDF
+            </Button>
+          </Space>
+        </Col>
+
+        {/* Preview column */}
+        <Col xs={24} lg={14}>
+          <Typography.Title level={5} style={{ margin: 0 }}>
+            Xem trước PDF
+          </Typography.Title>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            Preview iframe — dùng nút <em>In</em> của trình duyệt (Ctrl+P) trực tiếp trên file PDF nếu cần in.
+          </Typography.Text>
+          <div
+            style={{
+              marginTop: 12,
+              minHeight: 520,
+              border: '1px solid #d1d5db',
+              borderRadius: 8,
+              background: '#f3f4f6',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden',
+            }}
+          >
+            {previewUrl ? (
+              <iframe
+                title="Xem trước đề thi"
+                src={previewUrl}
+                style={{ width: '100%', height: 600, border: 'none' }}
+              />
+            ) : (
+              <Typography.Text type="secondary" style={{ padding: 32 }}>
+                Bấm <strong>Xem trước</strong> để render PDF với cấu hình hiện tại.
+              </Typography.Text>
+            )}
+          </div>
+        </Col>
+      </Row>
+    </Card>
   );
 }
