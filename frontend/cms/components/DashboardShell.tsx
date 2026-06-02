@@ -171,6 +171,15 @@ function buildMenuItems(): MenuProps['items'] {
         </Link>
       ),
     },
+    {
+      key: '/dashboard/practice-reviews',
+      icon: <RobotOutlined />,
+      label: (
+        <Link href="/dashboard/practice-reviews" title="Bài ôn luyện được AI chấm tự động — theo dõi theo môn / học viên">
+          Bài ôn luyện AI
+        </Link>
+      ),
+    },
   ];
 
   // ── Trung tâm tài khoản — gom các menu liên quan tới user/khoá/lớp/RBAC ──
@@ -420,6 +429,7 @@ const PAGE_META: Record<string, PageMeta> = {
   '/dashboard/exams': { title: 'Đề thi', parent: 'Đề thi & chấm điểm' },
   '/dashboard/contests': { title: 'Cuộc thi', parent: 'Đề thi & chấm điểm' },
   '/dashboard/grading': { title: 'Chấm bài', parent: 'Đề thi & chấm điểm' },
+  '/dashboard/practice-reviews': { title: 'Bài ôn luyện AI', parent: 'Đề thi & chấm điểm' },
   '/dashboard/users': { title: 'Quản lý người dùng', parent: 'Trung tâm tài khoản' },
   '/dashboard/courses': { title: 'Quản lý khoá học', parent: 'Trung tâm tài khoản' },
   '/dashboard/classes': { title: 'Quản lý lớp', parent: 'Trung tâm tài khoản' },

@@ -25,6 +25,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { ExamPrintGeneratorService } from './exam-print-generator.service';
 import { ExcelGeneratorService } from './excel-generator.service';
 import { PdfGeneratorService } from './pdf-generator.service';
+import { PracticeReviewService } from './practice-review.service';
 import { ReportsService } from './reports.service';
 import { WordGeneratorService } from './word-generator.service';
 
@@ -39,7 +40,41 @@ export class ReportsController {
     private readonly wordGen: WordGeneratorService,
     private readonly pdfGen: PdfGeneratorService,
     private readonly examPrintGen: ExamPrintGeneratorService,
+    private readonly practiceReview: PracticeReviewService,
   ) {}
+
+  // ── Practice reviews — bài ôn luyện AI đã chấm ────────────────────────────
+
+  @Get('practice-reviews')
+  @Permissions('grading:read')
+  @ApiOperation({
+    summary:
+      'AI-3 — List bài ôn luyện (PRACTICE/USER_CUSTOM) đã được AI chấm essay. ' +
+      'Filter ?subjectId, ?studentId, ?from, ?to, ?page, ?pageSize.',
+  })
+  @ApiQuery({ name: 'subjectId', required: false })
+  @ApiQuery({ name: 'studentId', required: false })
+  @ApiQuery({ name: 'from', required: false })
+  @ApiQuery({ name: 'to', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'pageSize', required: false })
+  listPracticeReviews(
+    @Query('subjectId') subjectId?: string,
+    @Query('studentId') studentId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    return this.practiceReview.list({
+      subjectId: subjectId || null,
+      studentId: studentId || null,
+      from: from || null,
+      to: to || null,
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
+  }
 
   @Get('classes/:classId/grades.xlsx')
   @Permissions('grading:read')

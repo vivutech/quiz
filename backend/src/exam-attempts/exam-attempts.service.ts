@@ -6,6 +6,7 @@ import { sanitizeAnswersState, sanitizeRichHtml, sanitizeStudentAnswer } from '.
 import {
   ExamAttemptStatus,
   ExamStatus,
+  ExamType,
   Prisma,
   Question,
   QuestionType,
@@ -1408,28 +1409,40 @@ export class ExamAttemptsService {
     try {
       const exam = await this.prisma.exam.findUnique({
         where: { id: examId },
-        select: { aiAutoGradeEssay: true },
+        select: { aiAutoGradeEssay: true, type: true },
       });
       if (!exam?.aiAutoGradeEssay) {
         return { finalStatus: ExamAttemptStatus.PENDING_GRADING, stats: null };
       }
+
+      // Nghiệp vụ (chốt với user): AI auto-finalize CHỈ cho đề ôn luyện
+      // (PRACTICE / USER_CUSTOM) — không cần giáo viên duyệt. Với thi thật
+      // (MOCK / CONTEST), AI vẫn chấm ĐIỀN ĐIỂM GỢI Ý nhưng GIỮ PENDING_GRADING
+      // để giáo viên vào "Chờ chấm" xem gợi ý → xác nhận/sửa rồi mới finalize.
+      const autoFinalize =
+        exam.type === ExamType.PRACTICE || exam.type === ExamType.USER_CUSTOM;
 
       const results = await this.aiGrading.gradeAttemptEssays(attemptId);
       if (results.length === 0) {
         return { finalStatus: ExamAttemptStatus.PENDING_GRADING, stats: null };
       }
 
-      // Persist successful grades
+      // Persist successful grades. Nhãn comment phân biệt:
+      //   - Ôn luyện (autoFinalize): "[AI ...]" — điểm chính thức.
+      //   - Thi thật: "[AI gợi ý ...]" — giáo viên thấy để duyệt, chưa chính thức.
       let graded = 0;
       let skipped = 0;
       for (const r of results) {
         if (r.result) {
+          const label = autoFinalize
+            ? `[AI ${r.result.provider}/${r.result.model}]`
+            : `[AI gợi ý ${r.result.provider}/${r.result.model}]`;
           await this.prisma.attemptDetail.update({
             where: { id: r.detailId },
             data: {
               scoreEarned: r.result.score,
               isCorrect: null,
-              teacherComment: `[AI ${r.result.provider}/${r.result.model}] ${r.result.comment}`,
+              teacherComment: `${label} ${r.result.comment}`,
             },
           });
           graded += 1;
@@ -1440,7 +1453,14 @@ export class ExamAttemptsService {
 
       const stats = { graded, skipped, total: results.length };
 
-      // If every essay was graded, finalize the attempt
+      // Thi thật (MOCK/CONTEST) → KHÔNG finalize dù AI chấm hết. Bài giữ
+      // PENDING_GRADING để vào danh sách chờ chấm tay. Giáo viên xem điểm AI
+      // gợi ý + xác nhận qua gradeAttempt (set status COMPLETED khi đó).
+      if (!autoFinalize) {
+        return { finalStatus: ExamAttemptStatus.PENDING_GRADING, stats };
+      }
+
+      // Ôn luyện: nếu mọi essay đã chấm xong (no skip) → finalize COMPLETED.
       if (skipped === 0) {
         const details = await this.prisma.attemptDetail.findMany({
           where: { attemptId },
