@@ -54,6 +54,7 @@ import type { UploadProps } from 'antd';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DashboardActionBar } from '@/components/DashboardActionBar';
+import FormRichTextEditor from '@/components/editor/FormRichTextEditor';
 import {
   apiFetch,
   createMedia,
@@ -2404,13 +2405,13 @@ export default function QuestionsPage() {
           <Typography.Paragraph type="secondary" style={{ margin: '6px 0 10px', fontSize: 12 }}>
             Hiển thị cho học viên. Có thể dùng HTML nhẹ (in đậm, xuống dòng) nếu hệ thống hỗ trợ rich text.
           </Typography.Paragraph>
+          {/* PA-4: RichTextEditor cho nội dung câu hỏi — admin gõ formula
+              toán (x^2, fractions, integral...), bold/italic, list. Backend
+              sanitize-rich-html.util đã allowlist KaTeX + structural HTML. */}
           <Form.Item name="content" label={null} rules={[{ required: true, message: 'Nhập nội dung câu hỏi' }]}>
-            <Input.TextArea
-              rows={5}
-              placeholder="Nhập đề bài, đoạn văn hoặc câu hỏi trắc nghiệm…"
-              showCount
-              maxLength={20000}
-              style={{ fontSize: 14, lineHeight: 1.55 }}
+            <FormRichTextEditor
+              placeholder="Nhập đề bài, đoạn văn hoặc câu hỏi trắc nghiệm… (bấm nút Toán để chèn công thức)"
+              minHeight={140}
             />
           </Form.Item>
 
@@ -2812,7 +2813,10 @@ export default function QuestionsPage() {
           {(formMode === 'full' || editing) && (
             <>
               <Form.Item name="explanation" label={<span style={{ fontWeight: 500 }}>Lời giải chi tiết</span>}>
-                <Input.TextArea rows={3} placeholder="Hiển thị sau khi nộp bài (nếu cấu hình đề cho phép)…" />
+                <FormRichTextEditor
+                  placeholder="Hiển thị sau khi nộp bài. Có thể chèn công thức toán + định dạng."
+                  minHeight={120}
+                />
               </Form.Item>
               <Form.Item name="tagIds" label={<span style={{ fontWeight: 500 }}>Tags</span>}>
                 <Select

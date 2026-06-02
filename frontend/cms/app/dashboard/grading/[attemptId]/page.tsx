@@ -36,7 +36,12 @@ import {
 } from 'antd';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { apiFetch } from '@/lib/api';
+
+// PA-4: lazy-load editor để KaTeX + TipTap bundle không vào initial load của
+// grading detail page (page đã nặng với MC/Essay tabs + AI grading).
+const RichTextEditor = dynamic(() => import('@/components/editor/RichTextEditor'), { ssr: false });
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 //
@@ -2099,22 +2104,29 @@ function FeedbackTabContent({
         </Typography.Text>
       </div>
 
+      {/* PA-4: RichTextEditor cho teacher feedback. Backward compat: nếu
+          feedback hiện tại là plain string (không có HTML tag), wrap thành <p>. */}
       <Form.Item
         label={
           <span style={{ fontSize: 12, fontWeight: 500, color: C.textSecondary }}>
-            Nhận xét
+            Nhận xét (hỗ trợ định dạng + công thức toán)
           </span>
         }
         style={{ marginBottom: 12 }}
       >
-        <Input.TextArea
-          rows={10}
-          value={feedback}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder="Ví dụ: Em làm bài tốt phần lý thuyết nhưng cần cải thiện phần ứng dụng thực tiễn. Nên xem lại chương 3 để hiểu rõ hơn về..."
-          showCount
-          maxLength={2000}
-          style={{ fontSize: 14, lineHeight: 1.6, fontFamily: 'inherit' }}
+        <RichTextEditor
+          value={
+            feedback && !feedback.includes('<')
+              ? `<p>${feedback
+                  .replace(/&/g, '&amp;')
+                  .replace(/</g, '&lt;')
+                  .replace(/>/g, '&gt;')
+                  .replace(/\n/g, '<br/>')}</p>`
+              : feedback
+          }
+          minHeight={200}
+          placeholder="Ví dụ: Em làm bài tốt phần lý thuyết nhưng cần cải thiện phần ứng dụng. Bấm nút Toán để chèn công thức (vd: x^2 + 2x + 1)..."
+          onChange={({ html }) => onChange(html)}
         />
       </Form.Item>
 

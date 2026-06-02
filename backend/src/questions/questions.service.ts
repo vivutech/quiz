@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ExamStatus, Prisma, QuestionDifficulty, QuestionType } from '@prisma/client';
 import { ExamSubjectStatsService } from '../exams/exam-topic-stats.service';
+import { sanitizeRichHtml } from '../common/utils/sanitize-rich-html.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateQuestionDto } from './dto/create-question.dto';
 import { UpdateQuestionDto } from './dto/update-question.dto';
@@ -11,7 +12,7 @@ import {
   normalizeTopicCodeForQuestionId,
 } from './source-question-id.util';
 
-// �� Subject lookup qua chapter chain (chapter.subject) thay vì
+// �� Subject lookup qua chapter chain (chapter.subject) thay vì
 // Question.subject relation. Output map về `subject` field cho FE backward-compat.
 const questionInclude = {
   chapter: {
@@ -108,7 +109,7 @@ export class QuestionsService {
   private presentQuestion(row: any, isLockedNow: boolean) {
     // Phase X — pool group model retired; chỉ còn direct ExamQuestion.questionId.
     const assignmentCount = Number(row?._count?.examQuestions || 0);
-    // �� Flatten chapter.subject lên top-level `subject` để FE không phải đổi.
+    // �� Flatten chapter.subject lên top-level `subject` để FE không phải đổi.
     // Cũng expose `topic` alias (CMS code legacy đọc q.topic.*).
     const subject = row?.chapter?.subject ?? null;
     return {
@@ -289,7 +290,7 @@ export class QuestionsService {
   }
 
   findAll(subjectFilter?: string) {
-    // �� Param đặt tên theo nghĩa thật: filter Question theo subject (môn học)
+    // �� Param đặt tên theo nghĩa thật: filter Question theo subject (môn học)
     // qua chain chapter.subjectId. Controller accept cả `?subjectId=` lẫn legacy
     // `?topicId=` để FE không vỡ.
     return this.prisma
@@ -454,7 +455,7 @@ export class QuestionsService {
   }
 
   async create(dto: CreateQuestionDto) {
-    // �� Chapter là nguồn chân lý. topicId trở thành derived field.
+    // �� Chapter là nguồn chân lý. topicId trở thành derived field.
     // Resolution priority:
     //   1. Có chapterId → derive subjectId từ chapter.subjectId (verify khớp topicId nếu cả 2)
     //   2. Chỉ có topicId → auto-assign vào default chapter của subject
@@ -528,7 +529,9 @@ export class QuestionsService {
       // chapter là single source of truth; subject derive qua chapter.subject
       chapter: { connect: { id: resolvedChapterId } },
       type: dto.type,
-      content: dto.content,
+      // PA-4: content có thể chứa rich HTML từ TipTap editor (math KaTeX,
+      // bold/italic, list). Sanitize allowlist trước save.
+      content: sanitizeRichHtml(dto.content),
       sourceQuestionId: sid,
       poolPath: dto.poolPath?.trim() ? dto.poolPath.trim() : null,
       difficulty: dto.difficulty,
@@ -539,7 +542,8 @@ export class QuestionsService {
       gradingRubric: (dto as unknown as Record<string, unknown>).gradingRubric
         ? ((dto as unknown as Record<string, unknown>).gradingRubric as Prisma.InputJsonValue)
         : undefined,
-      explanation: dto.explanation,
+      // PA-4: explanation cũng rich text (gv viết lời giải có math).
+      explanation: dto.explanation ? sanitizeRichHtml(dto.explanation) : dto.explanation,
       mediaUrls:
         mediaUrls !== undefined
           ? (mediaUrls as Prisma.InputJsonValue)
@@ -613,7 +617,7 @@ export class QuestionsService {
     });
     const beforeSubjectId = beforeRow?.chapter?.subjectId ?? null;
 
-    // �� Resolve topicId + chapterId. Chapter là nguồn chân lý.
+    // �� Resolve topicId + chapterId. Chapter là nguồn chân lý.
     //   - Có chapterId → derive subjectId từ chapter
     //   - Chỉ có topicId (đổi subject) → switch sang default chapter của subject mới
     //   - Không có gì → giữ nguyên
@@ -646,7 +650,8 @@ export class QuestionsService {
 
     const data: Prisma.QuestionUpdateInput = {
       type,
-      content,
+      // PA-4: sanitize rich HTML content khi admin update
+      content: content === undefined ? undefined : sanitizeRichHtml(content),
       sourceQuestionId:
         dto.sourceQuestionId === undefined
           ? undefined
@@ -657,7 +662,8 @@ export class QuestionsService {
         dto.poolPath === undefined ? undefined : dto.poolPath?.trim() ? dto.poolPath.trim() : null,
       difficulty,
       sampleAnswer,
-      explanation,
+      // PA-4: explanation cũng rich text. undefined = không đổi, string = sanitize.
+      explanation: explanation === undefined ? undefined : sanitizeRichHtml(explanation),
       gradingRubric: gradingRubric === undefined ? undefined : (gradingRubric as Prisma.InputJsonValue),
       chapter: resolvedChapterId ? { connect: { id: resolvedChapterId } } : undefined,
       options: options === undefined ? undefined : (options as Prisma.InputJsonValue),
