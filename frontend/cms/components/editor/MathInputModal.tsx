@@ -60,6 +60,20 @@ export default function MathInputModal({ open, initialLatex = '', onClose, onIns
     }
   }, [open, initialLatex]);
 
+  // FIX z-index: bàn phím ảo MathLive mặc định --keyboard-zindex=105, thấp hơn
+  // overlay AntD Modal (~1000) → bị chìm dưới modal, không bấm được. Khi modal
+  // mở, nâng biến này lên trên modal; khôi phục khi đóng (scoped, không rò rỉ).
+  useEffect(() => {
+    if (!open) return;
+    const root = document.documentElement;
+    const prev = root.style.getPropertyValue('--keyboard-zindex');
+    root.style.setProperty('--keyboard-zindex', '2000');
+    return () => {
+      if (prev) root.style.setProperty('--keyboard-zindex', prev);
+      else root.style.removeProperty('--keyboard-zindex');
+    };
+  }, [open]);
+
   // Live preview qua KaTeX
   useEffect(() => {
     if (latex.trim()) {
@@ -98,6 +112,8 @@ export default function MathInputModal({ open, initialLatex = '', onClose, onIns
       cancelText="Huỷ"
       okButtonProps={{ disabled: !latex.trim() }}
       width={680}
+      // Đẩy modal lên cao để bàn phím ảo (cố định đáy màn hình) không che footer.
+      style={{ top: 24 }}
       destroyOnHidden
     >
       <Space direction="vertical" size={14} style={{ width: '100%' }}>
