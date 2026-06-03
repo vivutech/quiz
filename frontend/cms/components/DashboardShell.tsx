@@ -261,6 +261,15 @@ function buildMenuItems(): MenuProps['items'] {
       ),
     },
     {
+      key: '/dashboard/settings/landing',
+      icon: <ToolOutlined />,
+      label: (
+        <Link href="/dashboard/settings/landing" title="Nội dung trang chủ công khai (hero, tính năng, bảng giá)">
+          Trang chủ (Landing)
+        </Link>
+      ),
+    },
+    {
       key: '/dashboard/settings/branding',
       icon: <BgColorsOutlined />,
       label: (
@@ -448,6 +457,7 @@ const PAGE_META: Record<string, PageMeta> = {
   '/dashboard/system-logs': { title: 'Nhật ký đăng nhập', parent: 'Trung tâm tài khoản' },
   '/dashboard/media': { title: 'Thư viện Media' },
   '/dashboard/settings/general': { title: 'Cài đặt chung', parent: 'Cấu hình hệ thống' },
+  '/dashboard/settings/landing': { title: 'Trang chủ (Landing)', parent: 'Cấu hình hệ thống' },
   '/dashboard/settings/branding': { title: 'Thương hiệu', parent: 'Cấu hình hệ thống' },
   '/dashboard/settings/seo': { title: 'SEO & Metadata', parent: 'Cấu hình hệ thống' },
   '/dashboard/settings/maintenance': { title: 'Maintenance', parent: 'Cấu hình hệ thống' },

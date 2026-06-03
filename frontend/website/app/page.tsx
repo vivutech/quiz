@@ -1,365 +1,337 @@
 'use client';
 
-import { getToken } from '@/lib/api';
+/**
+ * Trang chủ công khai (chưa đăng nhập) — marketing/landing.
+ *
+ * Nội dung lấy từ CMS qua /api/public/landing (admin sửa trong Settings → Trang chủ),
+ * số liệu từ /api/public/stats, câu hỏi thử sức từ /api/public/sample-question.
+ * Thiết kế: chuyên nghiệp – tin cậy – hiện đại (xanh học thuật + neutral).
+ */
+
 import {
   BookOutlined,
-  CheckCircleOutlined,
-  CustomerServiceOutlined,
-  MailOutlined,
-  RocketOutlined,
-  ThunderboltOutlined,
+  ClockCircleOutlined,
+  RobotOutlined,
+  LineChartOutlined,
+  CheckOutlined,
+  CheckCircleFilled,
+  CloseCircleFilled,
+  ArrowRightOutlined,
 } from '@ant-design/icons';
-import {
-  Button,
-  Card,
-  Col,
-  Divider,
-  Row,
-  Space,
-  Tag,
-  Typography,
-} from 'antd';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { getToken } from '@/lib/api';
 import { useSiteConfig } from '@/lib/public-config';
 
-export default function LandingPage() {
-  const [loggedIn, setLoggedIn] = useState(false);
+const C = {
+  primary: '#2563EB', primaryDark: '#1d4ed8', accent: '#F59E0B',
+  fg: '#0f172a', muted: '#64748b', border: '#e2e8f0', bg: '#ffffff', soft: '#f8fafc',
+  success: '#16a34a', danger: '#dc2626',
+};
 
+type Feature = { icon?: string; title: string; desc: string };
+type Plan = { name: string; price: string; period?: string; highlighted?: boolean; features: string[]; ctaLabel?: string; ctaHref?: string };
+type Landing = {
+  hero: { eyebrow?: string; title: string; subtitle?: string; primaryCtaLabel?: string; primaryCtaHref?: string; secondaryCtaLabel?: string; secondaryCtaHref?: string };
+  features: Feature[];
+  plans: Plan[];
+  sections: { stats?: boolean; sampleQuestion?: boolean; features?: boolean; plans?: boolean };
+};
+type Stats = { subjects: number; exams: number; questions: number; attempts: number; students: number };
+type SampleQ = { id: string; content: string; options: { id: string; text: string }[]; subjectName?: string | null };
+
+const FEATURE_ICON: Record<string, React.ReactNode> = {
+  book: <BookOutlined />, clock: <ClockCircleOutlined />, robot: <RobotOutlined />, chart: <LineChartOutlined />,
+};
+
+async function getJSON<T>(path: string): Promise<T | null> {
+  try { const r = await fetch(path, { cache: 'no-store' }); return r.ok ? ((await r.json()) as T) : null; } catch { return null; }
+}
+
+export default function LandingPage() {
+  const { config: site } = useSiteConfig();
+  const [loggedIn, setLoggedIn] = useState(false);
+  const [landing, setLanding] = useState<Landing | null>(null);
+  const [stats, setStats] = useState<Stats | null>(null);
+
+  useEffect(() => { setLoggedIn(!!getToken()); }, []);
   useEffect(() => {
-    setLoggedIn(!!getToken());
+    getJSON<Landing>('/api/public/landing').then(setLanding);
+    getJSON<Stats>('/api/public/stats').then(setStats);
   }, []);
 
-  const primaryHref = loggedIn ? '/learn' : '/login';
+  const siteName = site?.general?.siteName || 'sQUIZ';
+  const logoUrl = site?.header?.logoDesktopUrl || site?.branding?.logoUrl || null;
+  const hero = landing?.hero;
+  const sections = landing?.sections ?? { stats: true, sampleQuestion: true, features: true, plans: true };
+  const goApp = loggedIn ? '/learn' : '/login';
 
-  // CMS-driven branding & copy — fallback to hardcoded defaults while loading
-  const { config: site } = useSiteConfig();
-  const siteName = site?.general?.siteName || 'sQUIZ SFB';
-  const siteSlogan = site?.general?.slogan || 'Ôn luyện & thi thử';
-  const logoUrl = site?.header?.logoDesktopUrl || site?.branding?.logoUrl || '/landing/logo.jpeg';
-  const isRemoteLogo = !!(site?.header?.logoDesktopUrl || site?.branding?.logoUrl);
-  const ctaLabel = site?.header?.ctaLabel || (loggedIn ? 'Vào ôn luyện' : 'Bắt đầu thi thử');
-  const ctaHref = site?.header?.ctaHref || primaryHref;
-  const copyrightText =
-    site?.footer?.copyrightText ||
-    `© ${new Date().getFullYear()} ${siteName}. All rights reserved.`;
+  const statItems = stats ? [
+    { label: 'Môn học', value: stats.subjects },
+    { label: 'Đề thi', value: stats.exams },
+    { label: 'Câu hỏi', value: stats.questions },
+    { label: 'Lượt làm bài', value: stats.attempts },
+    { label: 'Học viên', value: stats.students },
+  ] : [];
 
   return (
-    <div className="landingRoot">
-      <main>
-        <section className="landingBanner">
-          <header className="landingHeader">
-            <div
-              style={{
-                maxWidth: 1120,
-                margin: '0 auto',
-                padding: '14px 20px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 16,
-              }}
-            >
-              <Link href="/" style={{ textDecoration: 'none' }}>
-                <span className="brandLockup">
-                  {isRemoteLogo ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={logoUrl}
-                      alt={siteName}
-                      width={34}
-                      height={34}
-                      className="brandLogoImg brandLogoImgOnDark"
-                    />
-                  ) : (
-                    <Image
-                      src={logoUrl}
-                      alt={siteName}
-                      width={34}
-                      height={34}
-                      className="brandLogoImg brandLogoImgOnDark"
-                      priority
-                    />
-                  )}
-                  <Typography.Title level={4} style={{ margin: 0 }} className="brandNameOnDark">
-                    {siteName}
-                  </Typography.Title>
-                </span>
-              </Link>
-              <Space wrap size="middle">
-                {loggedIn ? (
-                  <>
-                    <Link href="/learn">
-                      <Button type="default">Ôn luyện</Button>
-                    </Link>
-                    <Link href="/learn/history">
-                      <Button type="default">Lịch sử</Button>
-                    </Link>
-                    <Link href="/learn/profile">
-                      <Button type="default">Hồ sơ</Button>
-                    </Link>
-                  </>
-                ) : (
-                  <Link href="/login">
-                    <Button type="primary">Đăng nhập</Button>
-                  </Link>
-                )}
-              </Space>
+    <div style={{ background: C.bg, color: C.fg, minHeight: '100dvh' }}>
+      <header className="lp-header">
+        <div className="lp-container lp-headinner">
+          <Link href="/" className="lp-brand">
+            {logoUrl ? <Image src={logoUrl} alt={siteName} width={36} height={36} style={{ borderRadius: 8, objectFit: 'contain' }} /> : <span className="lp-logo-fallback">s</span>}
+            <span>{siteName}</span>
+          </Link>
+          <nav className="lp-nav">
+            <a href="#tinh-nang">Tính năng</a>
+            <a href="#thu-suc">Thử sức</a>
+            <a href="#bang-gia">Bảng giá</a>
+          </nav>
+          <div className="lp-headcta">
+            <Link href="/login" className="lp-btn lp-btn-ghost">Đăng nhập</Link>
+            <Link href={goApp} className="lp-btn lp-btn-primary">{hero?.primaryCtaLabel || 'Bắt đầu miễn phí'}</Link>
+          </div>
+        </div>
+      </header>
+
+      <section className="lp-hero">
+        <div className="lp-container lp-hero-grid">
+          <div>
+            {hero?.eyebrow && <span className="lp-eyebrow">{hero.eyebrow}</span>}
+            <h1 className="lp-h1">{hero?.title || 'Luyện thi thông minh hơn với sQUIZ'}</h1>
+            <p className="lp-sub">{hero?.subtitle || 'Ngân hàng câu hỏi đa lĩnh vực, thi thử chấm điểm tự động & AI chấm tự luận, theo dõi tiến độ rõ ràng.'}</p>
+            <div className="lp-hero-cta">
+              <Link href={hero?.primaryCtaHref || goApp} className="lp-btn lp-btn-primary lp-btn-lg">{hero?.primaryCtaLabel || 'Bắt đầu miễn phí'} <ArrowRightOutlined /></Link>
+              <a href={hero?.secondaryCtaHref || '#thu-suc'} className="lp-btn lp-btn-outline lp-btn-lg">{hero?.secondaryCtaLabel || 'Thử sức ngay'}</a>
             </div>
-          </header>
+            <p className="lp-trust">Miễn phí bắt đầu · Không cần thẻ · Hủy bất cứ lúc nào</p>
+          </div>
+          <div className="lp-hero-art" aria-hidden>
+            <div className="lp-card-float lp-card-a"><BookOutlined /> 12 lĩnh vực</div>
+            <div className="lp-card-float lp-card-b"><RobotOutlined /> AI chấm tự luận</div>
+            <div className="lp-hero-blob" />
+          </div>
+        </div>
+      </section>
 
-          <div className="landingBannerInner">
-            {/* Hero */}
-            <div className="landingSection" style={{ paddingTop: 26, paddingBottom: 26 }}>
-              <Row gutter={[32, 32]} align="middle">
-                <Col xs={24} lg={14}>
-                  <div className="landingHeroTextPanel">
-                    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-                      <span className="landingHeroKicker">
-                        <RocketOutlined /> {siteSlogan}
-                      </span>
+      {sections.stats !== false && statItems.length > 0 && (
+        <section className="lp-stats">
+          <div className="lp-container lp-stats-grid">
+            {statItems.map((s) => (
+              <div key={s.label} className="lp-stat">
+                <div className="lp-stat-num">{s.value.toLocaleString('vi-VN')}+</div>
+                <div className="lp-stat-label">{s.label}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
-                      <Typography.Title
-                        level={1}
-                        style={{
-                          margin: 0,
-                          color: '#ffffff',
-                          fontSize: 'clamp(1.75rem, 4vw, 2.6rem)',
-                          lineHeight: 1.12,
-                        }}
-                      >
-                        Ôn luyện vững — thi thử tự tin
-                      </Typography.Title>
+      {sections.sampleQuestion !== false && <SampleQuestionBlock goApp={goApp} />}
 
-                      <Typography.Paragraph
-                        style={{
-                          color: 'rgba(255,255,255,0.88)',
-                          fontSize: 16,
-                          marginBottom: 0,
-                          maxWidth: 640,
-                        }}
-                      >
-                        Làm bài theo đề đã xuất bản, hệ thống tự lưu đáp án và giúp bạn xem lại kết quả để cải thiện điểm số.
-                      </Typography.Paragraph>
-
-                      <Space wrap size="middle">
-                        <Link href={ctaHref}>
-                          <Button type="primary" size="large" icon={<BookOutlined />} style={{ height: 44, paddingInline: 22 }}>
-                            {ctaLabel}
-                          </Button>
-                        </Link>
-                        {loggedIn && ctaHref !== '/learn/history' && (
-                          <Link href="/learn/history">
-                            <Button size="large" style={{ height: 44, paddingInline: 18 }}>
-                              Xem lịch sử
-                            </Button>
-                          </Link>
-                        )}
-                      </Space>
-
-                      <div className="landingHeroChips">
-                        {['Theo Phần / Pool', 'Mục lục nhảy nhanh', 'Xem lại bài đã nộp'].map((t) => (
-                          <span key={t} className="landingHeroChip">
-                            {t}
-                          </span>
-                        ))}
-                      </div>
-                    </Space>
-                  </div>
-                </Col>
-                <Col xs={24} lg={10}>
-                  <div className="landingHeroCard">
-                    <div style={{ padding: 20, borderBottom: '1px solid rgba(5,5,5,0.06)' }}>
-                      <Typography.Text strong>Trung tâm ôn luyện &amp; thi thử</Typography.Text>
-                    </div>
-                    <div style={{ padding: 20 }}>
-                      <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-                        <Typography.Paragraph type="secondary" style={{ margin: 0, fontSize: 13 }}>
-                          Trải nghiệm được tối ưu cho thi thử: làm bài mượt, ít rối, theo dõi tiến độ rõ ràng.
-                        </Typography.Paragraph>
-                        <Divider style={{ margin: '0' }} />
-                        <Space direction="vertical" size={8} style={{ width: '100%' }}>
-                          {[
-                            { title: 'Trong lúc làm', desc: 'Autosave realtime, hiển thị rõ “1 đáp án / nhiều đáp án”.' },
-                            { title: 'Điều hướng', desc: 'Từng câu hoặc một trang; có mục lục để nhảy nhanh.' },
-                            { title: 'Sau khi nộp', desc: 'Xem lại lịch sử và chi tiết bài đã hoàn thành.' },
-                          ].map((x) => (
-                            <div key={x.title} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-                              <span style={{ color: '#1d8fcf', marginTop: 2 }}>
-                                <CheckCircleOutlined />
-                              </span>
-                              <div>
-                                <Typography.Text strong>{x.title}</Typography.Text>
-                                <div>
-                                  <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                                    {x.desc}
-                                  </Typography.Text>
-                                </div>
-                              </div>
-                            </div>
-                          ))}
-                        </Space>
-                      </Space>
-                    </div>
-                  </div>
-                </Col>
-              </Row>
+      {sections.features !== false && (
+        <section id="tinh-nang" className="lp-section">
+          <div className="lp-container">
+            <h2 className="lp-h2">Vì sao chọn {siteName}?</h2>
+            <div className="lp-feat-grid">
+              {(landing?.features ?? []).map((f, i) => (
+                <div key={i} className="lp-feat">
+                  <div className="lp-feat-icon">{FEATURE_ICON[f.icon || ''] ?? <CheckOutlined />}</div>
+                  <h3>{f.title}</h3>
+                  <p>{f.desc}</p>
+                </div>
+              ))}
             </div>
           </div>
         </section>
+      )}
 
-        {/* Tính năng */}
-        <section className="landingSection" style={{ paddingTop: 0 }}>
-          <Typography.Title level={3} style={{ marginBottom: 8, textAlign: 'center' }}>
-            Tập trung vào ôn luyện và thi thử
-          </Typography.Title>
-          <Typography.Paragraph type="secondary" style={{ textAlign: 'center', maxWidth: 720, margin: '0 auto 32px' }}>
-            Thiết kế tối ưu để bạn làm bài nhanh, ít rối, dễ xem lại và cải thiện điểm số theo từng lượt thi.
-          </Typography.Paragraph>
-          <Row gutter={[20, 20]}>
-            {[
-              {
-                icon: <ThunderboltOutlined style={{ fontSize: 22, color: '#1d8fcf' }} />,
-                title: 'Làm bài mượt & rõ',
-                desc: 'Nhóm câu theo Phần/Pool; điều hướng nhanh bằng mục lục; giảm cảm giác “màn đề thi thô”.',
-              },
-              {
-                icon: <ThunderboltOutlined style={{ fontSize: 22, color: '#2563eb' }} />,
-                title: 'Autosave realtime',
-                desc: 'Hệ thống tự lưu đáp án trong lúc làm để bạn yên tâm, giảm rủi ro mất dữ liệu khi mạng chập chờn.',
-              },
-              {
-                icon: <BookOutlined style={{ fontSize: 22, color: '#d97706' }} />,
-                title: 'Thi thử theo đúng nhịp',
-                desc: 'Hỗ trợ chế độ Từng câu / Một trang; hiển thị rõ “một đáp án” vs “nhiều đáp án”.',
-              },
-              {
-                icon: <RocketOutlined style={{ fontSize: 22, color: '#7c3aed' }} />,
-                title: 'Ôn lại có trọng tâm',
-                desc: 'Xem lịch sử, mở chi tiết lượt thi để rà soát câu sai và phần còn yếu (tuỳ dữ liệu đề/chấm).',
-              },
-            ].map((f) => (
-              <Col xs={24} sm={12} lg={6} key={f.title}>
-                <Card className="landingFeatureCard" variant="outlined">
-                  <Space direction="vertical" size="small">
-                    {f.icon}
-                    <Typography.Title level={5} style={{ margin: 0 }}>
-                      {f.title}
-                    </Typography.Title>
-                    <Typography.Paragraph type="secondary" style={{ margin: 0, fontSize: 14 }}>
-                      {f.desc}
-                    </Typography.Paragraph>
-                  </Space>
-                </Card>
-              </Col>
-            ))}
-          </Row>
+      {sections.plans !== false && (landing?.plans?.length ?? 0) > 0 && (
+        <section id="bang-gia" className="lp-section lp-section-soft">
+          <div className="lp-container">
+            <h2 className="lp-h2">Chọn gói phù hợp</h2>
+            <p className="lp-section-sub">Bắt đầu miễn phí, nâng cấp khi cần.</p>
+            <div className="lp-plan-grid">
+              {(landing?.plans ?? []).map((p, i) => (
+                <div key={i} className={`lp-plan${p.highlighted ? ' lp-plan-hot' : ''}`}>
+                  {p.highlighted && <span className="lp-plan-badge">Phổ biến</span>}
+                  <h3 className="lp-plan-name">{p.name}</h3>
+                  <div className="lp-plan-price">{p.price}<span>{p.period}</span></div>
+                  <ul className="lp-plan-feats">
+                    {(p.features ?? []).map((ft, j) => <li key={j}><CheckOutlined /> {ft}</li>)}
+                  </ul>
+                  <Link href={p.ctaHref || goApp} className={`lp-btn ${p.highlighted ? 'lp-btn-primary' : 'lp-btn-outline'}`} style={{ width: '100%', justifyContent: 'center' }}>{p.ctaLabel || 'Chọn'}</Link>
+                </div>
+              ))}
+            </div>
+          </div>
         </section>
-      </main>
+      )}
 
-      <footer className="landingFooter">
-        <div className="landingFooterInner">
-          <Row gutter={[24, 18]}>
-            <Col xs={24} md={10} lg={9}>
-              <div className="landingFooterBrand">
-                <Typography.Title level={5} style={{ margin: 0 }}>
-                  {siteName}
-                </Typography.Title>
-                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                  {siteSlogan ||
-                    'Nền tảng ôn luyện & thi thử dành cho học viên. Hệ thống tự lưu bài, tổng hợp kết quả và hỗ trợ xem lại lịch sử làm bài.'}
-                </Typography.Text>
-                <Space wrap>
-                  <Tag color="processing">Ôn luyện</Tag>
-                  <Tag color="blue">Thi thử</Tag>
-                  <Tag color="gold">Autosave</Tag>
-                </Space>
-              </div>
-            </Col>
+      <section className="lp-cta-final">
+        <div className="lp-container">
+          <h2>Sẵn sàng nâng điểm số của bạn?</h2>
+          <p>Tham gia cùng hàng nghìn học viên đang ôn luyện mỗi ngày.</p>
+          <Link href={goApp} className="lp-btn lp-btn-accent lp-btn-lg">{hero?.primaryCtaLabel || 'Bắt đầu miễn phí'} <ArrowRightOutlined /></Link>
+        </div>
+      </section>
 
-            <Col xs={12} md={7} lg={5}>
-              <Typography.Text strong>Liên kết nhanh</Typography.Text>
-              <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <Link className="landingFooterLink" href={primaryHref}>
-                  {loggedIn ? 'Vào ôn luyện' : 'Đăng nhập'}
-                </Link>
-                <Link className="landingFooterLink" href="/learn">
-                  Danh sách đề
-                </Link>
-                <Link className="landingFooterLink" href="/learn/history">
-                  Lịch sử &amp; điểm
-                </Link>
-              </div>
-            </Col>
-
-            <Col xs={12} md={7} lg={5}>
-              <Typography.Text strong>Hỗ trợ</Typography.Text>
-              <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                  <CustomerServiceOutlined />{' '}
-                  {site?.general?.hotline ? (
-                    <a href={`tel:${site.general.hotline}`} style={{ color: 'inherit' }}>
-                      {site.general.hotline}
-                    </a>
-                  ) : (
-                    'Hỗ trợ học viên'
-                  )}
-                </Typography.Text>
-                {site?.general?.contactEmail ? (
-                  <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                    <MailOutlined />{' '}
-                    <a href={`mailto:${site.general.contactEmail}`} style={{ color: 'inherit' }}>
-                      {site.general.contactEmail}
-                    </a>
-                  </Typography.Text>
-                ) : (
-                  <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                    <MailOutlined /> support@squiz.local
-                  </Typography.Text>
-                )}
-                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                  Giờ làm việc: 08:30–17:30 (T2–T6)
-                </Typography.Text>
-              </div>
-            </Col>
-
-            <Col xs={24} lg={5}>
-              <Typography.Text strong>Chính sách</Typography.Text>
-              <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                  Bảo mật dữ liệu &amp; phân quyền theo tài khoản.
-                </Typography.Text>
-                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                  Vui lòng không chia sẻ mật khẩu / token đăng nhập.
-                </Typography.Text>
-              </div>
-            </Col>
-          </Row>
-
-          <div className="landingFooterHr" />
-
-          <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {copyrightText}
-            </Typography.Text>
-            <Space wrap>
-              <Link href={primaryHref}>
-                <Button size="small" type="link">
-                  {loggedIn ? 'Ôn luyện' : 'Đăng nhập'}
-                </Button>
-              </Link>
-              {loggedIn && (
-                <Link href="/learn/profile">
-                  <Button size="small" type="link">
-                    Hồ sơ
-                  </Button>
-                </Link>
-              )}
-            </Space>
-          </Space>
+      <footer className="lp-footer">
+        <div className="lp-container">
+          <span>© {new Date().getFullYear()} {siteName}. {site?.general?.footerText || 'Nền tảng ôn luyện & thi trực tuyến.'}</span>
         </div>
       </footer>
+
+      <style jsx global>{`
+        .lp-container { max-width: 1140px; margin: 0 auto; padding: 0 20px; }
+        .lp-header { position: sticky; top: 0; z-index: 50; background: rgba(255,255,255,0.85); backdrop-filter: blur(8px); border-bottom: 1px solid ${C.border}; }
+        .lp-headinner { display: flex; align-items: center; gap: 24px; height: 64px; }
+        .lp-brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 19px; color: ${C.fg}; text-decoration: none; }
+        .lp-logo-fallback { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: ${C.primary}; color: #fff; font-weight: 800; }
+        .lp-nav { display: flex; gap: 24px; margin-left: auto; }
+        .lp-nav a { color: ${C.muted}; text-decoration: none; font-weight: 500; font-size: 15px; }
+        .lp-nav a:hover { color: ${C.primary}; }
+        .lp-headcta { display: flex; gap: 10px; }
+        .lp-btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 10px; font-weight: 600; font-size: 14px; text-decoration: none; cursor: pointer; border: 1px solid transparent; transition: all .18s ease; }
+        .lp-btn-lg { padding: 13px 24px; font-size: 16px; }
+        .lp-btn-primary { background: ${C.primary}; color: #fff; }
+        .lp-btn-primary:hover { background: ${C.primaryDark}; }
+        .lp-btn-accent { background: ${C.accent}; color: #1f2937; }
+        .lp-btn-accent:hover { filter: brightness(1.05); }
+        .lp-btn-ghost { color: ${C.fg}; background: transparent; }
+        .lp-btn-ghost:hover { background: ${C.soft}; }
+        .lp-btn-outline { background: #fff; color: ${C.primary}; border-color: ${C.primary}; }
+        .lp-btn-outline:hover { background: #eff6ff; }
+        .lp-hero { padding: 72px 0 56px; background: radial-gradient(1200px 400px at 80% -10%, #dbeafe 0%, transparent 60%), ${C.bg}; }
+        .lp-hero-grid { display: grid; grid-template-columns: 1.1fr .9fr; gap: 40px; align-items: center; }
+        .lp-eyebrow { display: inline-block; background: #eff6ff; color: ${C.primary}; font-weight: 600; font-size: 13px; padding: 6px 12px; border-radius: 999px; margin-bottom: 16px; }
+        .lp-h1 { font-size: 48px; line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 16px; }
+        .lp-sub { font-size: 18px; line-height: 1.6; color: ${C.muted}; margin: 0 0 28px; max-width: 540px; }
+        .lp-hero-cta { display: flex; gap: 12px; flex-wrap: wrap; }
+        .lp-trust { margin-top: 16px; font-size: 13px; color: ${C.muted}; }
+        .lp-hero-art { position: relative; min-height: 320px; }
+        .lp-hero-blob { position: absolute; inset: 0; margin: auto; width: 280px; height: 280px; background: linear-gradient(135deg, ${C.primary}, #60a5fa); border-radius: 32px; transform: rotate(8deg); opacity: .12; }
+        .lp-card-float { position: absolute; background: #fff; border: 1px solid ${C.border}; border-radius: 14px; padding: 12px 16px; font-weight: 600; box-shadow: 0 12px 30px rgba(2,6,23,.10); display: flex; gap: 8px; align-items: center; color: ${C.fg}; }
+        .lp-card-a { top: 28px; left: 12px; color: ${C.primary}; }
+        .lp-card-b { bottom: 36px; right: 8px; color: ${C.accent}; }
+        .lp-stats { border-top: 1px solid ${C.border}; border-bottom: 1px solid ${C.border}; background: ${C.soft}; }
+        .lp-stats-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; padding: 32px 20px; }
+        .lp-stat { text-align: center; }
+        .lp-stat-num { font-size: 32px; font-weight: 800; color: ${C.primary}; font-variant-numeric: tabular-nums; }
+        .lp-stat-label { font-size: 14px; color: ${C.muted}; margin-top: 4px; }
+        .lp-section { padding: 64px 0; }
+        .lp-section-soft { background: ${C.soft}; }
+        .lp-h2 { font-size: 32px; font-weight: 800; text-align: center; margin: 0 0 8px; letter-spacing: -0.02em; }
+        .lp-section-sub { text-align: center; color: ${C.muted}; margin: 0 0 36px; }
+        .lp-feat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; margin-top: 36px; }
+        .lp-feat { background: #fff; border: 1px solid ${C.border}; border-radius: 16px; padding: 24px; transition: all .18s ease; }
+        .lp-feat:hover { box-shadow: 0 12px 30px rgba(2,6,23,.08); transform: translateY(-3px); }
+        .lp-feat-icon { width: 46px; height: 46px; border-radius: 12px; background: #eff6ff; color: ${C.primary}; display: grid; place-items: center; font-size: 22px; margin-bottom: 14px; }
+        .lp-feat h3 { font-size: 17px; margin: 0 0 6px; }
+        .lp-feat p { color: ${C.muted}; font-size: 14px; line-height: 1.55; margin: 0; }
+        .lp-plan-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; align-items: stretch; }
+        .lp-plan { position: relative; background: #fff; border: 1px solid ${C.border}; border-radius: 18px; padding: 28px 24px; display: flex; flex-direction: column; }
+        .lp-plan-hot { border-color: ${C.primary}; box-shadow: 0 16px 40px rgba(37,99,235,.14); }
+        .lp-plan-badge { position: absolute; top: -12px; left: 50%; transform: translateX(-50%); background: ${C.primary}; color: #fff; font-size: 12px; font-weight: 700; padding: 4px 12px; border-radius: 999px; }
+        .lp-plan-name { font-size: 18px; margin: 0 0 8px; }
+        .lp-plan-price { font-size: 34px; font-weight: 800; margin-bottom: 18px; }
+        .lp-plan-price span { font-size: 15px; font-weight: 500; color: ${C.muted}; }
+        .lp-plan-feats { list-style: none; padding: 0; margin: 0 0 22px; flex: 1; }
+        .lp-plan-feats li { display: flex; gap: 8px; align-items: flex-start; padding: 7px 0; color: ${C.fg}; font-size: 14px; }
+        .lp-plan-feats li .anticon { color: ${C.success}; margin-top: 3px; }
+        .lp-cta-final { background: linear-gradient(135deg, ${C.primary}, ${C.primaryDark}); color: #fff; text-align: center; padding: 64px 0; }
+        .lp-cta-final h2 { font-size: 32px; font-weight: 800; margin: 0 0 10px; }
+        .lp-cta-final p { opacity: .9; margin: 0 0 26px; font-size: 17px; }
+        .lp-footer { border-top: 1px solid ${C.border}; padding: 28px 0; color: ${C.muted}; font-size: 14px; text-align: center; }
+        @media (max-width: 900px) {
+          .lp-nav { display: none; }
+          .lp-hero-grid { grid-template-columns: 1fr; }
+          .lp-hero-art { display: none; }
+          .lp-h1 { font-size: 34px; }
+          .lp-stats-grid { grid-template-columns: repeat(3, 1fr); row-gap: 24px; }
+          .lp-feat-grid { grid-template-columns: 1fr 1fr; }
+          .lp-plan-grid { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 560px) {
+          .lp-stats-grid { grid-template-columns: repeat(2, 1fr); }
+          .lp-feat-grid { grid-template-columns: 1fr; }
+          .lp-headcta .lp-btn-ghost { display: none; }
+        }
+        @media (prefers-reduced-motion: reduce) { .lp-btn, .lp-feat { transition: none; } }
+      `}</style>
     </div>
+  );
+}
+
+/** Khối "Thử sức 1 câu" — câu hỏi thật, chấm phía server, gợi mở đăng ký. */
+function SampleQuestionBlock({ goApp }: { goApp: string }) {
+  const [q, setQ] = useState<SampleQ | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [result, setResult] = useState<{ correct: boolean; correctAnswer: unknown; explanation: string | null } | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => { getJSON<SampleQ>('/api/public/sample-question').then(setQ); }, []);
+
+  const submit = async (optId: string) => {
+    if (result || loading) return;
+    setPicked(optId);
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/public/sample-question/${q!.id}/check`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answer: optId }),
+      });
+      if (res.ok) setResult(await res.json());
+    } catch { /* noop */ }
+    setLoading(false);
+  };
+
+  if (!q) return null;
+  const correctId = result ? String(result.correctAnswer).replace(/"/g, '') : null;
+
+  return (
+    <section id="thu-suc" className="lp-section">
+      <div className="lp-container" style={{ maxWidth: 760 }}>
+        <h2 className="lp-h2">Thử sức ngay với 1 câu hỏi</h2>
+        <p className="lp-section-sub">Chọn đáp án để xem kết quả tức thì — không cần đăng ký.</p>
+        <div style={{ background: '#fff', border: `1px solid ${C.border}`, borderRadius: 18, padding: 28, boxShadow: '0 10px 30px rgba(2,6,23,.06)' }}>
+          {q.subjectName && <span className="lp-eyebrow" style={{ marginBottom: 12 }}>{q.subjectName}</span>}
+          <p style={{ fontSize: 18, fontWeight: 600, lineHeight: 1.5, margin: '0 0 18px' }}>{q.content}</p>
+          <div style={{ display: 'grid', gap: 10 }}>
+            {q.options?.map((o) => {
+              const isPicked = picked === o.id;
+              const isCorrect = !!result && correctId === o.id;
+              const isWrongPick = !!result && isPicked && !isCorrect;
+              let border = C.border, bg = '#fff';
+              if (isCorrect) { border = C.success; bg = '#f0fdf4'; }
+              else if (isWrongPick) { border = C.danger; bg = '#fef2f2'; }
+              return (
+                <button key={o.id} onClick={() => submit(o.id)} disabled={!!result || loading}
+                  aria-pressed={isPicked}
+                  style={{ textAlign: 'left', display: 'flex', alignItems: 'center', gap: 12, padding: '13px 16px', borderRadius: 12, border: `1.5px solid ${border}`, background: bg, cursor: result ? 'default' : 'pointer', font: 'inherit', fontSize: 15, transition: 'all .15s ease' }}>
+                  <span style={{ width: 26, height: 26, borderRadius: 7, background: '#eff6ff', color: C.primary, display: 'grid', placeItems: 'center', fontWeight: 700, flexShrink: 0 }}>{o.id}</span>
+                  <span style={{ flex: 1 }}>{o.text}</span>
+                  {isCorrect && <CheckCircleFilled style={{ color: C.success }} />}
+                  {isWrongPick && <CloseCircleFilled style={{ color: C.danger }} />}
+                </button>
+              );
+            })}
+          </div>
+          {result && (
+            <div style={{ marginTop: 18, padding: 16, borderRadius: 12, background: result.correct ? '#f0fdf4' : '#fffbeb', border: `1px solid ${result.correct ? '#bbf7d0' : '#fde68a'}` }}>
+              <strong style={{ color: result.correct ? C.success : '#b45309' }}>
+                {result.correct ? 'Chính xác!' : 'Chưa đúng — đừng lo!'}
+              </strong>
+              {result.explanation && <p style={{ margin: '6px 0 0', color: C.muted, fontSize: 14, lineHeight: 1.55 }}>{result.explanation}</p>}
+              <div>
+                <Link href={goApp} className="lp-btn lp-btn-primary" style={{ marginTop: 14 }}>
+                  Đăng ký để luyện hàng nghìn câu <ArrowRightOutlined />
+                </Link>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeftOutlined, LockOutlined, UserOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, CheckCircleFilled, LockOutlined, UserOutlined } from '@ant-design/icons';
 import { App, Button, Divider, Form, Input, Space, Tag, Typography } from 'antd';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -132,9 +132,18 @@ export default function LoginPage() {
             </Typography.Paragraph>
           </div>
 
-          <Typography.Text style={{ color: 'rgba(255,255,255,0.60)', fontSize: 12 }}>
-            Gợi ý: dùng tài khoản học viên do quản trị cấp.
-          </Typography.Text>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {[
+              'Ngân hàng câu hỏi đa lĩnh vực',
+              'Thi thử chấm điểm tự động & AI chấm tự luận',
+              'Theo dõi tiến độ và điểm yếu rõ ràng',
+            ].map((t) => (
+              <Space key={t} align="start" size={8}>
+                <CheckCircleFilled style={{ color: '#fbbf24', marginTop: 3 }} />
+                <Typography.Text style={{ color: 'rgba(255,255,255,0.92)', fontSize: 14 }}>{t}</Typography.Text>
+              </Space>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -200,6 +209,10 @@ export default function LoginPage() {
                 >
                   Vào ôn luyện
                 </Button>
+                <Typography.Text type="secondary" style={{ display: 'block', marginTop: 12, fontSize: 13, textAlign: 'center' }}>
+                  Chưa có tài khoản?{' '}
+                  <Link href="/#bang-gia" style={{ fontWeight: 600 }}>Xem các gói &amp; đăng ký</Link>
+                </Typography.Text>
                 {(auth?.termsHref || auth?.privacyHref) && (
                   <Typography.Text
                     type="secondary"

@@ -1,4 +1,4 @@
-import { Controller, Get, Header, Param, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PrismaService } from '../../prisma/prisma.service';
 import { getCurrentTenantId } from '../../common/utils/tenant.util';
@@ -191,6 +191,90 @@ export class PublicConfigController {
       // render với 0 items + fallback (hard-coded defaults).
       return { id: null, code, label: code, isActive: false, items: [] };
     }
+  }
+
+  // ── Landing page (trang chủ công khai) ────────────────────────────────────
+
+  @Get('landing')
+  @Header('Cache-Control', 'public, max-age=60')
+  @ApiOperation({ summary: 'Nội dung trang chủ công khai (no auth) — admin sửa trong Settings → Trang chủ.' })
+  async getLanding() {
+    const s = await this.settings.findByCategory('landing');
+    const get = (k: string, def: unknown) => (s[k] !== undefined && s[k] !== null ? s[k] : def);
+    return {
+      hero: get('hero', {
+        eyebrow: 'Nền tảng ôn luyện & thi trực tuyến',
+        title: 'Luyện thi thông minh hơn với sQUIZ',
+        subtitle:
+          'Ngân hàng câu hỏi đa lĩnh vực, thi thử có chấm điểm tự động & AI chấm tự luận, theo dõi tiến độ rõ ràng.',
+        primaryCtaLabel: 'Bắt đầu miễn phí',
+        primaryCtaHref: '/login',
+        secondaryCtaLabel: 'Thử sức ngay',
+        secondaryCtaHref: '#thu-suc',
+      }),
+      features: get('features', [
+        { icon: 'book', title: 'Ôn luyện theo môn', desc: 'Hàng nghìn câu hỏi phân theo danh mục, môn học, chương.' },
+        { icon: 'clock', title: 'Thi thử có thời gian', desc: 'Mô phỏng kỳ thi thật, chấm điểm tức thì.' },
+        { icon: 'robot', title: 'AI chấm tự luận', desc: 'Chấm tự luận theo rubric, phản hồi chi tiết.' },
+        { icon: 'chart', title: 'Theo dõi tiến độ', desc: 'Thống kê điểm, chủ đề yếu, lộ trình cải thiện.' },
+      ]),
+      plans: get('plans', [
+        { name: 'Miễn phí', price: '0đ', period: '', highlighted: false, features: ['Ôn luyện cơ bản', 'Một số đề thi thử', 'Theo dõi điểm'], ctaLabel: 'Đăng ký', ctaHref: '/login' },
+        { name: 'Pro', price: '99.000đ', period: '/tháng', highlighted: true, features: ['Toàn bộ ngân hàng câu hỏi', 'Thi thử không giới hạn', 'AI chấm tự luận', 'Phân tích chi tiết'], ctaLabel: 'Chọn gói Pro', ctaHref: '/login' },
+        { name: 'Premium', price: 'Liên hệ', period: '', highlighted: false, features: ['Tất cả tính năng Pro', 'Lộ trình theo lớp', 'Hỗ trợ ưu tiên'], ctaLabel: 'Liên hệ', ctaHref: '/login' },
+      ]),
+      sections: get('sections', { stats: true, sampleQuestion: true, features: true, plans: true }),
+    };
+  }
+
+  @Get('stats')
+  @Header('Cache-Control', 'public, max-age=600')
+  @ApiOperation({ summary: 'Thống kê tổng hợp công khai (no auth) — quảng bá: số môn/đề/câu/lượt/học viên.' })
+  async getStats() {
+    const [subjects, exams, questions, attempts, students] = await this.prisma.$transaction([
+      this.prisma.subject.count({ where: { status: 'ACTIVE' } }),
+      this.prisma.exam.count({ where: { status: 'PUBLISHED' } }),
+      this.prisma.question.count({ where: { lifecycleState: 'APPROVED' } }),
+      this.prisma.examAttempt.count({ where: { isPreview: false } }),
+      this.prisma.user.count({ where: { role: 'STUDENT' } }),
+    ]);
+    return { subjects, exams, questions, attempts, students };
+  }
+
+  @Get('sample-question')
+  @Header('Cache-Control', 'public, max-age=120')
+  @ApiOperation({ summary: '1 câu trắc nghiệm APPROVED ngẫu nhiên để khách thử sức (KHÔNG kèm đáp án).' })
+  async getSampleQuestion() {
+    const total = await this.prisma.question.count({
+      where: { lifecycleState: 'APPROVED', type: 'SINGLE_CHOICE' },
+    });
+    if (total === 0) return null;
+    const skip = total > 1 ? Math.floor(Math.random() * total) : 0;
+    const q = await this.prisma.question.findFirst({
+      where: { lifecycleState: 'APPROVED', type: 'SINGLE_CHOICE' },
+      select: { id: true, content: true, options: true, chapter: { select: { subject: { select: { name: true } } } } },
+      skip,
+    });
+    if (!q) return null;
+    return {
+      id: q.id,
+      content: q.content,
+      options: q.options, // [{id,text}] — KHÔNG trả correctAnswer
+      subjectName: q.chapter?.subject?.name ?? null,
+    };
+  }
+
+  @Post('sample-question/:id/check')
+  @ApiOperation({ summary: 'Chấm câu thử sức phía server (chống lộ đáp án trong DOM). Body: { answer }.' })
+  async checkSampleQuestion(@Param('id') id: string, @Body() body: { answer?: string }) {
+    const q = await this.prisma.question.findFirst({
+      where: { id, lifecycleState: 'APPROVED' },
+      select: { correctAnswer: true, explanation: true },
+    });
+    if (!q) return { correct: false, correctAnswer: null, explanation: null, notFound: true };
+    const correctAnswer = q.correctAnswer as unknown;
+    const correct = body?.answer != null && JSON.stringify(correctAnswer) === JSON.stringify(body.answer);
+    return { correct, correctAnswer, explanation: q.explanation ?? null };
   }
 }
 
