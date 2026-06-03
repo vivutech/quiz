@@ -360,9 +360,9 @@ function SampleQuestionBlock({ goApp }: { goApp: string }) {
               return (
                 <button key={o.id} onClick={() => submit(o.id)} disabled={!!result || loading}
                   aria-pressed={isPicked}
-                  style={{ textAlign: 'left', display: 'flex', alignItems: 'center', gap: 12, padding: '13px 16px', borderRadius: 12, border: `1.5px solid ${border}`, background: bg, cursor: result ? 'default' : 'pointer', font: 'inherit', fontSize: 15, transition: 'all .15s ease' }}>
+                  style={{ textAlign: 'left', display: 'flex', alignItems: 'center', gap: 12, padding: '13px 16px', borderRadius: 12, border: `1.5px solid ${border}`, background: bg, color: C.fg, cursor: result ? 'default' : 'pointer', font: 'inherit', fontSize: 15, fontWeight: 500, transition: 'all .15s ease' }}>
                   <span style={{ width: 26, height: 26, borderRadius: 7, background: '#eff6ff', color: C.primary, display: 'grid', placeItems: 'center', fontWeight: 700, flexShrink: 0 }}>{o.id}</span>
-                  <span style={{ flex: 1 }}>{o.text}</span>
+                  <span style={{ flex: 1, color: C.fg }}>{o.text}</span>
                   {isCorrect && <CheckCircleFilled style={{ color: C.success }} />}
                   {isWrongPick && <CloseCircleFilled style={{ color: C.danger }} />}
                 </button>

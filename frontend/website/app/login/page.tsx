@@ -81,7 +81,8 @@ export default function LoginPage() {
         <div className="lg-formcard">
           <Link href="/" className="lg-back"><ArrowLeftOutlined /> Trang chủ</Link>
           <div className="lg-logo-mobile">
-            {logoSrc ? <Image src={logoSrc} alt={siteName} width={40} height={40} style={{ borderRadius: 9, objectFit: 'contain' }} unoptimized={logoSrc.startsWith('http')} /> : <span className="lg-logo-fallback">s</span>}
+            {logoSrc ? <Image src={logoSrc} alt={siteName} width={36} height={36} style={{ borderRadius: 9, objectFit: 'contain' }} unoptimized={logoSrc.startsWith('http')} /> : <span className="lg-logo-fallback" style={{ width: 36, height: 36, fontSize: 18 }}>s</span>}
+            <span>{siteName}</span>
           </div>
           <h2 className="lg-h2">Đăng nhập</h2>
           <p className="lg-formsub">Nhập thông tin để vào khu vực ôn luyện &amp; thi thử.</p>
@@ -131,7 +132,7 @@ export default function LoginPage() {
         .lg-formcard { width: 100%; max-width: 400px; }
         .lg-back { display: inline-flex; align-items: center; gap: 6px; color: ${C.muted}; text-decoration: none; font-size: 14px; margin-bottom: 28px; }
         .lg-back:hover { color: ${C.primary}; }
-        .lg-logo-mobile { display: none; margin-bottom: 16px; }
+        .lg-logo-mobile { display: none; align-items: center; gap: 10px; font-weight: 800; font-size: 19px; color: ${C.fg}; margin-bottom: 20px; }
         .lg-h2 { font-size: 28px; font-weight: 800; margin: 0 0 6px; letter-spacing: -.02em; }
         .lg-formsub { color: ${C.muted}; margin: 0 0 24px; font-size: 15px; }
         .lg-submit { height: 46px !important; border-radius: 10px !important; font-weight: 600 !important; font-size: 16px !important; background: ${C.primary} !important; }
@@ -144,8 +145,9 @@ export default function LoginPage() {
         @media (max-width: 860px) {
           .lg-shell { grid-template-columns: 1fr; }
           .lg-brandpanel { display: none; }
-          .lg-logo-mobile { display: block; }
-          .lg-back { margin-bottom: 16px; }
+          .lg-logo-mobile { display: flex; }
+          .lg-formside { align-items: start; padding-top: 48px; }
+          .lg-back { margin-bottom: 18px; }
         }
       `}</style>
     </div>
