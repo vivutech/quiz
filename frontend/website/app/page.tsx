@@ -204,6 +204,7 @@ export default function LandingPage() {
           <h2>Sẵn sàng nâng điểm số của bạn?</h2>
           <p>Tham gia cùng hàng nghìn học viên đang ôn luyện mỗi ngày.</p>
           <Link href={goApp} className="lp-btn lp-btn-accent lp-btn-lg">{hero?.primaryCtaLabel || 'Bắt đầu miễn phí'} <ArrowRightOutlined /></Link>
+          <div className="lp-cta-note">Miễn phí bắt đầu · Không cần thẻ tín dụng</div>
         </div>
       </section>
 
@@ -286,9 +287,11 @@ export default function LandingPage() {
         .lp-plan-feats { list-style: none; padding: 0; margin: 0 0 22px; flex: 1; }
         .lp-plan-feats li { display: flex; gap: 8px; align-items: flex-start; padding: 7px 0; color: ${C.fg}; font-size: 14px; }
         .lp-plan-feats li .anticon { color: ${C.success}; margin-top: 3px; }
-        .lp-cta-final { background: linear-gradient(135deg, ${C.primary}, ${C.primaryDark}); color: #fff; text-align: center; padding: 64px 0; }
-        .lp-cta-final h2 { font-size: 32px; font-weight: 800; margin: 0 0 10px; }
-        .lp-cta-final p { opacity: .9; margin: 0 0 26px; font-size: 17px; }
+        .lp-cta-final { position: relative; overflow: hidden; background: radial-gradient(900px 300px at 50% -20%, #3b82f6 0%, transparent 70%), linear-gradient(135deg, ${C.primaryDark}, ${C.primary}); color: #fff; text-align: center; padding: 72px 0; }
+        .lp-cta-final .lp-container { position: relative; z-index: 2; }
+        .lp-cta-final h2 { color: #fff !important; font-size: 34px; font-weight: 800; letter-spacing: -.02em; margin: 0 auto 12px; max-width: 640px; }
+        .lp-cta-final p { color: rgba(255,255,255,.9) !important; margin: 0 auto 28px; font-size: 17px; max-width: 520px; }
+        .lp-cta-note { margin-top: 16px; font-size: 13px; color: rgba(255,255,255,.78); }
         .lp-footer { border-top: 1px solid ${C.border}; padding: 28px 0; color: ${C.muted}; font-size: 14px; text-align: center; }
         @media (max-width: 900px) {
           .lp-nav { display: none; }
