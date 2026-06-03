@@ -37,15 +37,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang={lang} className={inter.variable}>
       <head>
-        {/* Chống "theme flash": đặt data-lp-theme TRƯỚC khi paint để dark-mode
-            trang chủ không nháy trắng→tối khi tải. Chạy đồng bộ, trước <body>. */}
-        <script
-          // eslint-disable-next-line react/no-danger
-          dangerouslySetInnerHTML={{
-            __html:
-              "(function(){try{var t=localStorage.getItem('lp-theme');if(t!=='dark'&&t!=='light'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';}document.documentElement.dataset.lpTheme=t;}catch(e){}})();",
-          }}
-        />
         {/* JSON-LD: Organization (Schema.org) — quản lý qua CMS settings/seo */}
         {orgJsonLd ? (
           <script

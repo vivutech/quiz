@@ -66,13 +66,11 @@ export default function LandingPage() {
   useEffect(() => { setLoggedIn(!!getToken()); }, []);
   useEffect(() => { getJSON<Landing>('/api/public/landing').then(setLanding); getJSON<Stats>('/api/public/stats').then(setStats); }, []);
 
-  // Theme: đọc attribute đã được inline-script trong <head> set sẵn (chống flash);
-  // fallback localStorage → hệ thống nếu vì lý do nào đó chưa set.
+  // Theme: ưu tiên localStorage, fallback theo hệ thống.
   useEffect(() => {
-    const fromAttr = document.documentElement.dataset.lpTheme as 'light' | 'dark' | undefined;
     const saved = (typeof localStorage !== 'undefined' && localStorage.getItem('lp-theme')) as 'light' | 'dark' | null;
     const sys = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    const t = fromAttr ?? saved ?? sys; setTheme(t); document.documentElement.dataset.lpTheme = t;
+    const t = saved ?? sys; setTheme(t); document.documentElement.dataset.lpTheme = t;
   }, []);
   const toggleTheme = () => { const t = theme === 'dark' ? 'light' : 'dark'; setTheme(t); document.documentElement.dataset.lpTheme = t; try { localStorage.setItem('lp-theme', t); } catch { /* */ } };
 
