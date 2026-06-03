@@ -59,12 +59,15 @@ export default function LoginPage() {
       <aside className="lg-brandpanel">
         <div className="lg-brand-blob lg-blob-1" aria-hidden />
         <div className="lg-brand-blob lg-blob-2" aria-hidden />
+        <div className="lg-brand-blob lg-blob-3" aria-hidden />
+        <div className="lg-brand-grid" aria-hidden />
         <div className="lg-brand-inner">
           <Link href="/" className="lg-brand-logo">
             {logoSrc ? <Image src={logoSrc} alt={siteName} width={36} height={36} style={{ borderRadius: 8, objectFit: 'contain' }} unoptimized={logoSrc.startsWith('http')} /> : <span className="lg-logo-fallback">s</span>}
             <span>{siteName}</span>
           </Link>
-          <div>
+          <div className="lg-brand-mid">
+            <span className="lg-eyebrow">✦ Nền tảng ôn luyện &amp; thi trực tuyến</span>
             <h1 className="lg-brand-title">{heroTitle}</h1>
             <p className="lg-brand-sub">{heroSubtitle}</p>
             <ul className="lg-vps">
@@ -116,38 +119,57 @@ export default function LoginPage() {
 
       <style jsx global>{`
         .lg-shell { display: grid; grid-template-columns: 1.05fr 1fr; min-height: 100dvh; background: #fff; color: ${C.fg}; }
-        .lg-brandpanel { position: relative; overflow: hidden; background: linear-gradient(150deg, ${C.primaryDark} 0%, ${C.primary} 55%, #6366f1 100%); color: #fff; padding: 48px; }
-        .lg-brand-inner { position: relative; z-index: 2; height: 100%; display: flex; flex-direction: column; justify-content: space-between; gap: 40px; }
+
+        /* ── Panel thương hiệu: aurora động + glass, đồng bộ trang chủ ── */
+        .lg-brandpanel { position: relative; overflow: hidden; color: #fff; padding: clamp(36px,4vw,56px);
+          background: radial-gradient(120% 120% at 12% 0%, #6366f1 0%, ${C.primary} 42%, ${C.primaryDark} 100%); }
+        .lg-brand-inner { position: relative; z-index: 3; height: 100%; display: flex; flex-direction: column; justify-content: space-between; gap: clamp(28px,4vw,48px); max-width: 520px; }
         .lg-brand-logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; color: #fff; text-decoration: none; }
-        .lg-logo-fallback { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: rgba(255,255,255,.18); color: #fff; font-weight: 800; font-size: 20px; }
-        .lg-brand-title { font-size: 38px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; margin: 0 0 14px; }
-        .lg-brand-sub { font-size: 16px; line-height: 1.6; color: rgba(255,255,255,.88); margin: 0 0 28px; max-width: 440px; }
-        .lg-vps { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 14px; }
-        .lg-vps li { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; color: rgba(255,255,255,.95); }
-        .lg-vps li .anticon { color: #fbbf24; margin-top: 3px; font-size: 16px; }
-        .lg-brand-foot { font-size: 13px; color: rgba(255,255,255,.65); }
-        .lg-brand-blob { position: absolute; border-radius: 50%; filter: blur(8px); opacity: .25; z-index: 1; }
-        .lg-blob-1 { width: 320px; height: 320px; background: #818cf8; top: -80px; right: -80px; }
-        .lg-blob-2 { width: 260px; height: 260px; background: #3730a3; bottom: -90px; left: -60px; opacity: .35; }
-        .lg-formside { display: grid; place-items: center; padding: 40px 24px; }
-        .lg-formcard { width: 100%; max-width: 400px; }
-        .lg-back { display: inline-flex; align-items: center; gap: 6px; color: ${C.muted}; text-decoration: none; font-size: 14px; margin-bottom: 28px; }
+        .lg-logo-fallback { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 11px; background: rgba(255,255,255,.18); color: #fff; font-weight: 800; font-size: 20px; }
+        .lg-brand-mid { display: flex; flex-direction: column; }
+        .lg-eyebrow { align-self: flex-start; display: inline-block; background: rgba(255,255,255,.16); color: #fff; font-weight: 600; font-size: 13px; padding: 6px 14px; border-radius: 999px; margin-bottom: 20px; backdrop-filter: blur(6px); }
+        .lg-brand-title { color: #fff; font-size: clamp(30px,3.4vw,42px); line-height: 1.12; font-weight: 800; letter-spacing: -.025em; margin: 0 0 14px; }
+        .lg-brand-sub { font-size: clamp(15px,1.4vw,17px); line-height: 1.6; color: rgba(255,255,255,.86); margin: 0 0 28px; max-width: 440px; }
+        .lg-vps { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+        .lg-vps li { display: flex; align-items: center; gap: 12px; font-size: 15px; color: #fff; padding: 12px 16px; border-radius: 13px;
+          background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.16); backdrop-filter: blur(8px); }
+        .lg-vps li .anticon { color: #34d399; font-size: 18px; flex-shrink: 0; }
+        .lg-brand-foot { font-size: 13px; color: rgba(255,255,255,.6); }
+
+        .lg-brand-blob { position: absolute; border-radius: 50%; filter: blur(60px); z-index: 1; pointer-events: none; }
+        .lg-blob-1 { width: 360px; height: 360px; background: #a78bfa; top: -120px; right: -80px; opacity: .55; animation: lg-aur 15s ease-in-out infinite; }
+        .lg-blob-2 { width: 300px; height: 300px; background: #34d399; bottom: -120px; left: -60px; opacity: .32; animation: lg-aur 18s ease-in-out infinite reverse; }
+        .lg-blob-3 { width: 280px; height: 280px; background: #818cf8; top: 38%; left: 30%; opacity: .4; animation: lg-aur 21s ease-in-out infinite; }
+        @keyframes lg-aur { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(26px,18px) scale(1.12); } }
+        .lg-brand-grid { position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: .5;
+          background-image: linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.05) 1px, transparent 1px);
+          background-size: 38px 38px; mask-image: radial-gradient(80% 80% at 30% 20%, #000 0%, transparent 75%); }
+
+        /* ── Cột form: nền tinh tế + card nổi ── */
+        .lg-formside { display: grid; place-items: center; padding: 40px 24px;
+          background: radial-gradient(90% 70% at 100% 0%, ${C.tint} 0%, #fff 60%); }
+        .lg-formcard { width: 100%; max-width: 420px; background: #fff; border: 1px solid ${C.border}; border-radius: 20px;
+          padding: clamp(28px,3vw,40px); box-shadow: 0 24px 60px rgba(15,23,42,.08); }
+        .lg-back { display: inline-flex; align-items: center; gap: 6px; color: ${C.muted}; text-decoration: none; font-size: 14px; margin-bottom: 24px; }
         .lg-back:hover { color: ${C.primary}; }
         .lg-logo-mobile { display: none; align-items: center; gap: 10px; font-weight: 800; font-size: 19px; color: ${C.fg}; margin-bottom: 20px; }
-        .lg-h2 { font-size: 28px; font-weight: 800; margin: 0 0 6px; letter-spacing: -.02em; }
+        .lg-h2 { font-size: 28px; font-weight: 800; margin: 0 0 6px; letter-spacing: -.02em; color: ${C.fg}; }
         .lg-formsub { color: ${C.muted}; margin: 0 0 24px; font-size: 15px; }
-        .lg-submit { height: 46px !important; border-radius: 10px !important; font-weight: 600 !important; font-size: 16px !important; background: ${C.primary} !important; }
-        .lg-submit:hover { background: ${C.primaryDark} !important; }
+        .lg-submit { height: 48px !important; border-radius: 12px !important; font-weight: 600 !important; font-size: 16px !important; background: ${C.primary} !important; box-shadow: 0 10px 22px rgba(79,70,229,.28) !important; }
+        .lg-submit:hover { background: ${C.primaryDark} !important; transform: translateY(-1px); }
         .lg-register { text-align: center; margin: 18px 0 0; color: ${C.muted}; font-size: 14px; }
         .lg-register a { color: ${C.primary}; font-weight: 600; }
         .lg-terms { text-align: center; margin: 14px 0 0; color: ${C.muted}; font-size: 12px; }
-        .lg-formcard .ant-input-affix-wrapper { border-radius: 10px; }
+        .lg-formcard .ant-input-affix-wrapper { border-radius: 11px; padding-top: 9px; padding-bottom: 9px; }
         .lg-formcard .ant-form-item-label > label { font-weight: 600; color: ${C.fg}; }
+
+        @media (prefers-reduced-motion: reduce) { .lg-brand-blob { animation: none !important; } }
         @media (max-width: 860px) {
           .lg-shell { grid-template-columns: 1fr; }
           .lg-brandpanel { display: none; }
           .lg-logo-mobile { display: flex; }
-          .lg-formside { align-items: start; padding-top: 48px; }
+          .lg-formside { align-items: start; padding-top: 44px; background: #fff; }
+          .lg-formcard { border: none; box-shadow: none; padding: 0; max-width: 400px; }
           .lg-back { margin-bottom: 18px; }
         }
       `}</style>
