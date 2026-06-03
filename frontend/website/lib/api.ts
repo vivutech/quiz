@@ -175,7 +175,8 @@ async function doFetch<T>(url: string, init: RequestInit, token: string | null):
 
   if (res.status === 401) {
     const errText = await res.text();
-    const err = new Error(errText || 'Unauthorized') as Error & { status: number };
+    // Parse message từ body JSON (vd {"message":"..."}), không ném JSON thô.
+    const err = new Error(parseApiErrorMessage(errText) || 'Unauthorized') as Error & { status: number };
     err.status = 401;
     throw err;
   }
