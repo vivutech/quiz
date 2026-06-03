@@ -24,10 +24,12 @@ import { useEffect, useState } from 'react';
 import { getToken } from '@/lib/api';
 import { useSiteConfig } from '@/lib/public-config';
 
+// Palette giáo dục: indigo (tri thức/tin cậy) + emerald (đúng/tiến bộ).
 const C = {
-  primary: '#2563EB', primaryDark: '#1d4ed8', accent: '#F59E0B',
+  primary: '#4F46E5', primaryDark: '#4338CA', accent: '#10B981', accentDark: '#059669',
+  tint: '#EEF2FF', tintBorder: '#E0E7FF',
   fg: '#0f172a', muted: '#64748b', border: '#e2e8f0', bg: '#ffffff', soft: '#f8fafc',
-  success: '#16a34a', danger: '#dc2626',
+  success: '#10B981', danger: '#dc2626',
 };
 
 type Feature = { icon?: string; title: string; desc: string };
@@ -79,6 +81,21 @@ export default function LandingPage() {
     getJSON<Landing>('/api/public/landing').then(setLanding);
     getJSON<Stats>('/api/public/stats').then(setStats);
   }, []);
+
+  // Scroll-reveal: phần tử [data-reveal] fade-up khi vào viewport (1 lần).
+  // reduced-motion: CSS fallback cho hiện ngay; observer vẫn chạy nhẹ nhàng.
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const els = Array.from(document.querySelectorAll('[data-reveal]'));
+    const io = new IntersectionObserver(
+      (entries) => entries.forEach((e) => {
+        if (e.isIntersecting) { e.target.classList.add('lp-in'); io.unobserve(e.target); }
+      }),
+      { threshold: 0.12, rootMargin: '0px 0px -8% 0px' },
+    );
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [landing, stats]);
 
   const siteName = site?.general?.siteName || 'sQUIZ';
   const logoUrl = site?.header?.logoDesktopUrl || site?.branding?.logoUrl || null;
@@ -147,7 +164,7 @@ export default function LandingPage() {
 
       {sections.stats !== false && statItems.length > 0 && (
         <section className="lp-stats">
-          <div className="lp-container lp-stats-grid">
+          <div className="lp-container lp-stats-grid" data-reveal>
             {statItems.map((s) => (
               <div key={s.label} className="lp-stat">
                 <div className="lp-stat-num"><CountUp value={s.value} />+</div>
@@ -166,7 +183,7 @@ export default function LandingPage() {
             <h2 className="lp-h2">Vì sao chọn {siteName}?</h2>
             <div className="lp-feat-grid">
               {(landing?.features ?? []).map((f, i) => (
-                <div key={i} className="lp-feat">
+                <div key={i} className="lp-feat" data-reveal style={{ transitionDelay: `${i * 70}ms` }}>
                   <div className="lp-feat-icon">{FEATURE_ICON[f.icon || ''] ?? <CheckOutlined />}</div>
                   <h3>{f.title}</h3>
                   <p>{f.desc}</p>
@@ -184,7 +201,7 @@ export default function LandingPage() {
             <p className="lp-section-sub">Bắt đầu miễn phí, nâng cấp khi cần.</p>
             <div className="lp-plan-grid">
               {(landing?.plans ?? []).map((p, i) => (
-                <div key={i} className={`lp-plan${p.highlighted ? ' lp-plan-hot' : ''}`}>
+                <div key={i} className={`lp-plan${p.highlighted ? ' lp-plan-hot' : ''}`} data-reveal style={{ transitionDelay: `${i * 80}ms` }}>
                   {p.highlighted && <span className="lp-plan-badge">Phổ biến</span>}
                   <h3 className="lp-plan-name">{p.name}</h3>
                   <div className="lp-plan-price">{p.price}<span>{p.period}</span></div>
@@ -200,7 +217,7 @@ export default function LandingPage() {
       )}
 
       <section className="lp-cta-final">
-        <div className="lp-container">
+        <div className="lp-container" data-reveal>
           <h2>Sẵn sàng nâng điểm số của bạn?</h2>
           <p>Tham gia cùng hàng nghìn học viên đang ôn luyện mỗi ngày.</p>
           <Link href={goApp} className="lp-btn lp-btn-accent lp-btn-lg">{hero?.primaryCtaLabel || 'Bắt đầu miễn phí'} <ArrowRightOutlined /></Link>
@@ -228,27 +245,27 @@ export default function LandingPage() {
         .lp-btn-lg { padding: 13px 24px; font-size: 16px; }
         .lp-btn-primary { background: ${C.primary}; color: #fff; }
         .lp-btn-primary:hover { background: ${C.primaryDark}; }
-        .lp-btn-accent { background: ${C.accent}; color: #1f2937; }
-        .lp-btn-accent:hover { filter: brightness(1.05); }
+        .lp-btn-accent { background: #fff; color: ${C.primary}; }
+        .lp-btn-accent:hover { background: ${C.tint}; }
         .lp-btn-ghost { color: ${C.fg}; background: transparent; }
         .lp-btn-ghost:hover { background: ${C.soft}; }
         .lp-btn-outline { background: #fff; color: ${C.primary}; border-color: ${C.primary}; }
-        .lp-btn-outline:hover { background: #eff6ff; }
-        .lp-hero { padding: 72px 0 56px; background: radial-gradient(1200px 400px at 80% -10%, #dbeafe 0%, transparent 60%), ${C.bg}; }
+        .lp-btn-outline:hover { background: #eef2ff; }
+        .lp-hero { padding: 72px 0 56px; background: radial-gradient(1200px 400px at 80% -10%, #e0e7ff 0%, transparent 60%), ${C.bg}; }
         .lp-hero-grid { display: grid; grid-template-columns: 1.1fr .9fr; gap: 40px; align-items: center; }
-        .lp-eyebrow { display: inline-block; background: #eff6ff; color: ${C.primary}; font-weight: 600; font-size: 13px; padding: 6px 12px; border-radius: 999px; margin-bottom: 16px; }
+        .lp-eyebrow { display: inline-block; background: #eef2ff; color: ${C.primary}; font-weight: 600; font-size: 13px; padding: 6px 12px; border-radius: 999px; margin-bottom: 16px; }
         .lp-h1 { font-size: 48px; line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 16px; }
         .lp-sub { font-size: 18px; line-height: 1.6; color: ${C.muted}; margin: 0 0 28px; max-width: 540px; }
         .lp-hero-cta { display: flex; gap: 12px; flex-wrap: wrap; }
         .lp-trust { margin-top: 16px; font-size: 13px; color: ${C.muted}; }
         .lp-hero-art { position: relative; min-height: 320px; }
-        .lp-hero-blob { position: absolute; inset: 0; margin: auto; width: 280px; height: 280px; background: linear-gradient(135deg, ${C.primary}, #60a5fa); border-radius: 32px; transform: rotate(8deg); opacity: .12; }
+        .lp-hero-blob { position: absolute; inset: 0; margin: auto; width: 280px; height: 280px; background: linear-gradient(135deg, ${C.primary}, #818cf8); border-radius: 32px; transform: rotate(8deg); opacity: .12; }
         .lp-card-float { position: absolute; background: #fff; border: 1px solid ${C.border}; border-radius: 14px; padding: 11px 15px; font-weight: 600; font-size: 14px; box-shadow: 0 16px 36px rgba(2,6,23,.14); display: flex; gap: 8px; align-items: center; color: ${C.accent}; z-index: 3; animation: lp-float 3.5s ease-in-out infinite; }
         .lp-card-a { bottom: 24px; right: -6px; }
         .lp-mock { position: relative; z-index: 2; background: #fff; border: 1px solid ${C.border}; border-radius: 18px; padding: 18px; box-shadow: 0 24px 60px rgba(2,6,23,.14); max-width: 360px; margin: 0 auto; }
         .lp-mock-top { display: flex; align-items: center; gap: 6px; margin-bottom: 14px; }
         .lp-mock-dot { width: 9px; height: 9px; border-radius: 50%; background: #e2e8f0; }
-        .lp-mock-tag { margin-left: auto; font-size: 11px; font-weight: 700; color: ${C.primary}; background: #eff6ff; padding: 3px 10px; border-radius: 999px; }
+        .lp-mock-tag { margin-left: auto; font-size: 11px; font-weight: 700; color: ${C.primary}; background: #eef2ff; padding: 3px 10px; border-radius: 999px; }
         .lp-mock-q { font-weight: 700; font-size: 15px; line-height: 1.4; margin-bottom: 12px; }
         .lp-mock-opt { display: flex; align-items: center; gap: 10px; border: 1.5px solid ${C.border}; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 14px; color: ${C.fg}; }
         .lp-mock-opt span { width: 22px; height: 22px; border-radius: 6px; background: #f1f5f9; color: ${C.muted}; display: grid; place-items: center; font-weight: 700; font-size: 12px; }
@@ -262,6 +279,10 @@ export default function LandingPage() {
         @keyframes lp-fadeup { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
         .lp-hero-text > * { animation: lp-fadeup .5s ease both; }
         .lp-hero-art { animation: lp-fadeup .6s ease .1s both; }
+        /* Scroll-reveal: fade-up khi cuộn tới (thêm class .lp-in qua IntersectionObserver). */
+        [data-reveal] { opacity: 0; transform: translateY(24px); transition: opacity .55s cubic-bezier(.22,1,.36,1), transform .55s cubic-bezier(.22,1,.36,1); will-change: opacity, transform; }
+        [data-reveal].lp-in { opacity: 1; transform: none; }
+        @media (prefers-reduced-motion: reduce) { [data-reveal] { opacity: 1 !important; transform: none !important; } }
         .lp-stats { border-top: 1px solid ${C.border}; border-bottom: 1px solid ${C.border}; background: ${C.soft}; }
         .lp-stats-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; padding: 32px 20px; }
         .lp-stat { text-align: center; }
@@ -274,7 +295,7 @@ export default function LandingPage() {
         .lp-feat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; margin-top: 36px; }
         .lp-feat { background: #fff; border: 1px solid ${C.border}; border-radius: 16px; padding: 24px; transition: all .18s ease; }
         .lp-feat:hover { box-shadow: 0 12px 30px rgba(2,6,23,.08); transform: translateY(-3px); }
-        .lp-feat-icon { width: 46px; height: 46px; border-radius: 12px; background: #eff6ff; color: ${C.primary}; display: grid; place-items: center; font-size: 22px; margin-bottom: 14px; }
+        .lp-feat-icon { width: 46px; height: 46px; border-radius: 12px; background: #eef2ff; color: ${C.primary}; display: grid; place-items: center; font-size: 22px; margin-bottom: 14px; }
         .lp-feat h3 { font-size: 17px; margin: 0 0 6px; }
         .lp-feat p { color: ${C.muted}; font-size: 14px; line-height: 1.55; margin: 0; }
         .lp-plan-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; align-items: stretch; }
@@ -287,7 +308,7 @@ export default function LandingPage() {
         .lp-plan-feats { list-style: none; padding: 0; margin: 0 0 22px; flex: 1; }
         .lp-plan-feats li { display: flex; gap: 8px; align-items: flex-start; padding: 7px 0; color: ${C.fg}; font-size: 14px; }
         .lp-plan-feats li .anticon { color: ${C.success}; margin-top: 3px; }
-        .lp-cta-final { position: relative; overflow: hidden; background: radial-gradient(900px 300px at 50% -20%, #3b82f6 0%, transparent 70%), linear-gradient(135deg, ${C.primaryDark}, ${C.primary}); color: #fff; text-align: center; padding: 72px 0; }
+        .lp-cta-final { position: relative; overflow: hidden; background: radial-gradient(900px 300px at 50% -20%, #6366f1 0%, transparent 70%), linear-gradient(135deg, ${C.primaryDark}, ${C.primary}); color: #fff; text-align: center; padding: 72px 0; }
         .lp-cta-final .lp-container { position: relative; z-index: 2; }
         .lp-cta-final h2 { color: #fff; font-size: 34px; font-weight: 800; letter-spacing: -.02em; margin: 0 auto 12px; max-width: 640px; }
         .lp-cta-final p { color: rgba(255,255,255,.9); margin: 0 auto 28px; font-size: 17px; max-width: 520px; }
@@ -358,7 +379,7 @@ function SampleQuestionBlock({ goApp }: { goApp: string }) {
                 <button key={o.id} onClick={() => submit(o.id)} disabled={!!result || loading}
                   aria-pressed={isPicked}
                   style={{ textAlign: 'left', display: 'flex', alignItems: 'center', gap: 12, padding: '13px 16px', borderRadius: 12, border: `1.5px solid ${border}`, background: bg, color: C.fg, cursor: result ? 'default' : 'pointer', font: 'inherit', fontSize: 15, fontWeight: 500, transition: 'all .15s ease' }}>
-                  <span style={{ width: 26, height: 26, borderRadius: 7, background: '#eff6ff', color: C.primary, display: 'grid', placeItems: 'center', fontWeight: 700, flexShrink: 0 }}>{o.id}</span>
+                  <span style={{ width: 26, height: 26, borderRadius: 7, background: '#eef2ff', color: C.primary, display: 'grid', placeItems: 'center', fontWeight: 700, flexShrink: 0 }}>{o.id}</span>
                   <span style={{ flex: 1, color: C.fg }}>{o.text}</span>
                   {isCorrect && <CheckCircleFilled style={{ color: C.success }} />}
                   {isWrongPick && <CloseCircleFilled style={{ color: C.danger }} />}
