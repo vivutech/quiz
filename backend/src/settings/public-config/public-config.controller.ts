@@ -223,7 +223,23 @@ export class PublicConfigController {
         { name: 'Pro', price: '99.000đ', period: '/tháng', highlighted: true, features: ['Toàn bộ ngân hàng câu hỏi', 'Thi thử không giới hạn', 'AI chấm tự luận', 'Phân tích chi tiết'], ctaLabel: 'Chọn gói Pro', ctaHref: '/login' },
         { name: 'Premium', price: 'Liên hệ', period: '', highlighted: false, features: ['Tất cả tính năng Pro', 'Lộ trình theo lớp', 'Hỗ trợ ưu tiên'], ctaLabel: 'Liên hệ', ctaHref: '/login' },
       ]),
-      sections: get('sections', { stats: true, sampleQuestion: true, features: true, plans: true }),
+      howItWorks: get('howItWorks', [
+        { title: 'Tạo tài khoản', desc: 'Đăng ký miễn phí trong 30 giây, chọn lĩnh vực bạn quan tâm.' },
+        { title: 'Ôn luyện & thi thử', desc: 'Làm bài theo môn/chương, thi thử có chấm điểm tự động & AI.' },
+        { title: 'Theo dõi & tiến bộ', desc: 'Xem điểm, chủ đề yếu và lộ trình cải thiện rõ ràng.' },
+      ]),
+      testimonials: get('testimonials', [
+        { name: 'Nguyễn Minh', role: 'Ôn thi chứng chỉ CNTT', quote: 'Ngân hàng câu hỏi rất sát đề, AI chấm tự luận phản hồi chi tiết giúp mình biết sai ở đâu.' },
+        { name: 'Trần Thu Hà', role: 'Học viên Pháp luật', quote: 'Giao diện dễ dùng, thi thử có thời gian như thật. Mình tự tin hơn hẳn trước kỳ thi.' },
+        { name: 'Lê Quốc', role: 'Ôn thi Bảo hiểm', quote: 'Theo dõi tiến độ trực quan, biết ngay chủ đề nào còn yếu để tập trung luyện.' },
+      ]),
+      faq: get('faq', [
+        { q: 'sQUIZ có miễn phí không?', a: 'Có. Bạn bắt đầu miễn phí với phần ôn luyện cơ bản và một số đề thi thử, nâng cấp khi cần.' },
+        { q: 'AI chấm tự luận hoạt động thế nào?', a: 'AI chấm theo rubric (đáp án mẫu/tiêu chí) do giáo viên thiết lập, trả điểm gợi ý + nhận xét chi tiết.' },
+        { q: 'Tôi có cần cài đặt gì không?', a: 'Không. sQUIZ chạy trực tiếp trên trình duyệt, cả máy tính lẫn điện thoại.' },
+        { q: 'Dữ liệu học tập của tôi có riêng tư không?', a: 'Kết quả và tiến độ chỉ bạn (và giáo viên lớp của bạn) xem được.' },
+      ]),
+      sections: get('sections', { stats: true, sampleQuestion: true, features: true, howItWorks: true, testimonials: true, plans: true, faq: true }),
     };
   }
 

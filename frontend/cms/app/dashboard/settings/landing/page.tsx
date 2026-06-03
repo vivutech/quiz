@@ -18,8 +18,11 @@ const { TextArea } = Input;
 interface LandingConfig {
   hero?: Record<string, string>;
   features?: { icon?: string; title?: string; desc?: string }[];
+  howItWorks?: { title?: string; desc?: string }[];
+  testimonials?: { name?: string; role?: string; quote?: string }[];
+  faq?: { q?: string; a?: string }[];
   plans?: { name?: string; price?: string; period?: string; highlighted?: boolean; features?: string[]; ctaLabel?: string; ctaHref?: string }[];
-  sections?: { stats?: boolean; sampleQuestion?: boolean; features?: boolean; plans?: boolean };
+  sections?: Record<string, boolean>;
 }
 
 export default function LandingSettingsPage() {
@@ -36,8 +39,11 @@ export default function LandingSettingsPage() {
       const cfg = await apiFetch<LandingConfig>('/settings/landing');
       form.setFieldsValue({
         hero: cfg.hero ?? {},
-        sections: { stats: true, sampleQuestion: true, features: true, plans: true, ...(cfg.sections ?? {}) },
+        sections: { stats: true, sampleQuestion: true, features: true, howItWorks: true, testimonials: true, plans: true, faq: true, ...(cfg.sections ?? {}) },
         features: cfg.features ?? [],
+        howItWorks: cfg.howItWorks ?? [],
+        testimonials: cfg.testimonials ?? [],
+        faq: cfg.faq ?? [],
         // plans.features: array → textarea (mỗi dòng 1 mục)
         plans: (cfg.plans ?? []).map((p) => ({ ...p, featuresText: (p.features ?? []).join('\n') })),
       });
@@ -58,6 +64,9 @@ export default function LandingSettingsPage() {
         hero: v.hero ?? {},
         sections: v.sections ?? {},
         features: v.features ?? [],
+        howItWorks: v.howItWorks ?? [],
+        testimonials: v.testimonials ?? [],
+        faq: v.faq ?? [],
         plans: (v.plans ?? []).map((p: Record<string, unknown>) => ({
           name: p.name, price: p.price, period: p.period, highlighted: !!p.highlighted,
           ctaLabel: p.ctaLabel, ctaHref: p.ctaHref,
@@ -95,11 +104,14 @@ export default function LandingSettingsPage() {
       </Card>
 
       <Card title="Hiển thị các khối" style={{ marginBottom: 16 }}>
-        <Space size={32} wrap>
-          <Form.Item name={['sections', 'stats']} label="Dải thống kê" valuePropName="checked"><Switch /></Form.Item>
+        <Space size={28} wrap>
+          <Form.Item name={['sections', 'stats']} label="Thống kê" valuePropName="checked"><Switch /></Form.Item>
           <Form.Item name={['sections', 'sampleQuestion']} label="Câu hỏi thử sức" valuePropName="checked"><Switch /></Form.Item>
           <Form.Item name={['sections', 'features']} label="Tính năng" valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item name={['sections', 'howItWorks']} label="Cách hoạt động" valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item name={['sections', 'testimonials']} label="Đánh giá" valuePropName="checked"><Switch /></Form.Item>
           <Form.Item name={['sections', 'plans']} label="Bảng giá" valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item name={['sections', 'faq']} label="FAQ" valuePropName="checked"><Switch /></Form.Item>
         </Space>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>Dải thống kê lấy số liệu tự động từ hệ thống (môn/đề/câu/lượt/học viên).</Typography.Text>
       </Card>
@@ -122,6 +134,58 @@ export default function LandingSettingsPage() {
                 </Space>
               ))}
               <Button type="dashed" onClick={() => add({ icon: 'book' })} icon={<PlusOutlined />}>Thêm tính năng</Button>
+            </>
+          )}
+        </Form.List>
+      </Card>
+
+      <Card title="Cách hoạt động (3 bước)" style={{ marginBottom: 16 }}>
+        <Form.List name="howItWorks">
+          {(fields, { add, remove }) => (
+            <>
+              {fields.map((field) => (
+                <Space key={field.key} align="baseline" style={{ display: 'flex', marginBottom: 8 }} wrap>
+                  <Form.Item name={[field.name, 'title']} style={{ width: 220, marginBottom: 0 }}><Input placeholder="Tên bước" /></Form.Item>
+                  <Form.Item name={[field.name, 'desc']} style={{ width: 440, marginBottom: 0 }}><Input placeholder="Mô tả bước" /></Form.Item>
+                  <MinusCircleOutlined onClick={() => remove(field.name)} />
+                </Space>
+              ))}
+              <Button type="dashed" onClick={() => add({})} icon={<PlusOutlined />}>Thêm bước</Button>
+            </>
+          )}
+        </Form.List>
+      </Card>
+
+      <Card title="Đánh giá học viên (Testimonials)" style={{ marginBottom: 16 }}>
+        <Form.List name="testimonials">
+          {(fields, { add, remove }) => (
+            <>
+              {fields.map((field) => (
+                <Space key={field.key} align="baseline" style={{ display: 'flex', marginBottom: 8 }} wrap>
+                  <Form.Item name={[field.name, 'name']} style={{ width: 160, marginBottom: 0 }}><Input placeholder="Họ tên" /></Form.Item>
+                  <Form.Item name={[field.name, 'role']} style={{ width: 200, marginBottom: 0 }}><Input placeholder="Vai trò/Khoá học" /></Form.Item>
+                  <Form.Item name={[field.name, 'quote']} style={{ width: 420, marginBottom: 0 }}><Input placeholder="Câu nhận xét" /></Form.Item>
+                  <MinusCircleOutlined onClick={() => remove(field.name)} />
+                </Space>
+              ))}
+              <Button type="dashed" onClick={() => add({})} icon={<PlusOutlined />}>Thêm đánh giá</Button>
+            </>
+          )}
+        </Form.List>
+      </Card>
+
+      <Card title="Câu hỏi thường gặp (FAQ)" style={{ marginBottom: 16 }}>
+        <Form.List name="faq">
+          {(fields, { add, remove }) => (
+            <>
+              {fields.map((field) => (
+                <Space key={field.key} align="baseline" style={{ display: 'flex', marginBottom: 8 }} wrap>
+                  <Form.Item name={[field.name, 'q']} style={{ width: 300, marginBottom: 0 }}><Input placeholder="Câu hỏi" /></Form.Item>
+                  <Form.Item name={[field.name, 'a']} style={{ width: 460, marginBottom: 0 }}><TextArea autoSize={{ minRows: 1, maxRows: 4 }} placeholder="Câu trả lời" /></Form.Item>
+                  <MinusCircleOutlined onClick={() => remove(field.name)} />
+                </Space>
+              ))}
+              <Button type="dashed" onClick={() => add({})} icon={<PlusOutlined />}>Thêm câu hỏi</Button>
             </>
           )}
         </Form.List>
