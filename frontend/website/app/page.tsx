@@ -49,6 +49,25 @@ async function getJSON<T>(path: string): Promise<T | null> {
   try { const r = await fetch(path, { cache: 'no-store' }); return r.ok ? ((await r.json()) as T) : null; } catch { return null; }
 }
 
+/** Đếm số động (count-up) — tôn trọng prefers-reduced-motion. */
+function CountUp({ value }: { value: number }) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setN(value); return; }
+    const dur = 900; const start = performance.now();
+    let raf = 0;
+    const tick = (t: number) => {
+      const p = Math.min(1, (t - start) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setN(Math.round(value * eased));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return <>{n.toLocaleString('vi-VN')}</>;
+}
+
 export default function LandingPage() {
   const { config: site } = useSiteConfig();
   const [loggedIn, setLoggedIn] = useState(false);
@@ -108,9 +127,20 @@ export default function LandingPage() {
             <p className="lp-trust">Miễn phí bắt đầu · Không cần thẻ · Hủy bất cứ lúc nào</p>
           </div>
           <div className="lp-hero-art" aria-hidden>
-            <div className="lp-card-float lp-card-a"><BookOutlined /> 12 lĩnh vực</div>
-            <div className="lp-card-float lp-card-b"><RobotOutlined /> AI chấm tự luận</div>
             <div className="lp-hero-blob" />
+            <div className="lp-mock">
+              <div className="lp-mock-top">
+                <span className="lp-mock-dot" /><span className="lp-mock-dot" /><span className="lp-mock-dot" />
+                <span className="lp-mock-tag">Đề thi thử</span>
+              </div>
+              <div className="lp-mock-q">Câu 1 · Thuật toán nào là mã hóa đối xứng?</div>
+              <div className="lp-mock-opt lp-mock-correct"><span>A</span> AES <CheckCircleFilled /></div>
+              <div className="lp-mock-opt"><span>B</span> RSA</div>
+              <div className="lp-mock-opt"><span>C</span> ECC</div>
+              <div className="lp-mock-bar"><i style={{ width: '72%' }} /></div>
+              <div className="lp-mock-meta"><span>Tiến độ 72%</span><span>Điểm 8.5</span></div>
+            </div>
+            <div className="lp-card-float lp-card-a"><RobotOutlined /> AI chấm tự luận</div>
           </div>
         </div>
       </section>
@@ -120,7 +150,7 @@ export default function LandingPage() {
           <div className="lp-container lp-stats-grid">
             {statItems.map((s) => (
               <div key={s.label} className="lp-stat">
-                <div className="lp-stat-num">{s.value.toLocaleString('vi-VN')}+</div>
+                <div className="lp-stat-num"><CountUp value={s.value} />+</div>
                 <div className="lp-stat-label">{s.label}</div>
               </div>
             ))}
@@ -212,9 +242,25 @@ export default function LandingPage() {
         .lp-trust { margin-top: 16px; font-size: 13px; color: ${C.muted}; }
         .lp-hero-art { position: relative; min-height: 320px; }
         .lp-hero-blob { position: absolute; inset: 0; margin: auto; width: 280px; height: 280px; background: linear-gradient(135deg, ${C.primary}, #60a5fa); border-radius: 32px; transform: rotate(8deg); opacity: .12; }
-        .lp-card-float { position: absolute; background: #fff; border: 1px solid ${C.border}; border-radius: 14px; padding: 12px 16px; font-weight: 600; box-shadow: 0 12px 30px rgba(2,6,23,.10); display: flex; gap: 8px; align-items: center; color: ${C.fg}; }
-        .lp-card-a { top: 28px; left: 12px; color: ${C.primary}; }
-        .lp-card-b { bottom: 36px; right: 8px; color: ${C.accent}; }
+        .lp-card-float { position: absolute; background: #fff; border: 1px solid ${C.border}; border-radius: 14px; padding: 11px 15px; font-weight: 600; font-size: 14px; box-shadow: 0 16px 36px rgba(2,6,23,.14); display: flex; gap: 8px; align-items: center; color: ${C.accent}; z-index: 3; animation: lp-float 3.5s ease-in-out infinite; }
+        .lp-card-a { bottom: 24px; right: -6px; }
+        .lp-mock { position: relative; z-index: 2; background: #fff; border: 1px solid ${C.border}; border-radius: 18px; padding: 18px; box-shadow: 0 24px 60px rgba(2,6,23,.14); max-width: 360px; margin: 0 auto; }
+        .lp-mock-top { display: flex; align-items: center; gap: 6px; margin-bottom: 14px; }
+        .lp-mock-dot { width: 9px; height: 9px; border-radius: 50%; background: #e2e8f0; }
+        .lp-mock-tag { margin-left: auto; font-size: 11px; font-weight: 700; color: ${C.primary}; background: #eff6ff; padding: 3px 10px; border-radius: 999px; }
+        .lp-mock-q { font-weight: 700; font-size: 15px; line-height: 1.4; margin-bottom: 12px; }
+        .lp-mock-opt { display: flex; align-items: center; gap: 10px; border: 1.5px solid ${C.border}; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 14px; color: ${C.fg}; }
+        .lp-mock-opt span { width: 22px; height: 22px; border-radius: 6px; background: #f1f5f9; color: ${C.muted}; display: grid; place-items: center; font-weight: 700; font-size: 12px; }
+        .lp-mock-correct { border-color: #16a34a; background: #f0fdf4; }
+        .lp-mock-correct span { background: #dcfce7; color: #16a34a; }
+        .lp-mock-correct .anticon { margin-left: auto; color: #16a34a; }
+        .lp-mock-bar { height: 7px; border-radius: 999px; background: #eef2f7; margin-top: 14px; overflow: hidden; }
+        .lp-mock-bar i { display: block; height: 100%; background: ${C.primary}; border-radius: 999px; }
+        .lp-mock-meta { display: flex; justify-content: space-between; font-size: 12px; color: ${C.muted}; margin-top: 8px; }
+        @keyframes lp-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+        @keyframes lp-fadeup { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+        .lp-hero > .lp-container > div:first-child > * { animation: lp-fadeup .5s ease both; }
+        .lp-hero-art { animation: lp-fadeup .6s ease .1s both; }
         .lp-stats { border-top: 1px solid ${C.border}; border-bottom: 1px solid ${C.border}; background: ${C.soft}; }
         .lp-stats-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; padding: 32px 20px; }
         .lp-stat { text-align: center; }
@@ -258,7 +304,10 @@ export default function LandingPage() {
           .lp-feat-grid { grid-template-columns: 1fr; }
           .lp-headcta .lp-btn-ghost { display: none; }
         }
-        @media (prefers-reduced-motion: reduce) { .lp-btn, .lp-feat { transition: none; } }
+        @media (prefers-reduced-motion: reduce) {
+          .lp-btn, .lp-feat { transition: none; }
+          .lp-card-float, .lp-hero > .lp-container > div:first-child > *, .lp-hero-art { animation: none !important; }
+        }
       `}</style>
     </div>
   );

@@ -1,46 +1,37 @@
 'use client';
 
-import { ArrowLeftOutlined, CheckCircleFilled, LockOutlined, UserOutlined } from '@ant-design/icons';
-import { App, Button, Divider, Form, Input, Space, Tag, Typography } from 'antd';
+/**
+ * Trang đăng nhập — thiết kế lại đồng bộ trang chủ (xanh học thuật, sạch, hiện đại).
+ * Trái: panel thương hiệu gradient + value-props. Phải: form sạch.
+ * Giữ nguyên logic auth (login + redirect) + nội dung CMS (logo/siteName/hero).
+ */
+
+import { ArrowLeftOutlined, CheckCircleFilled, LockOutlined, MailOutlined } from '@ant-design/icons';
+import { App, Button, Form, Input } from 'antd';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { getToken, login } from '@/lib/api';
-import Image from 'next/image';
 import { useSiteConfig } from '@/lib/public-config';
+
+const C = { primary: '#2563EB', primaryDark: '#1d4ed8', fg: '#0f172a', muted: '#64748b', border: '#e2e8f0' };
 
 export default function LoginPage() {
   const router = useRouter();
-  const [loading, setLoading] = useState(false);
   const { message } = App.useApp();
   const { config } = useSiteConfig();
+  const [loading, setLoading] = useState(false);
 
-  // Auth config with sensible defaults so UI renders before config loads
-  const auth = config?.auth;
-  const branding = config?.branding;
   const general = config?.general;
-
+  const branding = config?.branding;
+  const auth = config?.auth;
+  const siteName = general?.siteName ?? 'sQUIZ';
+  const logoSrc = config?.header?.logoDesktopUrl ?? branding?.logoCompactUrl ?? branding?.logoUrl ?? null;
   const heroTitle = auth?.heroTitle ?? 'Chào mừng trở lại';
-  const heroSubtitle =
-    auth?.heroSubtitle ?? 'Đăng nhập để tiếp tục hành trình học tập của bạn.';
-  const heroBgImageUrl = auth?.heroBgImageUrl ?? null;
-  const heroBgOverlay = auth?.heroBgOverlay ?? 0.45;
-  const heroBgColor = auth?.heroBgColor ?? '#0f172a';
+  const heroSubtitle = auth?.heroSubtitle ?? 'Đăng nhập để tiếp tục hành trình ôn luyện của bạn.';
 
-  // Logo: CMS header logo (desktop) → branding compact → branding main → hardcoded
-  const headerCfg = config?.header;
-  const logoSrc =
-    headerCfg?.logoDesktopUrl ??
-    branding?.logoCompactUrl ??
-    branding?.logoUrl ??
-    '/landing/logo.jpeg';
-  const siteName = general?.siteName ?? 'sQUIZ SFB';
-
-  useEffect(() => {
-    if (getToken()) {
-      router.replace('/learn');
-    }
-  }, [router]);
+  useEffect(() => { if (getToken()) router.replace('/learn'); }, [router]);
 
   const onFinish = async (v: { email: string; password: string }) => {
     setLoading(true);
@@ -55,196 +46,108 @@ export default function LoginPage() {
     }
   };
 
-  // Build inline style for left panel — overrides CSS background when CMS has a custom image
-  const leftPanelStyle: React.CSSProperties = heroBgImageUrl
-    ? {
-        backgroundImage: `url("${heroBgImageUrl}")`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        backgroundColor: heroBgColor,
-      }
-    : {
-        backgroundColor: heroBgColor,
-      };
-
-  // Overlay style — applied as a pseudo-overlay via a wrapper div
-  const overlayOpacity = heroBgImageUrl ? heroBgOverlay : 0;
+  const valueProps = [
+    'Ngân hàng câu hỏi đa lĩnh vực',
+    'Thi thử chấm điểm tự động & AI chấm tự luận',
+    'Theo dõi tiến độ và điểm yếu rõ ràng',
+  ];
 
   return (
-    <div className="loginShell">
-      {/* ── Left panel (desktop only) ──────────────────────────────────── */}
-      <div className="loginLeft" aria-hidden style={leftPanelStyle}>
-        {/* Dynamic overlay — replaces the CSS ::before gradient when custom bg set */}
-        {heroBgImageUrl && (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              background: heroBgColor,
-              opacity: overlayOpacity,
-              zIndex: 1,
-            }}
-          />
-        )}
-        <div className="loginLeftInner">
-          {/* Brand lockup */}
+    <div className="lg-shell">
+      {/* Panel thương hiệu (trái) */}
+      <aside className="lg-brandpanel">
+        <div className="lg-brand-blob lg-blob-1" aria-hidden />
+        <div className="lg-brand-blob lg-blob-2" aria-hidden />
+        <div className="lg-brand-inner">
+          <Link href="/" className="lg-brand-logo">
+            {logoSrc ? <Image src={logoSrc} alt={siteName} width={36} height={36} style={{ borderRadius: 8, objectFit: 'contain' }} unoptimized={logoSrc.startsWith('http')} /> : <span className="lg-logo-fallback">s</span>}
+            <span>{siteName}</span>
+          </Link>
           <div>
-            <span className="brandLockup">
-              <Image
-                src={logoSrc}
-                alt={siteName}
-                width={34}
-                height={34}
-                className="brandLogoImg brandLogoImgOnDark"
-                priority
-                unoptimized={logoSrc.startsWith('http')}
-              />
-              <Typography.Title level={3} style={{ margin: 0 }} className="brandNameOnDark">
-                {siteName}
-              </Typography.Title>
-            </span>
-
-            {/* Hero content from CMS */}
-            <Typography.Title
-              level={2}
-              style={{
-                marginTop: 32,
-                marginBottom: 8,
-                color: '#fff',
-                textShadow: '0 2px 8px rgba(0,0,0,0.35)',
-                fontSize: 26,
-                fontWeight: 700,
-              }}
-            >
-              {heroTitle}
-            </Typography.Title>
-            <Typography.Paragraph
-              style={{
-                marginTop: 0,
-                color: 'rgba(255,255,255,0.86)',
-                maxWidth: 480,
-                textShadow: '0 1px 4px rgba(0,0,0,0.25)',
-                fontSize: 15,
-                lineHeight: 1.6,
-              }}
-            >
-              {heroSubtitle}
-            </Typography.Paragraph>
+            <h1 className="lg-brand-title">{heroTitle}</h1>
+            <p className="lg-brand-sub">{heroSubtitle}</p>
+            <ul className="lg-vps">
+              {valueProps.map((t) => (
+                <li key={t}><CheckCircleFilled /> {t}</li>
+              ))}
+            </ul>
           </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {[
-              'Ngân hàng câu hỏi đa lĩnh vực',
-              'Thi thử chấm điểm tự động & AI chấm tự luận',
-              'Theo dõi tiến độ và điểm yếu rõ ràng',
-            ].map((t) => (
-              <Space key={t} align="start" size={8}>
-                <CheckCircleFilled style={{ color: '#fbbf24', marginTop: 3 }} />
-                <Typography.Text style={{ color: 'rgba(255,255,255,0.92)', fontSize: 14 }}>{t}</Typography.Text>
-              </Space>
-            ))}
-          </div>
+          <div className="lg-brand-foot">© {new Date().getFullYear()} {siteName}</div>
         </div>
-      </div>
+      </aside>
 
-      {/* ── Right panel — form ────────────────────────────────────────── */}
-      <div className="loginRight">
-        <div className="loginCard">
-          <div className="loginCardTop">
-            <Space style={{ width: '100%', justifyContent: 'space-between' }} align="center">
-              <Link href="/">
-                <Button icon={<ArrowLeftOutlined />} type="text">
-                  Trang chủ
-                </Button>
-              </Link>
-              <Tag color="processing">Học viên</Tag>
-            </Space>
-            <Divider style={{ margin: '12px 0 0 0' }} />
+      {/* Form (phải) */}
+      <main className="lg-formside">
+        <div className="lg-formcard">
+          <Link href="/" className="lg-back"><ArrowLeftOutlined /> Trang chủ</Link>
+          <div className="lg-logo-mobile">
+            {logoSrc ? <Image src={logoSrc} alt={siteName} width={40} height={40} style={{ borderRadius: 9, objectFit: 'contain' }} unoptimized={logoSrc.startsWith('http')} /> : <span className="lg-logo-fallback">s</span>}
           </div>
+          <h2 className="lg-h2">Đăng nhập</h2>
+          <p className="lg-formsub">Nhập thông tin để vào khu vực ôn luyện &amp; thi thử.</p>
 
-          <div className="loginCardBody">
-            <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 6 }}>
+          <Form layout="vertical" onFinish={onFinish} requiredMark={false} size="large">
+            <Form.Item label="Email" name="email" rules={[{ required: true, message: 'Vui lòng nhập email' }, { pattern: /^[^@\s]+@[^@\s]+$/, message: 'Email không hợp lệ' }]}>
+              <Input prefix={<MailOutlined style={{ color: C.muted }} />} placeholder="you@example.com" autoComplete="username" />
+            </Form.Item>
+            <Form.Item label="Mật khẩu" name="password" rules={[{ required: true, message: 'Vui lòng nhập mật khẩu' }]}>
+              <Input.Password prefix={<LockOutlined style={{ color: C.muted }} />} placeholder="••••••••" autoComplete="current-password" />
+            </Form.Item>
+            <Button type="primary" htmlType="submit" block loading={loading} className="lg-submit">
               Đăng nhập
-            </Typography.Title>
-            <Typography.Paragraph type="secondary" style={{ marginTop: 0, marginBottom: 18 }}>
-              Nhập thông tin để vào khu vực ôn luyện &amp; thi thử.
-            </Typography.Paragraph>
+            </Button>
+          </Form>
 
-            <Form layout="vertical" onFinish={onFinish} requiredMark={false}>
-              <Form.Item
-                label="Email"
-                name="email"
-                rules={[
-                  { required: true, message: 'Nhập email' },
-                  { pattern: /^[^@\s]+@[^@\s]+$/, message: 'Email không hợp lệ' },
-                ]}
-              >
-                <Input
-                  prefix={<UserOutlined />}
-                  placeholder="you@example.com"
-                  size="large"
-                  autoComplete="username"
-                />
-              </Form.Item>
-              <Form.Item
-                label="Mật khẩu"
-                name="password"
-                rules={[{ required: true, message: 'Nhập mật khẩu' }]}
-              >
-                <Input.Password
-                  prefix={<LockOutlined />}
-                  placeholder="••••••••"
-                  size="large"
-                  autoComplete="current-password"
-                />
-              </Form.Item>
-              <Form.Item style={{ marginBottom: 0 }}>
-                <Button
-                  type="primary"
-                  htmlType="submit"
-                  block
-                  size="large"
-                  loading={loading}
-                  style={{ height: 44 }}
-                >
-                  Vào ôn luyện
-                </Button>
-                <Typography.Text type="secondary" style={{ display: 'block', marginTop: 12, fontSize: 13, textAlign: 'center' }}>
-                  Chưa có tài khoản?{' '}
-                  <Link href="/#bang-gia" style={{ fontWeight: 600 }}>Xem các gói &amp; đăng ký</Link>
-                </Typography.Text>
-                {(auth?.termsHref || auth?.privacyHref) && (
-                  <Typography.Text
-                    type="secondary"
-                    style={{ display: 'block', marginTop: 10, fontSize: 12, textAlign: 'center' }}
-                  >
-                    Bằng cách đăng nhập bạn đồng ý với{' '}
-                    {auth?.termsHref && (
-                      <Link href={auth.termsHref} style={{ fontSize: 12 }}>
-                        Điều khoản
-                      </Link>
-                    )}
-                    {auth?.termsHref && auth?.privacyHref && ' & '}
-                    {auth?.privacyHref && (
-                      <Link href={auth.privacyHref} style={{ fontSize: 12 }}>
-                        Chính sách
-                      </Link>
-                    )}
-                  </Typography.Text>
-                )}
-                {!auth?.termsHref && !auth?.privacyHref && (
-                  <Typography.Text
-                    type="secondary"
-                    style={{ display: 'block', marginTop: 10, fontSize: 12 }}
-                  >
-                    Nếu gặp lỗi đăng nhập, vui lòng liên hệ quản trị.
-                  </Typography.Text>
-                )}
-              </Form.Item>
-            </Form>
-          </div>
+          <p className="lg-register">
+            Chưa có tài khoản? <Link href="/#bang-gia">Xem các gói &amp; đăng ký</Link>
+          </p>
+          {(auth?.termsHref || auth?.privacyHref) && (
+            <p className="lg-terms">
+              Khi đăng nhập, bạn đồng ý với{' '}
+              {auth?.termsHref && <Link href={auth.termsHref}>Điều khoản</Link>}
+              {auth?.termsHref && auth?.privacyHref && ' & '}
+              {auth?.privacyHref && <Link href={auth.privacyHref}>Chính sách</Link>}.
+            </p>
+          )}
         </div>
-      </div>
+      </main>
+
+      <style jsx global>{`
+        .lg-shell { display: grid; grid-template-columns: 1.05fr 1fr; min-height: 100dvh; background: #fff; color: ${C.fg}; }
+        .lg-brandpanel { position: relative; overflow: hidden; background: linear-gradient(150deg, ${C.primaryDark} 0%, ${C.primary} 55%, #3b82f6 100%); color: #fff; padding: 48px; }
+        .lg-brand-inner { position: relative; z-index: 2; height: 100%; display: flex; flex-direction: column; justify-content: space-between; gap: 40px; }
+        .lg-brand-logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; color: #fff; text-decoration: none; }
+        .lg-logo-fallback { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: rgba(255,255,255,.18); color: #fff; font-weight: 800; font-size: 20px; }
+        .lg-brand-title { font-size: 38px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; margin: 0 0 14px; }
+        .lg-brand-sub { font-size: 16px; line-height: 1.6; color: rgba(255,255,255,.88); margin: 0 0 28px; max-width: 440px; }
+        .lg-vps { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 14px; }
+        .lg-vps li { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; color: rgba(255,255,255,.95); }
+        .lg-vps li .anticon { color: #fbbf24; margin-top: 3px; font-size: 16px; }
+        .lg-brand-foot { font-size: 13px; color: rgba(255,255,255,.65); }
+        .lg-brand-blob { position: absolute; border-radius: 50%; filter: blur(8px); opacity: .25; z-index: 1; }
+        .lg-blob-1 { width: 320px; height: 320px; background: #60a5fa; top: -80px; right: -80px; }
+        .lg-blob-2 { width: 260px; height: 260px; background: #1e3a8a; bottom: -90px; left: -60px; opacity: .35; }
+        .lg-formside { display: grid; place-items: center; padding: 40px 24px; }
+        .lg-formcard { width: 100%; max-width: 400px; }
+        .lg-back { display: inline-flex; align-items: center; gap: 6px; color: ${C.muted}; text-decoration: none; font-size: 14px; margin-bottom: 28px; }
+        .lg-back:hover { color: ${C.primary}; }
+        .lg-logo-mobile { display: none; margin-bottom: 16px; }
+        .lg-h2 { font-size: 28px; font-weight: 800; margin: 0 0 6px; letter-spacing: -.02em; }
+        .lg-formsub { color: ${C.muted}; margin: 0 0 24px; font-size: 15px; }
+        .lg-submit { height: 46px !important; border-radius: 10px !important; font-weight: 600 !important; font-size: 16px !important; background: ${C.primary} !important; }
+        .lg-submit:hover { background: ${C.primaryDark} !important; }
+        .lg-register { text-align: center; margin: 18px 0 0; color: ${C.muted}; font-size: 14px; }
+        .lg-register a { color: ${C.primary}; font-weight: 600; }
+        .lg-terms { text-align: center; margin: 14px 0 0; color: ${C.muted}; font-size: 12px; }
+        .lg-formcard .ant-input-affix-wrapper { border-radius: 10px; }
+        .lg-formcard .ant-form-item-label > label { font-weight: 600; color: ${C.fg}; }
+        @media (max-width: 860px) {
+          .lg-shell { grid-template-columns: 1fr; }
+          .lg-brandpanel { display: none; }
+          .lg-logo-mobile { display: block; }
+          .lg-back { margin-bottom: 16px; }
+        }
+      `}</style>
     </div>
   );
 }
