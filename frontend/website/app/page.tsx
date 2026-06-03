@@ -116,7 +116,7 @@ export default function LandingPage() {
 
       <section className="lp-hero">
         <div className="lp-container lp-hero-grid">
-          <div>
+          <div className="lp-hero-text">
             {hero?.eyebrow && <span className="lp-eyebrow">{hero.eyebrow}</span>}
             <h1 className="lp-h1">{hero?.title || 'Luyện thi thông minh hơn với sQUIZ'}</h1>
             <p className="lp-sub">{hero?.subtitle || 'Ngân hàng câu hỏi đa lĩnh vực, thi thử chấm điểm tự động & AI chấm tự luận, theo dõi tiến độ rõ ràng.'}</p>
@@ -260,7 +260,7 @@ export default function LandingPage() {
         .lp-mock-meta { display: flex; justify-content: space-between; font-size: 12px; color: ${C.muted}; margin-top: 8px; }
         @keyframes lp-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
         @keyframes lp-fadeup { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
-        .lp-hero > .lp-container > div:first-child > * { animation: lp-fadeup .5s ease both; }
+        .lp-hero-text > * { animation: lp-fadeup .5s ease both; }
         .lp-hero-art { animation: lp-fadeup .6s ease .1s both; }
         .lp-stats { border-top: 1px solid ${C.border}; border-bottom: 1px solid ${C.border}; background: ${C.soft}; }
         .lp-stats-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; padding: 32px 20px; }
@@ -289,8 +289,8 @@ export default function LandingPage() {
         .lp-plan-feats li .anticon { color: ${C.success}; margin-top: 3px; }
         .lp-cta-final { position: relative; overflow: hidden; background: radial-gradient(900px 300px at 50% -20%, #3b82f6 0%, transparent 70%), linear-gradient(135deg, ${C.primaryDark}, ${C.primary}); color: #fff; text-align: center; padding: 72px 0; }
         .lp-cta-final .lp-container { position: relative; z-index: 2; }
-        .lp-cta-final h2 { color: #fff !important; font-size: 34px; font-weight: 800; letter-spacing: -.02em; margin: 0 auto 12px; max-width: 640px; }
-        .lp-cta-final p { color: rgba(255,255,255,.9) !important; margin: 0 auto 28px; font-size: 17px; max-width: 520px; }
+        .lp-cta-final h2 { color: #fff; font-size: 34px; font-weight: 800; letter-spacing: -.02em; margin: 0 auto 12px; max-width: 640px; }
+        .lp-cta-final p { color: rgba(255,255,255,.9); margin: 0 auto 28px; font-size: 17px; max-width: 520px; }
         .lp-cta-note { margin-top: 16px; font-size: 13px; color: rgba(255,255,255,.78); }
         .lp-footer { border-top: 1px solid ${C.border}; padding: 28px 0; color: ${C.muted}; font-size: 14px; text-align: center; }
         @media (max-width: 900px) {
@@ -307,10 +307,7 @@ export default function LandingPage() {
           .lp-feat-grid { grid-template-columns: 1fr; }
           .lp-headcta .lp-btn-ghost { display: none; }
         }
-        @media (prefers-reduced-motion: reduce) {
-          .lp-btn, .lp-feat { transition: none; }
-          .lp-card-float, .lp-hero > .lp-container > div:first-child > *, .lp-hero-art { animation: none !important; }
-        }
+        /* reduced-motion: đã xử lý toàn cục ở globals.css (*{animation/transition !important}) */
       `}</style>
     </div>
   );
