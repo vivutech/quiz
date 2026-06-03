@@ -15,7 +15,8 @@ import { useEffect, useState } from 'react';
 import { getToken, login } from '@/lib/api';
 import { useSiteConfig } from '@/lib/public-config';
 
-const C = { primary: '#2563EB', primaryDark: '#1d4ed8', fg: '#0f172a', muted: '#64748b', border: '#e2e8f0' };
+// Đồng bộ palette giáo dục với trang chủ: indigo + emerald.
+const C = { primary: '#4F46E5', primaryDark: '#4338CA', tint: '#EEF2FF', fg: '#0f172a', muted: '#64748b', border: '#e2e8f0' };
 
 export default function LoginPage() {
   const router = useRouter();
@@ -115,7 +116,7 @@ export default function LoginPage() {
 
       <style jsx global>{`
         .lg-shell { display: grid; grid-template-columns: 1.05fr 1fr; min-height: 100dvh; background: #fff; color: ${C.fg}; }
-        .lg-brandpanel { position: relative; overflow: hidden; background: linear-gradient(150deg, ${C.primaryDark} 0%, ${C.primary} 55%, #3b82f6 100%); color: #fff; padding: 48px; }
+        .lg-brandpanel { position: relative; overflow: hidden; background: linear-gradient(150deg, ${C.primaryDark} 0%, ${C.primary} 55%, #6366f1 100%); color: #fff; padding: 48px; }
         .lg-brand-inner { position: relative; z-index: 2; height: 100%; display: flex; flex-direction: column; justify-content: space-between; gap: 40px; }
         .lg-brand-logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; color: #fff; text-decoration: none; }
         .lg-logo-fallback { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: rgba(255,255,255,.18); color: #fff; font-weight: 800; font-size: 20px; }
@@ -126,8 +127,8 @@ export default function LoginPage() {
         .lg-vps li .anticon { color: #fbbf24; margin-top: 3px; font-size: 16px; }
         .lg-brand-foot { font-size: 13px; color: rgba(255,255,255,.65); }
         .lg-brand-blob { position: absolute; border-radius: 50%; filter: blur(8px); opacity: .25; z-index: 1; }
-        .lg-blob-1 { width: 320px; height: 320px; background: #60a5fa; top: -80px; right: -80px; }
-        .lg-blob-2 { width: 260px; height: 260px; background: #1e3a8a; bottom: -90px; left: -60px; opacity: .35; }
+        .lg-blob-1 { width: 320px; height: 320px; background: #818cf8; top: -80px; right: -80px; }
+        .lg-blob-2 { width: 260px; height: 260px; background: #3730a3; bottom: -90px; left: -60px; opacity: .35; }
         .lg-formside { display: grid; place-items: center; padding: 40px 24px; }
         .lg-formcard { width: 100%; max-width: 400px; }
         .lg-back { display: inline-flex; align-items: center; gap: 6px; color: ${C.muted}; text-decoration: none; font-size: 14px; margin-bottom: 28px; }
