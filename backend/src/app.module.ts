@@ -16,6 +16,7 @@ import { TagsModule } from './tags/tags.module';
 import { TopicsModule } from './topics/topics.module';
 import { ChaptersModule } from './chapters/chapters.module';
 import { LevelsModule } from './levels/levels.module';
+import { LevelAssessmentModule } from './level-assessment/level-assessment.module';
 import { ExamsModule } from './exams/exams.module';
 import { ExamAttemptsModule } from './exam-attempts/exam-attempts.module';
 import { ContestsModule } from './contests/contests.module';
@@ -67,6 +68,7 @@ import { ReportsModule } from './reports/reports.module';
     TopicsModule,
     ChaptersModule,
     LevelsModule,
+    LevelAssessmentModule,
     TagsModule,
     QuestionsModule,
     DashboardModule,

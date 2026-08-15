@@ -149,4 +149,70 @@ export class LevelsService {
       include: { level: { select: { id: true, code: true, name: true, orderIndex: true } } },
     });
   }
+
+  // ── Phase 3 — Thang điểm→Level của Course (dùng bởi LevelAssessmentService) ──
+
+  async getCourseLevelBands(courseId: string) {
+    return this.prisma.courseLevelBand.findMany({
+      where: { courseId },
+      include: { level: { select: { id: true, code: true, name: true, orderIndex: true } } },
+      orderBy: { level: { orderIndex: 'asc' } },
+    });
+  }
+
+  /**
+   * Ghi đè toàn bộ band của 1 course (deleteMany + createMany trong
+   * transaction — cùng pattern với ExamCourse/ExamLevelScope writes).
+   * Gửi [] để xoá hết band (đề LEVEL_ASSESSMENT của course đó sẽ không
+   * publish được cho tới khi cấu hình lại).
+   */
+  async setCourseLevelBands(
+    courseId: string,
+    bands: { levelId: string; minPercent: number }[],
+  ) {
+    const course = await this.prisma.course.findUnique({ where: { id: courseId }, select: { id: true } });
+    if (!course) throw new NotFoundException('Không tìm thấy khoá học');
+
+    const levelIds = bands.map((b) => b.levelId);
+    const uniqLevelIds = new Set(levelIds);
+    if (uniqLevelIds.size !== levelIds.length) {
+      throw new BadRequestException('Mỗi Level chỉ được cấu hình 1 mốc điểm trong cùng khoá');
+    }
+    if (levelIds.length) {
+      const found = await this.prisma.level.count({ where: { id: { in: levelIds } } });
+      if (found !== uniqLevelIds.size) {
+        throw new BadRequestException('Một hoặc nhiều Level không tồn tại');
+      }
+    }
+    for (const b of bands) {
+      if (b.minPercent < 0 || b.minPercent > 100) {
+        throw new BadRequestException('Mốc điểm (%) phải trong khoảng 0–100');
+      }
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.courseLevelBand.deleteMany({ where: { courseId } });
+      if (bands.length) {
+        await tx.courseLevelBand.createMany({
+          data: bands.map((b) => ({ courseId, levelId: b.levelId, minPercent: b.minPercent })),
+        });
+      }
+    });
+
+    return this.getCourseLevelBands(courseId);
+  }
+
+  /** Lịch sử lên/xuống Level của mọi học viên trong 1 course — audit cho HR. */
+  async getCourseLevelHistory(courseId: string, limit = 200) {
+    return this.prisma.userCourseLevelHistory.findMany({
+      where: { courseId },
+      orderBy: { createdAt: 'desc' },
+      take: Math.min(500, Math.max(1, limit)),
+      include: {
+        user: { select: { id: true, fullName: true, email: true } },
+        fromLevel: { select: { id: true, code: true, name: true } },
+        toLevel: { select: { id: true, code: true, name: true } },
+      },
+    });
+  }
 }

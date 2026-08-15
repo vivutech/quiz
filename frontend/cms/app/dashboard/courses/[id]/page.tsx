@@ -3,10 +3,13 @@
 import {
   ApartmentOutlined,
   ArrowLeftOutlined,
+  BarChartOutlined,
   DeleteOutlined,
   EditOutlined,
+  HistoryOutlined,
   PlusOutlined,
   ReloadOutlined,
+  SaveOutlined,
   TeamOutlined,
   UserAddOutlined,
   UserDeleteOutlined,
@@ -23,6 +26,7 @@ import {
   Empty,
   Form,
   Input,
+  InputNumber,
   Modal,
   Row,
   Select,
@@ -42,7 +46,31 @@ import { DashboardActionBar } from '@/components/DashboardActionBar';
 import { apiFetch } from '@/lib/api';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
-import type { ClassDetail, ClassRow, CourseDetail, CourseUserOpt, LevelOption } from '@/models';
+import type {
+  ClassDetail,
+  ClassRow,
+  CourseDetail,
+  CourseLevelBand,
+  CourseLevelHistoryEntry,
+  CourseUserOpt,
+  LevelOption,
+} from '@/models';
+
+const LEVEL_CHANGE_TYPE_VI: Record<string, string> = {
+  PLACEMENT: 'Xếp lớp lần đầu',
+  PROMOTE: 'Lên Level',
+  DEMOTE: 'Xuống Level',
+  KEEP: 'Giữ nguyên',
+  MANUAL: 'HR gán tay',
+};
+
+const LEVEL_CHANGE_TYPE_COLOR: Record<string, string> = {
+  PLACEMENT: 'blue',
+  PROMOTE: 'success',
+  DEMOTE: 'error',
+  KEEP: 'default',
+  MANUAL: 'purple',
+};
 
 const C = {
   primary: '#1d8fcf',
@@ -149,12 +177,70 @@ export default function CourseDetailPage() {
     }
   }, []);
 
+  // ── Phase 3 (Level axis) — thang điểm→Level + lịch sử lên/xuống ─────────
+  const [levelBands, setLevelBands] = useState<CourseLevelBand[]>([]);
+  const [levelBandsLoading, setLevelBandsLoading] = useState(false);
+  const [levelBandsSaving, setLevelBandsSaving] = useState(false);
+  const [levelBandDraft, setLevelBandDraft] = useState<Record<string, number | null>>({});
+  const [levelHistory, setLevelHistory] = useState<CourseLevelHistoryEntry[]>([]);
+  const [levelHistoryLoading, setLevelHistoryLoading] = useState(false);
+  const [levelHistoryTablePg, setLevelHistoryTablePg] = useState({ current: 1, pageSize: 12 });
+
+  const loadLevelBands = useCallback(async () => {
+    if (!courseId) return;
+    setLevelBandsLoading(true);
+    try {
+      const data = await apiFetch<CourseLevelBand[]>(`/courses/${courseId}/level-bands`);
+      setLevelBands(data);
+      setLevelBandDraft(Object.fromEntries(data.map((b) => [b.levelId, Number(b.minPercent)])));
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không tải được thang điểm→Level');
+    } finally {
+      setLevelBandsLoading(false);
+    }
+  }, [courseId, message]);
+
+  const loadLevelHistory = useCallback(async () => {
+    if (!courseId) return;
+    setLevelHistoryLoading(true);
+    try {
+      const data = await apiFetch<CourseLevelHistoryEntry[]>(`/courses/${courseId}/level-history`);
+      setLevelHistory(data);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không tải được lịch sử Level');
+    } finally {
+      setLevelHistoryLoading(false);
+    }
+  }, [courseId, message]);
+
   useEffect(() => {
     loadCourse();
     loadClasses();
     loadUsers();
     loadLevels();
-  }, [loadCourse, loadClasses, loadUsers, loadLevels]);
+    loadLevelBands();
+    loadLevelHistory();
+  }, [loadCourse, loadClasses, loadUsers, loadLevels, loadLevelBands, loadLevelHistory]);
+
+  const saveLevelBands = async () => {
+    if (!courseId) return;
+    const bands = Object.entries(levelBandDraft)
+      .filter(([, v]) => v !== null && v !== undefined)
+      .map(([levelId, minPercent]) => ({ levelId, minPercent: minPercent as number }));
+    setLevelBandsSaving(true);
+    try {
+      await apiFetch(`/courses/${courseId}/level-bands`, {
+        method: 'PUT',
+        body: JSON.stringify({ bands }),
+      });
+      message.success('Đã lưu thang điểm→Level');
+      loadLevelBands();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không lưu được thang điểm→Level');
+    } finally {
+      setLevelBandsSaving(false);
+    }
+  };
 
   const openAssignLevel = (u: { id: string; fullName: string; level: { id: string } | null }) => {
     setAssignLevelTarget({ id: u.id, fullName: u.fullName });
@@ -673,6 +759,177 @@ export default function CourseDetailPage() {
                         ),
                       }}
                     />
+                  ),
+                },
+                {
+                  key: 'level',
+                  label: (
+                    <Space size={6}>
+                      <BarChartOutlined />
+                      Level
+                    </Space>
+                  ),
+                  children: (
+                    <Space direction="vertical" size="large" style={{ width: '100%' }}>
+                      <Card
+                        size="small"
+                        style={{ borderRadius: 12 }}
+                        title={<Typography.Text strong>Thang điểm → Level</Typography.Text>}
+                        extra={
+                          canWrite ? (
+                            <Button
+                              type="primary"
+                              size="small"
+                              icon={<SaveOutlined />}
+                              loading={levelBandsSaving}
+                              onClick={saveLevelBands}
+                              style={{ borderRadius: 8, fontWeight: 600 }}
+                            >
+                              Lưu
+                            </Button>
+                          ) : null
+                        }
+                      >
+                        <Typography.Paragraph type="secondary" style={{ marginTop: -4, fontSize: 12 }}>
+                          Dùng cho đề "Kiểm tra Level": khi học viên nộp bài, hệ thống so % điểm với mốc
+                          thấp nhất thoả điều kiện (điểm ≥ mốc) trong bảng dưới để tính Level kết quả. Bỏ
+                          trống Level nào không áp dụng. Chưa cấu hình đủ thì không publish được đề Kiểm
+                          tra Level của khoá này.
+                        </Typography.Paragraph>
+                        {levelBandsLoading ? (
+                          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Đang tải…" />
+                        ) : (
+                          <Table
+                            rowKey="id"
+                            size="small"
+                            pagination={false}
+                            dataSource={levels}
+                            columns={[
+                              {
+                                title: 'Level',
+                                key: 'level',
+                                render: (_: unknown, l: LevelOption) => (
+                                  <Tag color="cyan" style={{ borderRadius: 6, margin: 0 }}>
+                                    {l.code} — {l.name}
+                                  </Tag>
+                                ),
+                              },
+                              {
+                                title: 'Mốc điểm tối thiểu (%)',
+                                key: 'minPercent',
+                                width: 240,
+                                render: (_: unknown, l: LevelOption) => (
+                                  <InputNumber
+                                    min={0}
+                                    max={100}
+                                    style={{ width: 140, borderRadius: 8 }}
+                                    placeholder="Chưa áp dụng"
+                                    disabled={!canWrite}
+                                    value={levelBandDraft[l.id] ?? null}
+                                    onChange={(v) =>
+                                      setLevelBandDraft((prev) => ({ ...prev, [l.id]: v }))
+                                    }
+                                  />
+                                ),
+                              },
+                            ]}
+                            locale={{
+                              emptyText: (
+                                <Empty
+                                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                                  description="Chưa có Level nào trong hệ thống."
+                                />
+                              ),
+                            }}
+                          />
+                        )}
+                      </Card>
+
+                      <Card
+                        size="small"
+                        style={{ borderRadius: 12 }}
+                        title={
+                          <Space size={6}>
+                            <HistoryOutlined />
+                            <Typography.Text strong>Lịch sử lên/xuống Level</Typography.Text>
+                          </Space>
+                        }
+                      >
+                        <Table<CourseLevelHistoryEntry>
+                          rowKey="id"
+                          size="small"
+                          loading={levelHistoryLoading}
+                          dataSource={levelHistory}
+                          scroll={{ x: 700 }}
+                          pagination={bindAntTablePagination(levelHistoryTablePg, setLevelHistoryTablePg, {
+                            showSizeChanger: true,
+                            pageSizeOptions: ['12', '24', '48'],
+                            showTotal: (total) => `${total} sự kiện`,
+                          })}
+                          columns={[
+                            createSttColumn<CourseLevelHistoryEntry>(levelHistoryTablePg),
+                            {
+                              title: 'Thời gian',
+                              dataIndex: 'createdAt',
+                              width: 150,
+                              render: (v: string) => dayjs(v).format('DD/MM/YYYY HH:mm'),
+                            },
+                            {
+                              title: 'Học viên',
+                              key: 'user',
+                              render: (_: unknown, r: CourseLevelHistoryEntry) => (
+                                <>
+                                  <Typography.Text strong>{r.user.fullName}</Typography.Text>
+                                  <br />
+                                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                    {r.user.email}
+                                  </Typography.Text>
+                                </>
+                              ),
+                            },
+                            {
+                              title: 'Từ Level',
+                              key: 'fromLevel',
+                              width: 130,
+                              render: (_: unknown, r: CourseLevelHistoryEntry) =>
+                                r.fromLevel ? (
+                                  <Tag style={{ borderRadius: 6, margin: 0 }}>{r.fromLevel.code}</Tag>
+                                ) : (
+                                  <Typography.Text type="secondary">—</Typography.Text>
+                                ),
+                            },
+                            {
+                              title: 'Đến Level',
+                              key: 'toLevel',
+                              width: 130,
+                              render: (_: unknown, r: CourseLevelHistoryEntry) => (
+                                <Tag color="cyan" style={{ borderRadius: 6, margin: 0 }}>
+                                  {r.toLevel.code}
+                                </Tag>
+                              ),
+                            },
+                            {
+                              title: 'Loại thay đổi',
+                              dataIndex: 'changeType',
+                              width: 140,
+                              render: (t: string) => (
+                                <Tag color={LEVEL_CHANGE_TYPE_COLOR[t] ?? 'default'} style={{ borderRadius: 6, margin: 0 }}>
+                                  {LEVEL_CHANGE_TYPE_VI[t] ?? t}
+                                </Tag>
+                              ),
+                            },
+                          ]}
+                          locale={{
+                            emptyText: (
+                              <Empty
+                                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                                description="Chưa có sự kiện lên/xuống Level nào."
+                              />
+                            ),
+                          }}
+                        />
+                      </Card>
+                    </Space>
                   ),
                 },
               ]}

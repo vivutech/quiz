@@ -69,6 +69,7 @@ export const EXAM_TYPE_VI: Record<string, string> = {
   PRACTICE: 'Ôn luyện',
   MOCK: 'Thi thử',
   CONTEST: 'Cuộc thi',
+  LEVEL_ASSESSMENT: 'Kiểm tra Level',
 };
 
 /** Mô tả ngắn cho từng loại (hiển thị ở segmented/radio helper text). */
@@ -76,6 +77,8 @@ export const EXAM_TYPE_DESC_VI: Record<string, string> = {
   PRACTICE: 'Học tập tự do, có thể làm lại nhiều lần',
   MOCK: 'Mô phỏng kỳ thi thật, thời gian nghiêm túc hơn',
   CONTEST: 'Tham gia theo đợt, có điều kiện và thời gian tổ chức riêng',
+  LEVEL_ASSESSMENT:
+    'Xếp/lên/xuống Level học viên theo khoá dựa trên kết quả bài làm (thang điểm→Level cấu hình ở khoá)',
 };
 
 /** Màu tag cho từng loại. Dùng Ant Design color tokens. */
@@ -83,6 +86,7 @@ export const EXAM_TYPE_COLOR: Record<string, string> = {
   PRACTICE: 'blue',
   MOCK: 'orange',
   CONTEST: 'purple',
+  LEVEL_ASSESSMENT: 'gold',
 };
 
 export function examTypeLabel(type: string): string {

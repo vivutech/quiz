@@ -157,6 +157,13 @@ enum ExamType {
    * Đề do học viên tự tạo — không lên BXH chính, không hiển thị ở danh sách công khai.
    */
   USER_CUSTOM
+  /**
+   * Phase 3 (Level axis) — Đề kiểm tra Level, dùng chung cho Placement Test
+   * (lần đầu vào khoá) lẫn đánh giá định kỳ 2 chiều (HR tự publish khi cần).
+   * Khi attempt COMPLETED, `LevelAssessmentService.applyResult()` so điểm
+   * với `CourseLevelBand` của khoá để gán/lên/xuống Level học viên.
+   */
+  LEVEL_ASSESSMENT
 
   @@map("exam_type")
 }
@@ -322,10 +329,12 @@ model Course {
   users                User[]
   classes              Class[]
   examCourses          ExamCourse[]
-  examAttemptsSnapshot ExamAttempt[]          @relation("ExamAttemptCourseSnapshot")
+  examAttemptsSnapshot ExamAttempt[]            @relation("ExamAttemptCourseSnapshot")
   assignments          ExamCourseAssignment[]
   weeklyPlans          CourseWeeklyPlan[]
   userLevels           UserCourseLevel[]
+  levelBands           CourseLevelBand[]
+  userLevelHistory     UserCourseLevelHistory[]
 
   @@map("courses")
 }
@@ -454,21 +463,21 @@ model User {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  course                    Course?                @relation(fields: [courseId], references: [id], onDelete: SetNull)
-  primaryClass              Class?                 @relation("UserPrimaryClass", fields: [classId], references: [id], onDelete: SetNull)
+  course                    Course?                  @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  primaryClass              Class?                   @relation("UserPrimaryClass", fields: [classId], references: [id], onDelete: SetNull)
   classMemberships          ClassMember[]
   userRoles                 UserRoleLink[]
   systemLogs                SystemLog[]
-  feedbacks                 Feedback[]             @relation("FeedbackOwner")
-  feedbacksReplied          Feedback[]             @relation("FeedbackRepliedBy")
-  examsCreated              Exam[]                 @relation("ExamCreatedBy")
-  examsReviewed             Exam[]                 @relation("ExamReviewedBy")
-  questionsReviewed         Question[]             @relation("QuestionReviewedBy")
-  contestsCreated           Contest[]              @relation("ContestCreatedBy")
+  feedbacks                 Feedback[]               @relation("FeedbackOwner")
+  feedbacksReplied          Feedback[]               @relation("FeedbackRepliedBy")
+  examsCreated              Exam[]                   @relation("ExamCreatedBy")
+  examsReviewed             Exam[]                   @relation("ExamReviewedBy")
+  questionsReviewed         Question[]               @relation("QuestionReviewedBy")
+  contestsCreated           Contest[]                @relation("ContestCreatedBy")
   contestRegistrations      ContestRegistration[]
   examAttempts              ExamAttempt[]
-  examAttemptsGraded        ExamAttempt[]          @relation("ExamAttemptGradedBy")
-  courseAssignmentsAssigned ExamCourseAssignment[] @relation("ExamCourseAssignmentAssignedBy")
+  examAttemptsGraded        ExamAttempt[]            @relation("ExamAttemptGradedBy")
+  courseAssignmentsAssigned ExamCourseAssignment[]   @relation("ExamCourseAssignmentAssignedBy")
   submissionFiles           SubmissionFile[]
   media                     Media[]
   mediaFolders              MediaFolder[]
@@ -481,6 +490,7 @@ model User {
   subjectFollows            UserSubjectFollow[]
   refreshTokens             RefreshToken[]
   courseLevels              UserCourseLevel[]
+  courseLevelHistory        UserCourseLevelHistory[]
 
   @@index([courseId])
   @@index([classId])
@@ -790,10 +800,13 @@ model Level {
   updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   questions            Question[]
-  randomSections       ExamSection[]     @relation("ExamSectionRandomLevel")
+  randomSections       ExamSection[]            @relation("ExamSectionRandomLevel")
   examScopes           ExamLevelScope[]
   userCourseLevels     UserCourseLevel[]
-  examAttemptSnapshots ExamAttempt[]     @relation("ExamAttemptLevelSnapshot")
+  examAttemptSnapshots ExamAttempt[]            @relation("ExamAttemptLevelSnapshot")
+  courseBands          CourseLevelBand[]
+  historyFrom          UserCourseLevelHistory[] @relation("UserCourseLevelHistoryFrom")
+  historyTo            UserCourseLevelHistory[] @relation("UserCourseLevelHistoryTo")
 
   @@index([orderIndex])
   @@map("levels")
@@ -841,6 +854,59 @@ model UserCourseLevel {
   @@index([courseId])
   @@index([levelId])
   @@map("user_course_levels")
+}
+
+/**
+ * CourseLevelBand — Phase 3. Thang điểm % → Level, cấu hình 1 lần cho mỗi
+ * Course. Dùng chung cho Placement Test (Phase 4) lẫn đánh giá định kỳ.
+ * Band của 1 Level = [minPercent của Level đó, minPercent của Level ngay
+ * trên trong cùng Course). Level cao nhất có minPercent ≤ percent đạt
+ * được = resultLevel.
+ */
+model CourseLevelBand {
+  id         String  @id @default(uuid()) @db.Uuid
+  courseId   String  @map("course_id") @db.Uuid
+  levelId    String  @map("level_id") @db.Uuid
+  minPercent Decimal @map("min_percent") @db.Decimal(5, 2)
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  level  Level  @relation(fields: [levelId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, levelId])
+  @@index([courseId])
+  @@map("course_level_bands")
+}
+
+/**
+ * UserCourseLevelHistory — Phase 3. Audit trail mỗi lần Level của học viên
+ * trong 1 Course thay đổi (đặt lần đầu qua Placement, lên/xuống qua đánh
+ * giá định kỳ, hoặc gán tay). HR bảo hiểm cần truy vết đầy đủ.
+ */
+model UserCourseLevelHistory {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  courseId    String   @map("course_id") @db.Uuid
+  /**
+   * Attempt gây ra thay đổi này — null nếu MANUAL (HR gán tay, không qua bài thi).
+   */
+  attemptId   String?  @map("attempt_id") @db.Uuid
+  fromLevelId String?  @map("from_level_id") @db.Uuid
+  toLevelId   String   @map("to_level_id") @db.Uuid
+  /**
+   * PLACEMENT (lần đầu) | PROMOTE | DEMOTE | KEEP | MANUAL (HR gán tay)
+   */
+  changeType  String   @map("change_type") @db.VarChar(16)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course    Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  attempt   ExamAttempt? @relation(fields: [attemptId], references: [id], onDelete: SetNull)
+  fromLevel Level?       @relation("UserCourseLevelHistoryFrom", fields: [fromLevelId], references: [id], onDelete: SetNull)
+  toLevel   Level        @relation("UserCourseLevelHistoryTo", fields: [toLevelId], references: [id], onDelete: Restrict)
+
+  @@index([userId, courseId])
+  @@index([attemptId])
+  @@map("user_course_level_history")
 }
 
 /**
@@ -1495,17 +1561,19 @@ model ExamAttempt {
   gradedById        String?           @map("graded_by") @db.Uuid
   gradedAt          DateTime?         @map("graded_at") @db.Timestamptz(6)
 
-  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  exam                 Exam                  @relation(fields: [examId], references: [id], onDelete: Restrict)
-  courseAtAttempt      Course?               @relation("ExamAttemptCourseSnapshot", fields: [courseIdAtAttempt], references: [id], onDelete: SetNull)
-  classAtAttempt       Class?                @relation("ExamAttemptClassSnapshot", fields: [classIdAtAttempt], references: [id], onDelete: SetNull)
-  levelAtAttempt       Level?                @relation("ExamAttemptLevelSnapshot", fields: [levelIdAtAttempt], references: [id], onDelete: SetNull)
-  gradedBy             User?                 @relation("ExamAttemptGradedBy", fields: [gradedById], references: [id], onDelete: SetNull)
+  user                 User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exam                 Exam                     @relation(fields: [examId], references: [id], onDelete: Restrict)
+  courseAtAttempt      Course?                  @relation("ExamAttemptCourseSnapshot", fields: [courseIdAtAttempt], references: [id], onDelete: SetNull)
+  classAtAttempt       Class?                   @relation("ExamAttemptClassSnapshot", fields: [classIdAtAttempt], references: [id], onDelete: SetNull)
+  levelAtAttempt       Level?                   @relation("ExamAttemptLevelSnapshot", fields: [levelIdAtAttempt], references: [id], onDelete: SetNull)
+  gradedBy             User?                    @relation("ExamAttemptGradedBy", fields: [gradedById], references: [id], onDelete: SetNull)
   examAttemptQuestions ExamAttemptQuestion[]
   attemptDetails       AttemptDetail[]
   submissionFiles      SubmissionFile[]
   // Phase B — anti-cheat events tracking
   antiCheatEvents      ExamAttemptEvent[]
+  // Phase 3 (Level axis) — audit lên/xuống Level gây ra bởi attempt này
+  levelHistoryEntries  UserCourseLevelHistory[]
 
   @@index([userId])
   @@index([examId])

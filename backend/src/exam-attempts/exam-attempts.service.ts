@@ -19,6 +19,7 @@ import { LearningProfileService } from '../learning-profile/learning-profile.ser
 import { ExamCompositionService } from '../exams/exam-composition.service';
 import { AiGradingService } from '../ai-grading/ai-grading.service';
 import { LevelsService } from '../levels/levels.service';
+import { LevelAssessmentService } from '../level-assessment/level-assessment.service';
 import type { GradeDetailItemDto } from './dto/grade-attempt.dto';
 
 const AUTO_TYPES: QuestionType[] = [
@@ -109,6 +110,8 @@ export class ExamAttemptsService {
     private readonly aiGrading: AiGradingService,
     /** Phase 2 (Level axis) — resolve Level hiện tại của user trong course để gate ExamLevelScope. */
     private readonly levels: LevelsService,
+    /** Phase 3 (Level axis) — áp dụng kết quả đề LEVEL_ASSESSMENT khi attempt COMPLETED. */
+    private readonly levelAssessment: LevelAssessmentService,
   ) {}
 
   private async recomputeTagMasteryForAttempt(attemptId: string) {
@@ -625,6 +628,10 @@ export class ExamAttemptsService {
       });
     }
     await this.recomputeTagMasteryForAttempt(attemptId);
+    // Phase 3 (Level axis) — no-op nếu đề không phải LEVEL_ASSESSMENT hoặc
+    // đã áp dụng cho attempt này rồi (idempotent — an toàn khi giáo viên
+    // regrade nhiều lần).
+    await this.levelAssessment.applyResult(attemptId);
     return this.findOne(attemptId, graderId, 'TEACHER');
   }
 
@@ -858,6 +865,7 @@ export class ExamAttemptsService {
       data: { status: ExamAttemptStatus.COMPLETED, totalScore: total },
     });
     await this.recomputeTagMasteryForAttempt(attemptId);
+    await this.levelAssessment.applyResult(attemptId);
     return { ok: true, totalScore: total.toString() };
   }
 
@@ -1028,6 +1036,7 @@ export class ExamAttemptsService {
 
     if (finalStatus === ExamAttemptStatus.COMPLETED) {
       await this.recomputeTagMasteryForAttempt(attemptId);
+      await this.levelAssessment.applyResult(attemptId);
     }
 
     return { ok: true };
@@ -1598,6 +1607,7 @@ export class ExamAttemptsService {
 
     if (finalStatus === ExamAttemptStatus.COMPLETED) {
       await this.recomputeTagMasteryForAttempt(attemptId);
+      await this.levelAssessment.applyResult(attemptId);
     }
     return this.findOne(attemptId, userId, 'STUDENT');
   }

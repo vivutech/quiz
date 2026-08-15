@@ -289,6 +289,39 @@ export class ExamCompositionService {
       if (!result.ok) allErrors.push(...result.errors);
       if (result.warnings) allWarnings.push(...result.warnings);
     }
+
+    // Phase 3 (Level axis) — Đề LEVEL_ASSESSMENT bắt buộc gán ≥1 khoá học VÀ
+    // mỗi khoá đó đã cấu hình đủ CourseLevelBand (thang điểm→Level), nếu
+    // không LevelAssessmentService.applyResult() sẽ không có band để so.
+    const exam = await this.prisma.exam.findUnique({
+      where: { id: examId },
+      select: { type: true, examCourses: { select: { courseId: true } } },
+    });
+    if (exam?.type === 'LEVEL_ASSESSMENT') {
+      if (exam.examCourses.length === 0) {
+        allErrors.push(
+          'Đề Kiểm tra Level phải gán ít nhất 1 khoá học (để biết dùng thang điểm→Level của khoá nào)',
+        );
+      } else {
+        const bandCounts = await this.prisma.courseLevelBand.groupBy({
+          by: ['courseId'],
+          where: { courseId: { in: exam.examCourses.map((c) => c.courseId) } },
+          _count: { _all: true },
+        });
+        const coursesWithBand = new Set(bandCounts.map((b) => b.courseId));
+        const missing = exam.examCourses.filter((c) => !coursesWithBand.has(c.courseId));
+        if (missing.length > 0) {
+          const courses = await this.prisma.course.findMany({
+            where: { id: { in: missing.map((c) => c.courseId) } },
+            select: { name: true },
+          });
+          allErrors.push(
+            `Khoá "${courses.map((c) => c.name).join(', ')}" chưa cấu hình thang điểm→Level — vào tab Level của khoá để cấu hình trước khi publish đề Kiểm tra Level`,
+          );
+        }
+      }
+    }
+
     if (allErrors.length === 0) {
       return allWarnings.length > 0 ? { ok: true, warnings: allWarnings } : { ok: true };
     }

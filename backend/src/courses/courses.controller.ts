@@ -7,6 +7,7 @@ import { LevelsService } from '../levels/levels.service';
 import { AddCourseUsersDto } from './dto/add-users.dto';
 import { AssignMemberLevelDto } from './dto/assign-member-level.dto';
 import { CreateCourseDto } from './dto/create-course.dto';
+import { SetCourseLevelBandsDto } from './dto/set-level-bands.dto';
 import { UpdateCourseDto } from './dto/update-course.dto';
 import { CoursesService } from './courses.service';
 
@@ -90,5 +91,28 @@ export class CoursesController {
     @Body() dto: AssignMemberLevelDto,
   ) {
     return this.levels.setUserCourseLevel(userId, courseId, dto.levelId);
+  }
+
+  // ── Phase 3 (Level axis) — thang điểm→Level + lịch sử lên/xuống ─────────
+
+  @Get(':id/level-bands')
+  @Permissions('departments:read')
+  @ApiOperation({ summary: 'Thang điểm→Level của khoá (dùng cho đề Kiểm tra Level)' })
+  getLevelBands(@Param('id', ParseUUIDPipe) courseId: string) {
+    return this.levels.getCourseLevelBands(courseId);
+  }
+
+  @Put(':id/level-bands')
+  @Permissions('departments:write')
+  @ApiOperation({ summary: 'Cấu hình lại toàn bộ thang điểm→Level của khoá' })
+  setLevelBands(@Param('id', ParseUUIDPipe) courseId: string, @Body() dto: SetCourseLevelBandsDto) {
+    return this.levels.setCourseLevelBands(courseId, dto.bands);
+  }
+
+  @Get(':id/level-history')
+  @Permissions('departments:read')
+  @ApiOperation({ summary: 'Lịch sử lên/xuống Level của học viên trong khoá (audit cho HR)' })
+  getLevelHistory(@Param('id', ParseUUIDPipe) courseId: string) {
+    return this.levels.getCourseLevelHistory(courseId);
   }
 }

@@ -3,7 +3,7 @@ export type Course = { id: string; name: string };
 export type Dept = Course;
 
 /** Phân loại đề thi theo mục đích sử dụng (khớp enum backend). */
-export type ExamType = 'PRACTICE' | 'MOCK' | 'CONTEST';
+export type ExamType = 'PRACTICE' | 'MOCK' | 'CONTEST' | 'LEVEL_ASSESSMENT';
 
 export type ExamRow = {
   id: string;

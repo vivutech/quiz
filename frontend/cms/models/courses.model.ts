@@ -59,3 +59,28 @@ export type CourseDetail = CourseRow & {
   }[];
   classes: ClassRow[];
 };
+
+/** Phase 3 (Level axis) — thang điểm→Level của 1 khoá (dùng cho đề Kiểm tra Level). */
+export type CourseLevelBand = {
+  id: string;
+  courseId: string;
+  levelId: string;
+  /** Prisma Decimal sang API dưới dạng string. */
+  minPercent: number | string;
+  level: { id: string; code: string; name: string; orderIndex: number };
+};
+
+/** Phase 3 (Level axis) — 1 dòng lịch sử lên/xuống/gán Level của học viên. */
+export type CourseLevelHistoryEntry = {
+  id: string;
+  userId: string;
+  courseId: string;
+  attemptId: string | null;
+  fromLevelId: string | null;
+  toLevelId: string;
+  changeType: 'PLACEMENT' | 'PROMOTE' | 'DEMOTE' | 'KEEP' | 'MANUAL' | string;
+  createdAt: string;
+  user: { id: string; fullName: string; email: string };
+  fromLevel: { id: string; code: string; name: string } | null;
+  toLevel: { id: string; code: string; name: string };
+};
