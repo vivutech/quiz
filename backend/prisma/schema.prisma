@@ -290,17 +290,34 @@ enum NotificationType {
 }
 
 /**
+ * Chế độ tiến trình của Course (Phase 1 — Level axis):
+ * - CLASS — mặc định, giữ nguyên hành vi hiện tại (Course → Class, ca học/
+ * giáo viên phụ trách theo Lớp). Dùng cho khối đã có Lớp thật (ngoại ngữ).
+ * - LEVEL — Course dùng Level thay thế vai trò của Lớp (Course → Level trực
+ * tiếp). CMS ẩn/khác hành vi UI theo cờ này; model Class KHÔNG bị xoá,
+ * chỉ ẩn khỏi UI cho các Course ở mode LEVEL (an toàn, không phá dữ liệu
+ * của khối đang dùng Lớp thật).
+ */
+enum CourseProgressionMode {
+  CLASS
+  LEVEL
+
+  @@map("course_progression_mode")
+}
+
+/**
  * Course — chương trình học (đổi tên từ Department, "đơn vị/khoa").
  * Một Course chứa nhiều Class (lớp/khoá học chạy ở các đợt khác nhau).
  * User có thể được gán trực tiếp vào Course (courseId) hoặc vào Class
  * cụ thể trong Course đó (classId — finer-grained, optional).
  */
 model Course {
-  id          String   @id @default(uuid()) @db.Uuid
-  name        String   @db.VarChar(255)
-  description String?
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id              String                @id @default(uuid()) @db.Uuid
+  name            String                @db.VarChar(255)
+  description     String?
+  progressionMode CourseProgressionMode @default(CLASS) @map("progression_mode")
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   users                User[]
   classes              Class[]
@@ -398,6 +415,7 @@ model User {
    * /**
    * /**
    * /**
+   * /**
    * Tổng điểm kinh nghiệm tích luỹ (cộng dồn từ daily quest, ôn tập, etc).
    */
   totalXp        Int       @default(0) @map("total_xp")
@@ -416,6 +434,7 @@ model User {
 
   // ── Topic onboarding (Phase 3 — topic follow system) ──────────────────
   /**
+   * /**
    * /**
    * /**
    * /**
@@ -625,7 +644,6 @@ enum SubjectStatus {
  * Subject (Môn học). DB table giữ tên `topics` để tương thích.
  * Đổi semantic: trước đây Topic làm cả 2 việc "môn học" và "chương" —
  * giờ Subject chỉ là "môn học" (cấp 1). Chương là model Chapter mới.
- *
  * @see docs/domain-model.md
  */
 model Subject {
@@ -645,24 +663,25 @@ model Subject {
    * /**
    * /**
    * /**
+   * /**
    * Slug cho URL `/learn/topics/[slug]`. Global unique, auto-suffix khi conflict.
    */
-  slug          String?     @unique @db.VarChar(255)
+  slug          String?       @unique @db.VarChar(255)
   /**
    * Mô tả ngắn (admin nhập trong CMS). Hiển thị ở topic detail + onboarding picker.
    */
-  description   String?     @db.Text
+  description   String?       @db.Text
   /**
    * URL ảnh cover (S3/CDN). Admin upload qua presigned URL ở CMS.
    */
-  imageUrl      String?     @map("image_url") @db.VarChar(500)
+  imageUrl      String?       @map("image_url") @db.VarChar(500)
   /**
    * Mã icon (theo catalog `frontend/{cms,website}/lib/topic-icons.ts`).
    * Dùng làm ảnh đại diện inline (không cần upload). Admin chọn từ picker
    * trong CMS. null = dùng emoji 📚 fallback.
    * Ví dụ: "BookOutlined", "ReadOutlined", "ExperimentOutlined".
    */
-  iconCode      String?     @map("icon_code") @db.VarChar(64)
+  iconCode      String?       @map("icon_code") @db.VarChar(64)
   /**
    * Cached counter để tránh COUNT() runtime mỗi request. Update qua atomic
    * increment/decrement trong cùng transaction follow/unfollow. Cron tuần
@@ -694,18 +713,21 @@ model Subject {
  * Chương trong một Môn học. 1 Subject có nhiều Chapter.
  * Mỗi Subject tự động có 1 chapter mặc định (is_default=true) để chứa câu
  * hỏi chưa phân loại sau khi migrate từ Topic cũ.
- *
  * Question.chapterId là FK chính (Phase 4 SET NOT NULL).
  * @see tasks/2026-05-16-content-taxonomy-subject-chapter/tech-design.md
  */
 model Chapter {
   id          String        @id @default(uuid()) @db.Uuid
   subjectId   String        @map("subject_id") @db.Uuid
-  /** Mã chương (CH01, CH02, ...). NOT NULL — auto-gen nếu user blank. Unique trong subject. */
+  /**
+   * Mã chương (CH01, CH02, ...). NOT NULL — auto-gen nếu user blank. Unique trong subject.
+   */
   code        String        @db.VarChar(32)
   name        String        @db.VarChar(255)
   description String?       @db.Text
-  /** Ordering trong UI list. Default 0 = chưa sắp xếp. */
+  /**
+   * Ordering trong UI list. Default 0 = chưa sắp xếp.
+   */
   orderIndex  Int           @default(0) @map("order_index")
   /**
    * True = chapter "Chưa phân loại" auto-tạo cho mỗi Subject.
@@ -735,6 +757,38 @@ enum ChapterStatus {
   ARCHIVED
 
   @@map("chapter_status")
+}
+
+/**
+ * Level — trục năng lực (1..N), tách biệt với `difficulty` (độ khó cấp
+ * câu hỏi). Là entity thật với `orderIndex`, không phải enum cứng — để mỗi
+ * khối (bảo hiểm, ngoại ngữ...) tự cấu hình số lượng/tên gọi Level khác
+ * nhau mà không cần sửa code. Global, không tenant-scoped (giống Category/
+ * Subject/Chapter hiện tại).
+ * Dùng ở 2 chỗ độc lập:
+ * - `Question.levelId` — phân loại câu hỏi theo Level
+ * - `ExamSection.randomLevelId` — filter bốc câu random theo Level
+ * `orderIndex` là căn cứ so sánh lên/xuống Level (Phase 3 — đánh giá định kỳ).
+ * @see docs/plan-nang-cap-level-placement-ai.md — Phase 1
+ */
+model Level {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique @db.VarChar(32)
+  name        String   @db.VarChar(120)
+  /**
+   * Thứ tự 1..N, unique — quyết định "lên 1 bậc"/"xuống 1 bậc" so với Level hiện tại.
+   */
+  orderIndex  Int      @unique @map("order_index")
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  questions      Question[]
+  randomSections ExamSection[] @relation("ExamSectionRandomLevel")
+
+  @@index([orderIndex])
+  @@map("levels")
 }
 
 /**
@@ -810,6 +864,12 @@ model Question {
   poolPath         String?            @map("pool_path") @db.VarChar(500)
   mediaUrls        Json               @default("[]") @map("media_urls") @db.JsonB
   difficulty       QuestionDifficulty
+  /**
+   * Phase 1 (Level axis) — trục năng lực độc lập với `difficulty` (độ khó
+   * cấp câu hỏi). Nullable: câu hỏi cũ chưa gán level vẫn hợp lệ, không
+   * bị lọc ra khỏi các section không filter theo level.
+   */
+  levelId          String?            @map("level_id") @db.Uuid
   options          Json?              @db.JsonB
   correctAnswer    Json?              @map("correct_answer") @db.JsonB
   sampleAnswer     String?            @map("sample_answer")
@@ -825,6 +885,7 @@ model Question {
 
   // ── Phase 5 — Question lifecycle (governance) ──────────────────────────
   /**
+   * /**
    * /**
    * /**
    * /**
@@ -853,6 +914,7 @@ model Question {
    * /**
    * /**
    * /**
+   * /**
    * Nếu true, options A/B/C/D được random thứ tự khi học viên thi.
    * Default true (an toàn cho hầu hết câu); admin tắt cho câu có context
    * như "câu thứ ba dưới đây..." (option vị trí có ý nghĩa).
@@ -863,6 +925,7 @@ model Question {
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   chapter                  Chapter                   @relation(fields: [chapterId], references: [id], onDelete: Restrict)
+  level                    Level?                    @relation(fields: [levelId], references: [id], onDelete: SetNull)
   reviewedBy               User?                     @relation("QuestionReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
   questionTags             QuestionTag[]
   examQuestions            ExamQuestion[]
@@ -875,6 +938,7 @@ model Question {
   @@index([chapterId])
   @@index([type])
   @@index([lifecycleState])
+  @@index([levelId])
   @@map("questions")
 }
 
@@ -915,6 +979,7 @@ model Exam {
 
   // ── Phase 5 — Quy trình duyệt đề (governance) ───────────────────────
   /**
+   * /**
    * /**
    * /**
    * /**
@@ -983,6 +1048,7 @@ model Exam {
 
   // ── Exam ↔ Topic (Phase A) ─────────────────────────────────────────────
   /**
+   * /**
    * /**
    * /**
    * /**
@@ -1241,6 +1307,7 @@ model ExamSection {
    * /**
    * /**
    * /**
+   * /**
    * Mode quyết định câu hỏi đến từ đâu. Default STATIC để giữ behavior cũ
    * cho mọi section đang tồn tại (backfill = STATIC, shuffleOrder = false).
    */
@@ -1265,12 +1332,21 @@ model ExamSection {
    * Topic relation onDelete: Restrict — không cho xoá topic đang được section dùng.
    */
   randomSubjectId String?       @map("random_topic_id") @db.Uuid // Cột DB giữ tên
-  /** RANDOM_CHAPTER config — chỉ có giá trị khi mode = RANDOM_CHAPTER */
+  /**
+   * RANDOM_CHAPTER config — chỉ có giá trị khi mode = RANDOM_CHAPTER
+   */
   randomChapterId String?       @map("random_chapter_id") @db.Uuid
   randomType      QuestionType? @map("random_type")
   randomCount     Int?          @map("random_count")
+  /**
+   * Phase 1 (Level axis) — filter Level TUỲ CHỌN, kết hợp thêm với
+   * RANDOM_SUBJECT hoặc RANDOM_CHAPTER (không phải 1 mode riêng). Null =
+   * không lọc theo level, giữ nguyên hành vi cũ cho mọi section hiện có.
+   */
+  randomLevelId   String?       @map("random_level_id") @db.Uuid
   randomSubject   Subject?      @relation("ExamSectionRandomSubject", fields: [randomSubjectId], references: [id], onDelete: Restrict)
   randomChapter   Chapter?      @relation("ExamSectionRandomChapter", fields: [randomChapterId], references: [id], onDelete: Restrict)
+  randomLevel     Level?        @relation("ExamSectionRandomLevel", fields: [randomLevelId], references: [id], onDelete: Restrict)
 
   /**
    * Phân bổ độ khó — áp dụng cho CẢ RANDOM_TOPIC và RANDOM_CURATED.
@@ -1290,6 +1366,7 @@ model ExamSection {
   @@index([mode]) // filter "show me TOPIC sections" admin UI
   @@index([randomSubjectId])
   @@index([randomChapterId])
+  @@index([randomLevelId])
   @@map("exam_sections")
 }
 
@@ -1378,26 +1455,30 @@ model ExamAttempt {
 
 /**
  * Anti-cheat event log cho exam attempt.
- *
  * FE gửi batch khi học viên có hành vi đáng ngờ (chuyển tab, thoát fullscreen,
  * paste, right-click...). Backend chỉ store, không enforce — auto-submit
  * decision do FE trigger qua endpoint submit thường.
- *
  * Idempotency: clientEventId là UUID client-gen → upsert tránh duplicate khi
  * beacon retry. KHÔNG có FK constraint vào client column — chỉ unique pair.
  */
 model ExamAttemptEvent {
-  id            String                @id @default(uuid()) @db.Uuid
-  attemptId     String                @map("attempt_id") @db.Uuid
-  /** UUID do client tự gen, dùng để dedupe khi beacon retry. */
-  clientEventId String                @map("client_event_id") @db.Uuid
+  id            String               @id @default(uuid()) @db.Uuid
+  attemptId     String               @map("attempt_id") @db.Uuid
+  /**
+   * UUID do client tự gen, dùng để dedupe khi beacon retry.
+   */
+  clientEventId String               @map("client_event_id") @db.Uuid
   type          ExamAttemptEventType
-  occurredAt    DateTime              @map("occurred_at") @db.Timestamptz(6)
-  /** ms duration của event (vd: tab hidden trong N ms). Null nếu instantaneous. */
-  durationMs    Int?                  @map("duration_ms")
-  /** Metadata tự do: tabUrl, key combo, screen size... JSON nhỏ. */
-  metadata      Json?                 @db.JsonB
-  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  occurredAt    DateTime             @map("occurred_at") @db.Timestamptz(6)
+  /**
+   * ms duration của event (vd: tab hidden trong N ms). Null nếu instantaneous.
+   */
+  durationMs    Int?                 @map("duration_ms")
+  /**
+   * Metadata tự do: tabUrl, key combo, screen size... JSON nhỏ.
+   */
+  metadata      Json?                @db.JsonB
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
 
   attempt ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
 
@@ -1408,23 +1489,41 @@ model ExamAttemptEvent {
 }
 
 enum ExamAttemptEventType {
-  /** document.visibilityState = 'hidden' (chuyển tab, minimize, screen lock) */
+  /**
+   * document.visibilityState = 'hidden' (chuyển tab, minimize, screen lock)
+   */
   TAB_HIDDEN
-  /** window.blur — alt+tab, click ngoài window */
+  /**
+   * window.blur — alt+tab, click ngoài window
+   */
   WINDOW_BLUR
-  /** Học viên thoát fullscreen — trigger auto-submit */
+  /**
+   * Học viên thoát fullscreen — trigger auto-submit
+   */
   FULLSCREEN_EXIT
-  /** Ctrl+C / oncopy */
+  /**
+   * Ctrl+C / oncopy
+   */
   COPY
-  /** Ctrl+V / onpaste */
+  /**
+   * Ctrl+V / onpaste
+   */
   PASTE
-  /** contextmenu — right-click */
+  /**
+   * contextmenu — right-click
+   */
   RIGHT_CLICK
-  /** Ctrl+P / window.print — học viên thử in màn hình */
+  /**
+   * Ctrl+P / window.print — học viên thử in màn hình
+   */
   PRINT_ATTEMPT
-  /** DevTools detection (heuristic — window size jump) */
+  /**
+   * DevTools detection (heuristic — window size jump)
+   */
   DEVTOOLS_OPEN
-  /** Auto-submit triggered bởi anti-cheat policy */
+  /**
+   * Auto-submit triggered bởi anti-cheat policy
+   */
   AUTO_SUBMITTED
 
   @@map("exam_attempt_event_type")
@@ -1449,6 +1548,7 @@ model ExamAttemptQuestion {
 
   // ── Phase 6 — Anti-cheat: option shuffle ─────────────────────────────
   /**
+   * /**
    * /**
    * /**
    * /**
@@ -1669,11 +1769,13 @@ model AttemptDetail {
   // ── Snapshot taxonomy tại thời điểm attempt (DEC-9) ────────────────────
   // KHÔNG có FK — snapshot lưu plain UUID + denormalized name. Nếu chapter
   // bị xoá sau attempt, snapshot vẫn giữ name nguyên vẹn.
-  /** Chapter của câu hỏi tại thời điểm student làm bài. NULL = data cũ trước Phase 2.5 backfill. */
-  chapterIdAtAttempt    String?  @map("chapter_id_at_attempt") @db.Uuid
-  chapterNameSnapshot   String?  @map("chapter_name_snapshot") @db.VarChar(255)
-  subjectIdAtAttempt    String?  @map("subject_id_at_attempt") @db.Uuid
-  subjectNameSnapshot   String?  @map("subject_name_snapshot") @db.VarChar(255)
+  /**
+   * /** Chapter của câu hỏi tại thời điểm student làm bài. NULL = data cũ trước Phase 2.5 backfill.
+   */
+  chapterIdAtAttempt  String? @map("chapter_id_at_attempt") @db.Uuid
+  chapterNameSnapshot String? @map("chapter_name_snapshot") @db.VarChar(255)
+  subjectIdAtAttempt  String? @map("subject_id_at_attempt") @db.Uuid
+  subjectNameSnapshot String? @map("subject_name_snapshot") @db.VarChar(255)
 
   attempt             ExamAttempt          @relation(fields: [attemptId], references: [id], onDelete: Cascade)
   question            Question             @relation(fields: [questionId], references: [id], onDelete: Restrict)
@@ -1779,6 +1881,7 @@ model Contest {
    * /**
    * /**
    * /**
+   * /**
    * /** Level tối thiểu (null = không giới hạn).
    */
   minLevel           Int?     @map("min_level")
@@ -1816,6 +1919,7 @@ model Contest {
    * /**
    * /**
    * /**
+   * /**
    * /** Thời gian làm bài (phút). null = không giới hạn.
    */
   timeLimitMins Int?            @map("time_limit_mins")
@@ -1831,6 +1935,7 @@ model Contest {
 
   // --- Ghi danh trước (pre-registration) ---
   /**
+   * /**
    * /**
    * /**
    * /**

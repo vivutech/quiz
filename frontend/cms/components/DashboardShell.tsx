@@ -4,6 +4,7 @@ import {
   ApartmentOutlined,
   AppstoreOutlined,
   AuditOutlined,
+  BarChartOutlined,
   BgColorsOutlined,
   DatabaseOutlined,
   BellOutlined,
@@ -111,6 +112,15 @@ function buildMenuItems(): MenuProps['items'] {
       label: (
         <Link href="/dashboard/topics" title="Bước 2: môn học thuộc lĩnh vực">
           ② Môn học
+        </Link>
+      ),
+    },
+    {
+      key: '/dashboard/levels',
+      icon: <BarChartOutlined />,
+      label: (
+        <Link href="/dashboard/levels" title="Trục năng lực (1..N) — gắn câu hỏi + lọc bốc đề random">
+          Level
         </Link>
       ),
     },
@@ -441,6 +451,7 @@ const PAGE_META: Record<string, PageMeta> = {
   '/dashboard': { title: 'Tổng quan' },
   '/dashboard/categories': { title: '① Lĩnh vực', parent: 'Ngân hàng câu hỏi' },
   '/dashboard/topics': { title: '② Môn học', parent: 'Ngân hàng câu hỏi' },
+  '/dashboard/levels': { title: 'Level', parent: 'Ngân hàng câu hỏi' },
   '/dashboard/tags': { title: 'Tags', parent: 'Ngân hàng câu hỏi' },
   '/dashboard/questions': { title: 'Câu hỏi', parent: 'Ngân hàng câu hỏi' },
   '/dashboard/import': { title: 'Import câu (JSON)', parent: 'Ngân hàng câu hỏi' },

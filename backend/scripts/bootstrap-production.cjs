@@ -2,7 +2,7 @@
  * Production Bootstrap — Khởi tạo DB cho production deploy.
  *
  * Idempotent. Chỉ tạo:
- *   1. Permissions catalog (42 quyền cố định)
+ *   1. Permissions catalog (45 quyền cố định)
  *   2. 3 roles mặc định: ADMIN / TEACHER / STUDENT
  *   3. Role-Permission mapping
  *   4. App settings mặc định
@@ -72,6 +72,9 @@ const PERMISSIONS = [
   ['feedbacks:resolve', 'Phản hồi - xử lý'],
   ['grading:read', 'Chấm bài - xem'],
   ['grading:write', 'Chấm bài - chấm'],
+  ['levels:delete', 'Level - xóa'],
+  ['levels:read', 'Level - xem'],
+  ['levels:write', 'Level - tạo/sửa'],
   ['media:read', 'Media - xem'],
   ['media:write', 'Media - quản lý'],
   ['questions:delete', 'Câu hỏi - xóa'],
@@ -115,6 +118,7 @@ const ROLES = [
       'exams:write', 'exams:review', 'exams:publish',
       'feedbacks:read', 'feedbacks:resolve',
       'grading:read', 'grading:write',
+      'levels:read', 'levels:write',
       'media:read', 'media:write',
       'questions:read', 'questions:write', 'questions:review',
       'storage:presign',

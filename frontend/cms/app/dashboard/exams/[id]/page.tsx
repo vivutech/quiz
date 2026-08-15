@@ -61,7 +61,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { apiFetch } from '@/lib/api';
 import { topicSelectOptions, topicsInCategory } from '@/lib/topic-select-options';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
-import type { CategoryRow, TopicOption } from '@/models';
+import type { CategoryRow, LevelOption, TopicOption } from '@/models';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import { attemptStatusLabel, examStatusLabel, examStatusSelectOptions } from '@/lib/dashboard-labels';
 import { THEME_PRESETS } from '@/lib/exam-theme-presets';
@@ -128,9 +128,12 @@ type ExamSection = {
   randomChapterId: string | null;
   randomType: string | null;
   randomCount: number | null;
+  /** Phase 1 (Level axis) — filter tuỳ chọn, kết hợp thêm với RANDOM_SUBJECT/RANDOM_CHAPTER. */
+  randomLevelId: string | null;
   difficultyMix: DifficultyMix | null;
   randomTopic?: { id: string; name: string } | null;
   randomChapter?: { id: string; name: string; code: string; subjectId: string } | null;
+  randomLevel?: { id: string; code: string; name: string; orderIndex: number } | null;
 };
 
 type Course = { id: string; name: string };
@@ -589,7 +592,8 @@ function SectionPanel({
               topicLabelById.get(section.randomSubjectId ?? '') ??
               '— chưa chọn'}
           </span>
-          <span>🔢 {section.randomCount ?? '—'} câu</span>
+          <span style={{ marginRight: 10 }}>🔢 {section.randomCount ?? '—'} câu</span>
+          {section.randomLevel ? <span>🎚 {section.randomLevel.code}</span> : null}
         </>
       );
     }
@@ -599,7 +603,8 @@ function SectionPanel({
           <span style={{ marginRight: 10 }}>
             📖 Chương: {section.randomChapter?.name ?? '— chưa chọn'}
           </span>
-          <span>🔢 {section.randomCount ?? '—'} câu</span>
+          <span style={{ marginRight: 10 }}>🔢 {section.randomCount ?? '—'} câu</span>
+          {section.randomLevel ? <span>🎚 {section.randomLevel.code}</span> : null}
         </>
       );
     }
@@ -729,6 +734,11 @@ function SectionPanel({
           <Typography.Text>
             🔢 <strong>Số câu lấy mỗi lượt:</strong> {section.randomCount ?? '—'}
           </Typography.Text>
+          {section.randomLevel && (
+            <Typography.Text>
+              🎚 <strong>Lọc Level:</strong> {section.randomLevel.code} — {section.randomLevel.name}
+            </Typography.Text>
+          )}
           {section.randomType && (
             <Typography.Text>
               🏷️ <strong>Lọc loại câu:</strong> {questionTypeLabel(section.randomType)}
@@ -1024,6 +1034,7 @@ function QuestionPickerList({
     topicId?: string;
     type?: string;
     difficulty?: string;
+    levelId?: string;
   };
   /** IDs to exclude from dropdown (e.g., questions used in other sections of this exam). */
   excludeIds?: string[];
@@ -1071,6 +1082,7 @@ function QuestionPickerList({
         if (filters.topicId) params.set('topicId', filters.topicId);
         if (filters.type) params.set('type', filters.type);
         if (filters.difficulty) params.set('difficulty', filters.difficulty);
+      if (filters.levelId) params.set('levelId', filters.levelId);
         if (excludeIds?.length) params.set('excludeIds', excludeIds.join(','));
         // Resolve selected only on first fetch / when selection changes
         if (selectedIds.length) params.set('selectedIds', selectedIds.join(','));
@@ -1127,6 +1139,7 @@ function QuestionPickerList({
       if (filters.topicId) params.set('topicId', filters.topicId);
       if (filters.type) params.set('type', filters.type);
       if (filters.difficulty) params.set('difficulty', filters.difficulty);
+      if (filters.levelId) params.set('levelId', filters.levelId);
       if (excludeIds?.length) params.set('excludeIds', excludeIds.join(','));
 
       const res = await apiFetch<{
@@ -1510,6 +1523,8 @@ type SectionModeFormState = {
   randomChapterId: string | null;
   randomType: string | null;
   randomCount: number;
+  /** Phase 1 (Level axis) — filter tuỳ chọn, kết hợp thêm với RANDOM_SUBJECT/RANDOM_CHAPTER. */
+  randomLevelId: string | null;
   // both random modes
   difficultyMix: DifficultyMix | null;
   /** Phase X — Inline question picker. Áp dụng cho STATIC + RANDOM_CURATED. */
@@ -1529,6 +1544,7 @@ function emptySectionModeForm(): SectionModeFormState {
     randomChapterId: null,
     randomType: null,
     randomCount: 5,
+    randomLevelId: null,
     difficultyMix: null,
     questionIds: [],
     pointsPerQuestion: 1,
@@ -1553,6 +1569,7 @@ function buildSectionPayload(mode: SectionMode, s: SectionModeFormState): Record
       randomSubjectId: null,
       randomType: null,
       randomCount: null,
+      randomLevelId: null,
       difficultyMix: null,
       // Phase X — inline picker. Backend tạo/diff ExamQuestion rows.
       questionIds: s.questionIds,
@@ -1568,6 +1585,7 @@ function buildSectionPayload(mode: SectionMode, s: SectionModeFormState): Record
       randomChapterId: null,
       randomType: s.randomType,
       randomCount: Math.max(1, Math.floor(s.randomCount) || 1),
+      randomLevelId: s.randomLevelId,
       difficultyMix: s.difficultyMix,
       // RANDOM_SUBJECT sample tại runtime → không gửi questionIds.
     };
@@ -1581,6 +1599,7 @@ function buildSectionPayload(mode: SectionMode, s: SectionModeFormState): Record
       randomChapterId: s.randomChapterId,
       randomType: s.randomType,
       randomCount: Math.max(1, Math.floor(s.randomCount) || 1),
+      randomLevelId: s.randomLevelId,
       difficultyMix: s.difficultyMix,
     };
   }
@@ -1592,6 +1611,7 @@ function buildSectionPayload(mode: SectionMode, s: SectionModeFormState): Record
     randomSubjectId: null,
     randomType: null,
     randomCount: null,
+    randomLevelId: null,
     difficultyMix: s.difficultyMix,
     questionIds: s.questionIds,
     pointsPerQuestion: s.pointsPerQuestion,
@@ -2145,12 +2165,14 @@ export default function ExamDetailPage() {
     themePreset?: string;
   }>();
   const [courses, setCourses] = useState<Course[]>([]);
+  const [levels, setLevels] = useState<LevelOption[]>([]);
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingBasic, setSavingBasic] = useState(false);
   const [qPickerCategoryId, setQPickerCategoryId] = useState<string | undefined>();
   const [qPickerTopic, setQPickerTopic] = useState<string | undefined>();
   const [qPickerType, setQPickerType] = useState<string | undefined>();
   const [qPickerDifficulty, setQPickerDifficulty] = useState<string | undefined>();
+  const [qPickerLevelId, setQPickerLevelId] = useState<string | undefined>();
   const [attemptsTablePg, setAttemptsTablePg] = useState({ current: 1, pageSize: 8 });
 
   const [attemptDetailOpen, setAttemptDetailOpen] = useState(false);
@@ -2308,12 +2330,22 @@ export default function ExamDetailPage() {
     }
   }, []);
 
+  const loadLevels = useCallback(async () => {
+    try {
+      const lv = await apiFetch<LevelOption[]>('/levels');
+      setLevels([...lv].sort((a, b) => a.orderIndex - b.orderIndex));
+    } catch {
+      setLevels([]);
+    }
+  }, []);
+
   useEffect(() => {
     load();
     loadTopics();
     loadCategories();
     loadCourses();
-  }, [load, loadTopics, loadCategories, loadCourses]);
+    loadLevels();
+  }, [load, loadTopics, loadCategories, loadCourses, loadLevels]);
 
   /** Khi chọn môn học trong modal gắn câu, đồng bộ danh mục. */
   useEffect(() => {
@@ -2698,6 +2730,7 @@ export default function ExamDetailPage() {
       randomChapterId: sec.randomChapterId ?? null,
       randomType: sec.randomType ?? null,
       randomCount: sec.randomCount ?? 5,
+      randomLevelId: sec.randomLevelId ?? null,
       difficultyMix: sec.difficultyMix ?? null,
       questionIds: existingQuestionIds,
       pointsPerQuestion: 1,
@@ -2822,6 +2855,22 @@ export default function ExamDetailPage() {
             { value: 'MEDIUM', label: DIFFICULTY_LABELS.MEDIUM },
             { value: 'HARD', label: DIFFICULTY_LABELS.HARD },
             { value: '__NONE__', label: 'Chưa gán độ khó' },
+          ]}
+        />
+      </Col>
+      <Col xs={24} sm={12} md={6}>
+        <Select
+          allowClear
+          placeholder="Level"
+          style={{ width: '100%' }}
+          value={qPickerLevelId}
+          onChange={setQPickerLevelId}
+          showSearch
+          optionFilterProp="label"
+          disabled={editLocked}
+          options={[
+            { value: '__NONE__', label: 'Chưa gán Level' },
+            ...levels.map((l) => ({ value: l.id, label: `${l.code} — ${l.name}` })),
           ]}
         />
       </Col>
@@ -4285,6 +4334,7 @@ export default function ExamDetailPage() {
                       topicId: qPickerTopic,
                       type: qPickerType,
                       difficulty: qPickerDifficulty,
+                      levelId: qPickerLevelId,
                     }}
                     // Hide questions used in OTHER sections of this exam (but keep
                     // those used in THIS section so user can review/edit them).
@@ -4364,7 +4414,7 @@ export default function ExamDetailPage() {
                             />
                           </div>
                           <Row gutter={[12, 0]}>
-                            <Col xs={24} md={12}>
+                            <Col xs={24} md={8}>
                               <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
                                 Loại câu (lọc, tuỳ chọn)
                               </Typography.Text>
@@ -4382,7 +4432,27 @@ export default function ExamDetailPage() {
                                 options={questionTypeSelectOptions}
                               />
                             </Col>
-                            <Col xs={24} md={12}>
+                            <Col xs={24} md={8}>
+                              <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
+                                Level (lọc, tuỳ chọn)
+                              </Typography.Text>
+                              <Select
+                                allowClear
+                                showSearch
+                                optionFilterProp="label"
+                                placeholder="Tất cả Level"
+                                style={{ width: '100%', marginTop: 4 }}
+                                value={modeFormState.randomLevelId ?? undefined}
+                                onChange={(v) =>
+                                  setModeFormState((s) => ({
+                                    ...s,
+                                    randomLevelId: (v as string) || null,
+                                  }))
+                                }
+                                options={levels.map((l) => ({ value: l.id, label: `${l.code} — ${l.name}` }))}
+                              />
+                            </Col>
+                            <Col xs={24} md={8}>
                               <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
                                 Số câu
                               </Typography.Text>
@@ -4511,7 +4581,7 @@ export default function ExamDetailPage() {
                             </Col>
                           </Row>
                           <Row gutter={[12, 0]}>
-                            <Col xs={24} md={12}>
+                            <Col xs={24} md={8}>
                               <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
                                 Loại câu (lọc, tuỳ chọn)
                               </Typography.Text>
@@ -4529,7 +4599,27 @@ export default function ExamDetailPage() {
                                 options={questionTypeSelectOptions}
                               />
                             </Col>
-                            <Col xs={24} md={12}>
+                            <Col xs={24} md={8}>
+                              <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
+                                Level (lọc, tuỳ chọn)
+                              </Typography.Text>
+                              <Select
+                                allowClear
+                                showSearch
+                                optionFilterProp="label"
+                                placeholder="Tất cả Level"
+                                style={{ width: '100%', marginTop: 4 }}
+                                value={modeFormState.randomLevelId ?? undefined}
+                                onChange={(v) =>
+                                  setModeFormState((s) => ({
+                                    ...s,
+                                    randomLevelId: (v as string) || null,
+                                  }))
+                                }
+                                options={levels.map((l) => ({ value: l.id, label: `${l.code} — ${l.name}` }))}
+                              />
+                            </Col>
+                            <Col xs={24} md={8}>
                               <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>
                                 Số câu
                               </Typography.Text>

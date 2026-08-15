@@ -68,7 +68,7 @@ import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import { parseTsktExcel, TSKT_EXCEL_COLUMN_MAP, type TsktParseResult } from '@/lib/excel-tskt-import';
 import { topicSelectOptions, topicsInCategory } from '@/lib/topic-select-options';
-import type { CategoryRow, QuestionRow, TagRow, TopicOption } from '@/models';
+import type { CategoryRow, LevelOption, QuestionRow, TagRow, TopicOption } from '@/models';
 
 type QuestionDetail = QuestionRow & {
   options?: unknown;
@@ -335,6 +335,7 @@ export default function QuestionsPage() {
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [topics, setTopics] = useState<TopicOption[]>([]);
   const [tags, setTags] = useState<TagRow[]>([]);
+  const [levels, setLevels] = useState<LevelOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<QuestionRow | null>(null);
@@ -393,6 +394,7 @@ export default function QuestionsPage() {
   }, [searchParams]);
   const [filterType, setFilterType] = useState<string | undefined>();
   const [filterDifficulty, setFilterDifficulty] = useState<string | undefined>();
+  const [filterLevelId, setFilterLevelId] = useState<string | undefined>();
   const [filterTagIds, setFilterTagIds] = useState<string[]>([]);
   const [filterAssigned, setFilterAssigned] = useState<'assigned' | 'unassigned' | undefined>();
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
@@ -431,6 +433,7 @@ export default function QuestionsPage() {
     chapterId?: string;
     type: string;
     difficulty: string;
+    levelId?: string;
     content: string;
     optionsRaw?: string;
     correctAnswerRaw?: string;
@@ -577,6 +580,7 @@ export default function QuestionsPage() {
           chapterId: q.chapterId ?? undefined,
           type: q.type,
           difficulty: q.difficulty,
+          levelId: q.levelId ?? undefined,
           content: q.content,
           optionsRaw: q.options !== undefined ? safeJsonStringify(q.options) : '',
           correctAnswerRaw: q.correctAnswer !== undefined ? safeJsonStringify(q.correctAnswer) : '',
@@ -597,14 +601,16 @@ export default function QuestionsPage() {
 
   const loadMeta = useCallback(async () => {
     try {
-      const [c, t, g] = await Promise.all([
+      const [c, t, g, lv] = await Promise.all([
         apiFetch<CategoryRow[]>('/categories'),
         apiFetch<TopicOption[]>('/topics'),
         apiFetch<TagRow[]>('/tags'),
+        apiFetch<LevelOption[]>('/levels'),
       ]);
       setCategories(c);
       setTopics(t);
       setTags(g);
+      setLevels([...lv].sort((a, b) => a.orderIndex - b.orderIndex));
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Không tải được danh mục/môn học/tags');
     }
@@ -900,6 +906,9 @@ export default function QuestionsPage() {
       if (filterChapterId && r.chapterId !== filterChapterId) return false;
       if (filterType && r.type !== filterType) return false;
       if (filterDifficulty && r.difficulty !== filterDifficulty) return false;
+      if (filterLevelId) {
+        if (filterLevelId === '__NONE__' ? r.levelId : r.levelId !== filterLevelId) return false;
+      }
       if (tagSet.size) {
         const hasTag = r.questionTags?.some((qt) => tagSet.has(qt.tag.id));
         if (!hasTag) return false;
@@ -908,7 +917,7 @@ export default function QuestionsPage() {
       if (filterAssigned === 'unassigned' && r.isLockedNow) return false;
       return true;
     });
-  }, [rows, searchText, filterCategoryId, filterTopicId, filterChapterId, filterType, filterDifficulty, filterTagIds, filterAssigned]);
+  }, [rows, searchText, filterCategoryId, filterTopicId, filterChapterId, filterType, filterDifficulty, filterLevelId, filterTagIds, filterAssigned]);
 
   /** Thống kê nhanh trên toàn bộ `rows` (không phụ thuộc bộ lọc) — dùng để hiển thị pill clickable. */
   const stats = useMemo(() => {
@@ -1009,6 +1018,7 @@ export default function QuestionsPage() {
     filterTopicId ||
     filterType ||
     filterDifficulty ||
+    filterLevelId ||
     filterTagIds.length ||
     filterAssigned ||
     searchText.trim()
@@ -1020,6 +1030,7 @@ export default function QuestionsPage() {
     setFilterTopicId(undefined);
     setFilterType(undefined);
     setFilterDifficulty(undefined);
+    setFilterLevelId(undefined);
     setFilterTagIds([]);
     setFilterAssigned(undefined);
   };
@@ -1185,6 +1196,9 @@ export default function QuestionsPage() {
         ...(v.chapterId ? { chapterId: v.chapterId } : { topicId: v.topicId }),
         type: v.type,
         difficulty: v.difficulty,
+        // Select có allowClear → null nghĩa là "bỏ gán Level" (backend phân biệt
+        // undefined=giữ nguyên / null=bỏ gán / string=gán). Luôn gửi rõ ràng.
+        levelId: v.levelId ?? null,
         content: v.content,
         options,
         correctAnswer,
@@ -1808,6 +1822,21 @@ export default function QuestionsPage() {
                 }))}
               />
             </Col>
+            <Col xs={12} sm={12} md={8} lg={4}>
+              <Select
+                allowClear
+                placeholder="Level"
+                style={{ width: '100%' }}
+                value={filterLevelId}
+                onChange={setFilterLevelId}
+                showSearch
+                optionFilterProp="label"
+                options={[
+                  { value: '__NONE__', label: '— Chưa gán Level —' },
+                  ...levels.map((l) => ({ value: l.id, label: `${l.code} — ${l.name}` })),
+                ]}
+              />
+            </Col>
             <Col xs={24} sm={12} md={8} lg={5}>
               <Select
                 mode="multiple"
@@ -1879,6 +1908,22 @@ export default function QuestionsPage() {
                   style={{ borderRadius: 6, margin: 0 }}
                 >
                   Độ khó: {DIFFICULTY_LABELS[filterDifficulty as keyof typeof DIFFICULTY_LABELS] ?? filterDifficulty}
+                </Tag>
+              )}
+              {filterLevelId && (
+                <Tag
+                  closable
+                  onClose={() => setFilterLevelId(undefined)}
+                  color="cyan"
+                  style={{ borderRadius: 6, margin: 0 }}
+                >
+                  Level:{' '}
+                  {filterLevelId === '__NONE__'
+                    ? 'Chưa gán'
+                    : (() => {
+                        const l = levels.find((x) => x.id === filterLevelId);
+                        return l ? `${l.code} — ${l.name}` : filterLevelId;
+                      })()}
                 </Tag>
               )}
               {filterTagIds.map((id) => {
@@ -2028,6 +2073,22 @@ export default function QuestionsPage() {
                   {(DIFFICULTY_LABELS as Record<string, string>)[d] ?? d}
                 </Tag>
               ),
+            },
+            {
+              title: 'Level',
+              dataIndex: 'level',
+              key: 'level',
+              width: 108,
+              render: (_: unknown, r: QuestionRow) =>
+                r.level ? (
+                  <Tag color="cyan" style={{ margin: 0 }}>
+                    {r.level.code}
+                  </Tag>
+                ) : (
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    —
+                  </Typography.Text>
+                ),
             },
             {
               // Phase 5 — vòng đời câu hỏi (governance). Backfill: tất cả câu
@@ -2402,6 +2463,21 @@ export default function QuestionsPage() {
                     value: x,
                     label: DIFFICULTY_LABELS[x] ?? x,
                   }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item
+                name="levelId"
+                label={<span style={{ fontWeight: 500 }}>Level <Typography.Text type="secondary">(tuỳ chọn — trục năng lực, độc lập với Độ khó)</Typography.Text></span>}
+              >
+                <Select
+                  size="large"
+                  showSearch
+                  allowClear
+                  optionFilterProp="label"
+                  placeholder="Chọn Level (tuỳ chọn)"
+                  options={levels.map((l) => ({ value: l.id, label: `${l.code} — ${l.name}` }))}
                 />
               </Form.Item>
             </Col>

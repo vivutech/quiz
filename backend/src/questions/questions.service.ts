@@ -24,6 +24,7 @@ const questionInclude = {
       subject: { include: { category: { select: { id: true, name: true } } } },
     },
   },
+  level: { select: { id: true, code: true, name: true, orderIndex: true } },
   questionTags: { include: { tag: true } },
   _count: {
     select: { examQuestions: true },
@@ -337,6 +338,8 @@ export class QuestionsService {
     type?: string;
     /** 'EASY' | 'MEDIUM' | 'HARD' | '__NONE__' for unassigned */
     difficulty?: string;
+    /** Level UUID, hoặc '__NONE__' cho câu chưa gán Level */
+    levelId?: string;
     excludeIds?: string[];
     /** Resolve current selections — returned in `selected` outside pagination. */
     selectedIds?: string[];
@@ -366,6 +369,10 @@ export class QuestionsService {
       }
     }
 
+    if (params.levelId) {
+      where.levelId = params.levelId === '__NONE__' ? null : params.levelId;
+    }
+
     const trimmedSearch = params.search?.trim();
     if (trimmedSearch) {
       where.content = { contains: trimmedSearch, mode: 'insensitive' };
@@ -389,6 +396,7 @@ export class QuestionsService {
         type: true,
         chapter: { select: { subjectId: true } },
         difficulty: true,
+        levelId: true,
       },
     });
 
@@ -400,6 +408,7 @@ export class QuestionsService {
       type: r.type,
       topicId: r.chapter?.subjectId ?? null,
       difficulty: r.difficulty,
+      levelId: r.levelId,
     }));
     const nextCursor = hasMore ? items[items.length - 1]?.id ?? null : null;
 
@@ -416,6 +425,7 @@ export class QuestionsService {
           type: true,
           chapter: { select: { subjectId: true } },
           difficulty: true,
+          levelId: true,
         },
       });
       const byId = new Map(selectedRows.map((r) => [r.id, r]));
@@ -429,6 +439,7 @@ export class QuestionsService {
           type: r.type,
           topicId: r.chapter?.subjectId ?? null,
           difficulty: r.difficulty,
+          levelId: r.levelId,
         }));
     }
 
@@ -535,6 +546,7 @@ export class QuestionsService {
       sourceQuestionId: sid,
       poolPath: dto.poolPath?.trim() ? dto.poolPath.trim() : null,
       difficulty: dto.difficulty,
+      level: dto.levelId ? { connect: { id: dto.levelId } } : undefined,
       options: options === undefined ? undefined : (options as Prisma.InputJsonValue),
       correctAnswer:
         correctAnswer === undefined ? undefined : (correctAnswer as Prisma.InputJsonValue),
@@ -606,7 +618,7 @@ export class QuestionsService {
   async update(id: string, dto: UpdateQuestionDto) {
     await this.findOne(id);
     await this.assertQuestionMutable(id);
-    const { tagIds, options, correctAnswer, mediaUrls, topicId, chapterId, type, content, difficulty, sampleAnswer, explanation } =
+    const { tagIds, options, correctAnswer, mediaUrls, topicId, chapterId, type, content, difficulty, sampleAnswer, explanation, levelId } =
       dto;
     const gradingRubric = (dto as unknown as Record<string, unknown>).gradingRubric;
 
@@ -662,6 +674,13 @@ export class QuestionsService {
         dto.poolPath === undefined ? undefined : dto.poolPath?.trim() ? dto.poolPath.trim() : null,
       difficulty,
       sampleAnswer,
+      // Phase 1 (Level axis): undefined = không đổi; null = bỏ gán Level; string = gán Level.
+      level:
+        levelId === undefined
+          ? undefined
+          : levelId === null
+            ? { disconnect: true }
+            : { connect: { id: levelId } },
       // PA-4: explanation cũng rich text. undefined = không đổi, string = sanitize.
       explanation: explanation === undefined ? undefined : sanitizeRichHtml(explanation),
       gradingRubric: gradingRubric === undefined ? undefined : (gradingRubric as Prisma.InputJsonValue),

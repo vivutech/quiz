@@ -9,6 +9,9 @@ export type TagRow = { id: string; name: string };
 /** Phase 5 — Vòng đời câu hỏi (governance). */
 export type QuestionLifecycleState = 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'RETIRED';
 
+/** Phase 1 (Level axis) — trục năng lực gắn trên câu hỏi, độc lập difficulty. */
+export type LevelOption = { id: string; code: string; name: string; orderIndex: number };
+
 export type QuestionRow = {
   id: string;
   topicId: string;
@@ -16,6 +19,8 @@ export type QuestionRow = {
   type: string;
   content: string;
   difficulty: string;
+  levelId?: string | null;
+  level?: LevelOption | null;
   sourceQuestionId?: string | null;
   poolPath?: string | null;
   assignmentCount?: number;

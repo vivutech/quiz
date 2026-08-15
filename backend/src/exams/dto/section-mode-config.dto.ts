@@ -97,6 +97,15 @@ export class SectionModeConfigDto {
   @Max(1000)
   randomCount?: number | null;
 
+  /**
+   * Phase 1 (Level axis) — filter Level TUỲ CHỌN, kết hợp thêm với
+   * RANDOM_SUBJECT hoặc RANDOM_CHAPTER. KHÔNG dùng cho STATIC/RANDOM_CURATED.
+   */
+  @ApiPropertyOptional({ description: 'Level ID (lọc tuỳ chọn — RANDOM_SUBJECT / RANDOM_CHAPTER)' })
+  @IsOptional()
+  @IsUUID('4')
+  randomLevelId?: string | null;
+
   // ── Cả 2 random mode ──────────────────────────────────────────────
   @ApiPropertyOptional({ type: DifficultyMixDto })
   @IsOptional()

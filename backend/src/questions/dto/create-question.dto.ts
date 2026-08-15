@@ -62,6 +62,16 @@ export class CreateQuestionDto {
   @IsEnum(QuestionDifficulty)
   difficulty: QuestionDifficulty;
 
+  /**
+   * Phase 1 (Level axis) — trục năng lực, độc lập với `difficulty`. Optional:
+   * câu hỏi chưa gán Level vẫn hợp lệ (không bị lọc khỏi section không filter Level).
+   * `null` = bỏ gán Level (chỉ ý nghĩa khi update); `undefined` = giữ nguyên.
+   */
+  @ApiPropertyOptional({ description: 'Level UUID (trục năng lực, độc lập với difficulty). null = bỏ gán' })
+  @IsOptional()
+  @IsUUID()
+  levelId?: string | null;
+
   @ApiPropertyOptional({ type: [String], description: 'Tag ids' })
   @IsOptional()
   @IsArray()

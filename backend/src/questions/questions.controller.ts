@@ -58,6 +58,7 @@ export class QuestionsController {
     @Query('topicId') topicId?: string,
     @Query('type') type?: string,
     @Query('difficulty') difficulty?: string,
+    @Query('levelId') levelId?: string,
     @Query('excludeIds') excludeIds?: string,
     @Query('selectedIds') selectedIds?: string,
   ) {
@@ -72,6 +73,7 @@ export class QuestionsController {
       topicId,
       type,
       difficulty,
+      levelId,
       excludeIds: splitCsv(excludeIds),
       selectedIds: splitCsv(selectedIds),
     });

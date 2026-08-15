@@ -15,6 +15,7 @@ import { StorageModule } from './storage/storage.module';
 import { TagsModule } from './tags/tags.module';
 import { TopicsModule } from './topics/topics.module';
 import { ChaptersModule } from './chapters/chapters.module';
+import { LevelsModule } from './levels/levels.module';
 import { ExamsModule } from './exams/exams.module';
 import { ExamAttemptsModule } from './exam-attempts/exam-attempts.module';
 import { ContestsModule } from './contests/contests.module';
@@ -65,6 +66,7 @@ import { ReportsModule } from './reports/reports.module';
     CategoriesModule,
     TopicsModule,
     ChaptersModule,
+    LevelsModule,
     TagsModule,
     QuestionsModule,
     DashboardModule,

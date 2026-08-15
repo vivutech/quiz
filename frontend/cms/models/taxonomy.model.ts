@@ -23,3 +23,14 @@ export type TopicRow = {
    *  followerCount but always live (not the cached column). */
   _count?: { followers: number; chapters?: number; questions?: number };
 };
+
+/** Level (Phase 1) — trục năng lực, độc lập với Danh mục/Môn học/Chương. */
+export type LevelRow = {
+  id: string;
+  code: string;
+  name: string;
+  orderIndex: number;
+  description?: string | null;
+  isActive: boolean;
+  _count?: { questions: number };
+};

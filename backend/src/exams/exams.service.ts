@@ -617,6 +617,8 @@ export class ExamsService {
             // Phase 3 — eager load random refs để FE hiển thị name (không chỉ id).
             randomSubject: { select: { id: true, name: true } },
             randomChapter: { select: { id: true, name: true, code: true, subjectId: true } },
+            // Phase 1 (Level axis) — eager load để FE hiển thị tên Level (không chỉ id).
+            randomLevel: { select: { id: true, code: true, name: true, orderIndex: true } },
           },
         },
         examQuestions: {
@@ -920,6 +922,8 @@ export class ExamsService {
             // Phase 3 — eager load random refs để FE hiển thị name (không chỉ id).
             randomSubject: { select: { id: true, name: true } },
             randomChapter: { select: { id: true, name: true, code: true, subjectId: true } },
+            // Phase 1 (Level axis) — eager load để FE hiển thị tên Level (không chỉ id).
+            randomLevel: { select: { id: true, code: true, name: true, orderIndex: true } },
           },
         },
         examQuestions: {
@@ -1061,6 +1065,7 @@ export class ExamsService {
         randomChapterId: dto.randomChapterId,
         randomType: dto.randomType,
         randomCount: dto.randomCount,
+        randomLevelId: dto.randomLevelId,
         difficultyMix: dto.difficultyMix,
       });
     }
@@ -1102,6 +1107,8 @@ export class ExamsService {
             mode === 'RANDOM_SUBJECT' || mode === 'RANDOM_CHAPTER' ? dto.randomType ?? null : null,
           randomCount:
             mode === 'RANDOM_SUBJECT' || mode === 'RANDOM_CHAPTER' ? dto.randomCount ?? null : null,
+          randomLevelId:
+            mode === 'RANDOM_SUBJECT' || mode === 'RANDOM_CHAPTER' ? dto.randomLevelId ?? null : null,
           difficultyMix:
             (mode === 'RANDOM_SUBJECT' || mode === 'RANDOM_CHAPTER' || mode === 'RANDOM_CURATED') &&
             dto.difficultyMix
@@ -1211,6 +1218,7 @@ export class ExamsService {
       dto.randomChapterId !== undefined ||
       dto.randomType !== undefined ||
       dto.randomCount !== undefined ||
+      dto.randomLevelId !== undefined ||
       dto.difficultyMix !== undefined;
 
     if (isModeChange || (dto.mode != null && hasModeConfig)) {
@@ -1223,6 +1231,7 @@ export class ExamsService {
         randomChapterId: dto.randomChapterId,
         randomType: dto.randomType,
         randomCount: dto.randomCount,
+        randomLevelId: dto.randomLevelId,
         difficultyMix: dto.difficultyMix,
       });
     }

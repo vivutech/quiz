@@ -55,6 +55,12 @@ export type SectionModeConfig = {
   randomChapterId?: string | null;
   randomType?: QuestionType | null;
   randomCount?: number | null;
+  /**
+   * Phase 1 (Level axis) — filter Level TUỲ CHỌN, kết hợp thêm với
+   * RANDOM_SUBJECT hoặc RANDOM_CHAPTER (không phải 1 mode riêng).
+   * KHÔNG dùng cho STATIC/RANDOM_CURATED (pool đã curate tay).
+   */
+  randomLevelId?: string | null;
   // Cả 2 random mode (SUBJECT + CHAPTER + CURATED)
   difficultyMix?: DifficultyMix | null;
 };
@@ -104,6 +110,7 @@ export class ExamCompositionService {
       if (config.randomType != null) errors.push('STATIC không dùng randomType');
       if (config.pickCount != null) errors.push('STATIC không dùng pickCount');
       if (config.difficultyMix != null) errors.push('STATIC không dùng difficultyMix');
+      if (config.randomLevelId != null) errors.push('STATIC không dùng randomLevelId');
     } else if (mode === ExamSectionMode.RANDOM_SUBJECT) {
       if (!config.randomSubjectId) {
         errors.push('RANDOM_SUBJECT bắt buộc randomSubjectId');
@@ -149,6 +156,9 @@ export class ExamCompositionService {
       }
       if (config.randomCount != null) {
         errors.push('RANDOM_CURATED không dùng randomCount (dùng pickCount)');
+      }
+      if (config.randomLevelId != null) {
+        errors.push('RANDOM_CURATED không dùng randomLevelId (pool đã curate tay)');
       }
       if (config.difficultyMix) {
         const sum = sumMix(config.difficultyMix);
@@ -424,6 +434,12 @@ export class ExamCompositionService {
           newMode === ExamSectionMode.RANDOM_CHAPTER && newConfig.randomChapterId
             ? { connect: { id: newConfig.randomChapterId } }
             : { disconnect: true },
+        // Phase 1 (Level axis) — filter tuỳ chọn, chỉ giữ khi rơi vào 1 trong 2
+        // random mode VÀ admin có gửi. Mọi trường hợp khác disconnect (STATIC/
+        // RANDOM_CURATED không dùng; đổi mode mà không gửi lại = bỏ filter cũ).
+        randomLevel: isRandomDynamic(newMode) && newConfig.randomLevelId
+          ? { connect: { id: newConfig.randomLevelId } }
+          : { disconnect: true },
         // difficultyMix: chỉ giữ ở random mode
         difficultyMix:
           (isRandomDynamic(newMode) || newMode === ExamSectionMode.RANDOM_CURATED) &&
@@ -506,6 +522,8 @@ export class ExamCompositionService {
         // để chống lộ đề + chất lượng (câu chưa duyệt không xuất hiện).
         lifecycleState: 'APPROVED',
         ...(section.randomType && { type: section.randomType }),
+        // Phase 1 (Level axis) — filter tuỳ chọn, null = không lọc theo Level
+        ...(section.randomLevelId && { levelId: section.randomLevelId }),
       };
 
       const mix = section.difficultyMix as DifficultyMix | null;
@@ -530,6 +548,7 @@ export class ExamCompositionService {
         chapterId: section.randomChapterId,
         lifecycleState: 'APPROVED',
         ...(section.randomType && { type: section.randomType }),
+        ...(section.randomLevelId && { levelId: section.randomLevelId }),
       };
 
       const mix = section.difficultyMix as DifficultyMix | null;
@@ -560,6 +579,7 @@ export class ExamCompositionService {
     randomSubjectId: string | null;
     randomType: QuestionType | null;
     randomCount: number | null;
+    randomLevelId?: string | null;
     difficultyMix: Prisma.JsonValue;
   }): Promise<{ errors: string[]; warnings: string[] }> {
     const errors: string[] = [];
@@ -570,6 +590,7 @@ export class ExamCompositionService {
       // Phase 5 — pool check chỉ đếm câu APPROVED (cùng filter với sample)
       lifecycleState: 'APPROVED',
       ...(section.randomType && { type: section.randomType }),
+      ...(section.randomLevelId && { levelId: section.randomLevelId }),
     };
 
     const mix = section.difficultyMix as DifficultyMix | null;
@@ -617,6 +638,7 @@ export class ExamCompositionService {
     randomChapterId: string | null;
     randomType: QuestionType | null;
     randomCount: number | null;
+    randomLevelId?: string | null;
     difficultyMix: Prisma.JsonValue;
   }): Promise<{ errors: string[]; warnings: string[] }> {
     const errors: string[] = [];
@@ -625,6 +647,7 @@ export class ExamCompositionService {
       chapterId: section.randomChapterId!,
       lifecycleState: 'APPROVED',
       ...(section.randomType && { type: section.randomType }),
+      ...(section.randomLevelId && { levelId: section.randomLevelId }),
     };
 
     const mix = section.difficultyMix as DifficultyMix | null;
