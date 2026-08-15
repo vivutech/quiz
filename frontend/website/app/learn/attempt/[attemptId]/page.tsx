@@ -61,6 +61,13 @@ type Eaq = {
   } | null;
 };
 
+/** Phase 4 — kết quả lên/xuống Level, đính kèm khi exam.type = LEVEL_ASSESSMENT. */
+type LevelResult = {
+  changeType: 'PLACEMENT' | 'PROMOTE' | 'DEMOTE' | 'KEEP' | 'MANUAL' | string;
+  fromLevel: { id: string; code: string; name: string } | null;
+  toLevel: { id: string; code: string; name: string };
+};
+
 type AttemptRes = {
   id: string;
   status: string;
@@ -76,6 +83,7 @@ type AttemptRes = {
   answersState: Record<string, unknown>;
   exam: {
     title: string;
+    type?: string;
     displayMode: string;
     timeLimitMins?: number | null;
     revealAnswersAfterSubmit?: boolean;
@@ -95,6 +103,16 @@ type AttemptRes = {
     teacherComment?: string | null;
   }[];
   submissionFiles?: { id: string; questionId: string; fileName: string; storageUrl: string }[];
+  levelResult?: LevelResult | null;
+};
+
+/** Phase 4 — nhãn/màu cho từng loại thay đổi Level (khớp history/[attemptId]). */
+const LEVEL_CHANGE_META: Record<string, { label: string; emoji: string; color: string; bg: string }> = {
+  PLACEMENT: { label: 'Xếp Level lần đầu', emoji: '🎯', color: '#1d8fcf', bg: 'linear-gradient(135deg, rgba(29,143,207,0.10), rgba(255,255,255,0.98))' },
+  PROMOTE: { label: 'Lên Level', emoji: '🚀', color: '#16a34a', bg: 'linear-gradient(135deg, rgba(34,197,94,0.10), rgba(255,255,255,0.98))' },
+  DEMOTE: { label: 'Xuống Level', emoji: '📉', color: '#dc2626', bg: 'linear-gradient(135deg, rgba(239,68,68,0.08), rgba(255,255,255,0.98))' },
+  KEEP: { label: 'Giữ nguyên Level', emoji: '✅', color: '#64748b', bg: 'linear-gradient(135deg, rgba(100,116,139,0.08), rgba(255,255,255,0.98))' },
+  MANUAL: { label: 'HR gán Level', emoji: '🛠️', color: '#7c3aed', bg: 'linear-gradient(135deg, rgba(124,58,237,0.08), rgba(255,255,255,0.98))' },
 };
 
 function optionLetters(n: number) {
@@ -2944,6 +2962,40 @@ export default function AttemptPage() {
                 All 4 tiles share same height/padding via `flex: 1` so labels
                 align horizontally regardless of digit count.
               */}
+              {/* Phase 4 — kết quả Level (chỉ hiện khi đề Kiểm tra Level đã áp dụng xong) */}
+              {done && data.levelResult && (() => {
+                const meta = LEVEL_CHANGE_META[data.levelResult.changeType] ?? LEVEL_CHANGE_META.KEEP;
+                const { fromLevel, toLevel } = data.levelResult;
+                return (
+                  <div
+                    style={{
+                      marginBottom: 16,
+                      borderRadius: 16,
+                      padding: screens.md ? '24px' : '16px',
+                      background: meta.bg,
+                      border: `1px solid ${meta.color}33`,
+                      textAlign: 'center',
+                    }}
+                  >
+                    <div style={{ fontSize: 40, lineHeight: 1, marginBottom: 6 }}>{meta.emoji}</div>
+                    <Typography.Text style={{ fontSize: 13, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: meta.color }}>
+                      {meta.label}
+                    </Typography.Text>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 8 }}>
+                      {fromLevel && (
+                        <>
+                          <Tag style={{ borderRadius: 999, fontSize: 14, padding: '4px 12px' }}>{fromLevel.code}</Tag>
+                          <span style={{ color: '#94a3b8' }}>→</span>
+                        </>
+                      )}
+                      <Tag color="blue" style={{ borderRadius: 999, fontSize: 16, fontWeight: 700, padding: '6px 16px' }}>
+                        {toLevel.code} — {toLevel.name}
+                      </Tag>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {done && scoreStats && (
                 <div
                   className="attemptScoreSummary"
