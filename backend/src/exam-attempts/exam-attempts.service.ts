@@ -1,6 +1,6 @@
 import { ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { availabilityErrorMessage, userCanAccessExamByCourses } from '../common/utils/exam-access.util';
+import { availabilityErrorMessage, userCanAccessExamByCourses, userCanAccessExamByLevels } from '../common/utils/exam-access.util';
 import { answerMatches, localDayKey, shuffle } from '../common/utils/quiz-grading.util';
 import { sanitizeAnswersState, sanitizeRichHtml, sanitizeStudentAnswer } from '../common/utils/sanitize-rich-html.util';
 import {
@@ -18,6 +18,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { LearningProfileService } from '../learning-profile/learning-profile.service';
 import { ExamCompositionService } from '../exams/exam-composition.service';
 import { AiGradingService } from '../ai-grading/ai-grading.service';
+import { LevelsService } from '../levels/levels.service';
 import type { GradeDetailItemDto } from './dto/grade-attempt.dto';
 
 const AUTO_TYPES: QuestionType[] = [
@@ -106,6 +107,8 @@ export class ExamAttemptsService {
      * và chấm các câu ESSAY dựa trên sampleAnswer + gradingRubric.
      */
     private readonly aiGrading: AiGradingService,
+    /** Phase 2 (Level axis) — resolve Level hiện tại của user trong course để gate ExamLevelScope. */
+    private readonly levels: LevelsService,
   ) {}
 
   private async recomputeTagMasteryForAttempt(attemptId: string) {
@@ -1156,6 +1159,7 @@ export class ExamAttemptsService {
       where: { id: examId },
       include: {
         examCourses: { select: { courseId: true } },
+        examLevels: { select: { levelId: true } },
         sections: { orderBy: { orderIndex: 'asc' } },
         examQuestions: {
           orderBy: [{ section: { orderIndex: 'asc' } }, { orderIndex: 'asc' }],
@@ -1186,9 +1190,19 @@ export class ExamAttemptsService {
     //   - cửa sổ availability (cần test trước/sau khi mở)
     //   - giới hạn maxAttemptsPerUser (cần thử nhiều lần khi sửa đề)
     //   - không kẹt vì attempt đang IN_PROGRESS của bài khác
+    // Phase 2 (Level axis) — resolve Level hiện tại của user trong course
+    // TRƯỚC khi check quyền + để snapshot vào attempt (cả preview lẫn thật,
+    // giống pattern courseIdAtAttempt — audit trail đầy đủ dù không enforce).
+    const userLevelId = user.courseId
+      ? await this.levels.getUserCourseLevel(userId, user.courseId)
+      : null;
+
     if (!isPreview) {
       if (!userCanAccessExamByCourses(user.courseId, exam.examCourses)) {
         throw new ForbiddenException('Bạn không thuộc khoá học được phép thi đề này');
+      }
+      if (!userCanAccessExamByLevels(userLevelId, exam.examLevels)) {
+        throw new ForbiddenException('Bạn không ở đúng Level được phép thi đề này');
       }
       const availErr = availabilityErrorMessage(exam);
       if (availErr) throw new BadRequestException(availErr);
@@ -1272,6 +1286,7 @@ export class ExamAttemptsService {
           examId,
           status: ExamAttemptStatus.IN_PROGRESS,
           courseIdAtAttempt: user.courseId,
+          levelIdAtAttempt: userLevelId,
           isPreview,
         },
       });

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { LevelsModule } from '../levels/levels.module';
 import { ExamsController } from './exams.controller';
 import { ExamsService } from './exams.service';
 import { ExamSubjectStatsService } from './exam-topic-stats.service';
@@ -7,7 +8,7 @@ import { ExamCompositionService } from './exam-composition.service';
 import { GovernanceService } from './governance.service';
 
 @Module({
-  imports: [NotificationsModule],
+  imports: [NotificationsModule, LevelsModule],
   controllers: [ExamsController],
   providers: [
     ExamsService,

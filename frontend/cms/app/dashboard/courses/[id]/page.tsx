@@ -42,7 +42,7 @@ import { DashboardActionBar } from '@/components/DashboardActionBar';
 import { apiFetch } from '@/lib/api';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
-import type { ClassDetail, ClassRow, CourseDetail, CourseUserOpt } from '@/models';
+import type { ClassDetail, ClassRow, CourseDetail, CourseUserOpt, LevelOption } from '@/models';
 
 const C = {
   primary: '#1d8fcf',
@@ -85,6 +85,13 @@ export default function CourseDetailPage() {
   const [memberTablePg, setMemberTablePg] = useState({ current: 1, pageSize: 12 });
 
   const [users, setUsers] = useState<CourseUserOpt[]>([]);
+  const [levels, setLevels] = useState<LevelOption[]>([]);
+
+  // ── Phase 2 (Level axis) — gán Level cho thành viên khoá ────────────────
+  const [assignLevelOpen, setAssignLevelOpen] = useState(false);
+  const [assignLevelTarget, setAssignLevelTarget] = useState<{ id: string; fullName: string } | null>(null);
+  const [assignLevelValue, setAssignLevelValue] = useState<string | undefined>();
+  const [assignLevelSaving, setAssignLevelSaving] = useState(false);
 
   const [editClassOpen, setEditClassOpen] = useState(false);
   const [editingClass, setEditingClass] = useState<ClassRow | null>(null);
@@ -133,11 +140,45 @@ export default function CourseDetailPage() {
     }
   }, [canReadUsers]);
 
+  const loadLevels = useCallback(async () => {
+    try {
+      const data = await apiFetch<LevelOption[]>('/levels');
+      setLevels([...data].sort((a, b) => a.orderIndex - b.orderIndex));
+    } catch {
+      setLevels([]);
+    }
+  }, []);
+
   useEffect(() => {
     loadCourse();
     loadClasses();
     loadUsers();
-  }, [loadCourse, loadClasses, loadUsers]);
+    loadLevels();
+  }, [loadCourse, loadClasses, loadUsers, loadLevels]);
+
+  const openAssignLevel = (u: { id: string; fullName: string; level: { id: string } | null }) => {
+    setAssignLevelTarget({ id: u.id, fullName: u.fullName });
+    setAssignLevelValue(u.level?.id);
+    setAssignLevelOpen(true);
+  };
+
+  const saveAssignLevel = async () => {
+    if (!courseId || !assignLevelTarget || !assignLevelValue) return;
+    setAssignLevelSaving(true);
+    try {
+      await apiFetch(`/courses/${courseId}/members/${assignLevelTarget.id}/level`, {
+        method: 'PUT',
+        body: JSON.stringify({ levelId: assignLevelValue }),
+      });
+      message.success('Đã gán Level');
+      setAssignLevelOpen(false);
+      loadCourse();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không gán được Level');
+    } finally {
+      setAssignLevelSaving(false);
+    }
+  };
 
   // ── Class create/edit modal ─────────────────────────────────────────────
   useEffect(() => {
@@ -585,7 +626,7 @@ export default function CourseDetailPage() {
                         showTotal: (total) => `${total} học viên`,
                       })}
                       columns={[
-                        createSttColumn<{ id: string }>(memberTablePg),
+                        createSttColumn<CourseDetail['users'][number]>(memberTablePg),
                         { title: 'Họ tên', dataIndex: 'fullName', ellipsis: true },
                         { title: 'Email', dataIndex: 'email', ellipsis: true },
                         { title: 'Vai trò', dataIndex: 'role', width: 110 },
@@ -597,6 +638,29 @@ export default function CourseDetailPage() {
                             <Tag color={s === 'ACTIVE' ? 'success' : 'default'} style={{ borderRadius: 6, margin: 0 }}>
                               {s}
                             </Tag>
+                          ),
+                        },
+                        {
+                          title: 'Level',
+                          key: 'level',
+                          width: 200,
+                          render: (_: unknown, u: CourseDetail['users'][number]) => (
+                            <Space size={6}>
+                              {u.level ? (
+                                <Tag color="cyan" style={{ borderRadius: 6, margin: 0 }}>
+                                  {u.level.code} — {u.level.name}
+                                </Tag>
+                              ) : (
+                                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                  Chưa gán
+                                </Typography.Text>
+                              )}
+                              {canWrite ? (
+                                <Button size="small" type="link" onClick={() => openAssignLevel(u)} style={{ padding: 0 }}>
+                                  Gán Level
+                                </Button>
+                              ) : null}
+                            </Space>
                           ),
                         },
                       ]}
@@ -853,6 +917,26 @@ export default function CourseDetailPage() {
           </Space>
         )}
       </Drawer>
+
+      {/* Phase 2 (Level axis) — gán Level cho 1 thành viên khoá */}
+      <Modal
+        title={`Gán Level — ${assignLevelTarget?.fullName ?? ''}`}
+        open={assignLevelOpen}
+        onCancel={() => setAssignLevelOpen(false)}
+        onOk={saveAssignLevel}
+        okText="Gán"
+        confirmLoading={assignLevelSaving}
+        okButtonProps={{ disabled: !assignLevelValue }}
+        destroyOnHidden
+      >
+        <Select
+          style={{ width: '100%' }}
+          placeholder="Chọn Level"
+          value={assignLevelValue}
+          onChange={setAssignLevelValue}
+          options={levels.map((l) => ({ value: l.id, label: `${l.code} — ${l.name}` }))}
+        />
+      </Modal>
     </>
   );
 }

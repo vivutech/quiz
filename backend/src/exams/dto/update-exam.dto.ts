@@ -58,6 +58,15 @@ export class UpdateExamDto {
   @IsUUID('4', { each: true })
   courseIds?: string[];
 
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Phase 2 (Level axis) — gửi [] để mở cho mọi Level; không gửi = giữ nguyên.',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  levelIds?: string[];
+
   @ApiPropertyOptional({ nullable: true, description: 'null = không giới hạn số lượt' })
   @IsOptional()
   @ValidateIf((_, v) => v !== null && v !== undefined)

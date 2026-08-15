@@ -11,6 +11,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { ExamStatus, ExamType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
+import { LevelsService } from '../levels/levels.service';
 
 export interface CategoryListItem {
   id: string;
@@ -49,7 +50,11 @@ const EXAM_RECOMMEND_SELECT = {
 
 @Injectable()
 export class PracticeBrowseService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    /** Phase 2 (Level axis) — resolve Level hiện tại của user để thu hẹp danh sách đề. */
+    private readonly levels: LevelsService,
+  ) {}
 
   /**
    * GET /practice/categories — list danh mục cho sidebar + hub zone 3.
@@ -74,7 +79,7 @@ export class PracticeBrowseService {
 
     // 2. Đếm PRACTICE exam theo primarySubjectId (group by). Where clause
     //    PHẢI khớp findAllForUser để con số UI hiện = số đề thực tế click vào.
-    const examWhere = this.buildVisibleExamWhere(user);
+    const examWhere = await this.buildVisibleExamWhere(user);
     const examGroups = await this.prisma.exam.groupBy({
       by: ['primarySubjectId'],
       where: {
@@ -165,7 +170,7 @@ export class PracticeBrowseService {
     const subjectIds = subjects.map((s) => s.id);
 
     // Exam count per subject (PRACTICE only, scoped to user visibility).
-    const examWhere = this.buildVisibleExamWhere(user);
+    const examWhere = await this.buildVisibleExamWhere(user);
     const examGroups =
       subjectIds.length === 0
         ? []
@@ -381,7 +386,7 @@ export class PracticeBrowseService {
         }),
         this.computeChapterMastery(user.id, subject.id),
         this.prisma.exam.findMany({
-          where: { ...this.buildVisibleExamWhere(user), primarySubjectId: subject.id },
+          where: { ...(await this.buildVisibleExamWhere(user)), primarySubjectId: subject.id },
           orderBy: { updatedAt: 'desc' },
           select: EXAM_RECOMMEND_SELECT,
         }),
@@ -552,7 +557,7 @@ export class PracticeBrowseService {
    */
   async getRecommendations(user: AuthUser, limit = 6) {
     const safeLimit = Math.max(1, Math.min(12, Math.floor(limit)));
-    const examWhere = this.buildVisibleExamWhere(user);
+    const examWhere = await this.buildVisibleExamWhere(user);
 
     // Run 3 strategies in parallel.
     const [weakItems, untriedItems, newItems] = await Promise.all([
@@ -731,7 +736,7 @@ export class PracticeBrowseService {
    * = số đề thực tế thấy được khi click vào filter. KHÔNG dùng `findAllForUser`
    * trực tiếp vì nó returns array (lãng phí), ta chỉ cần predicate.
    */
-  private buildVisibleExamWhere(user: AuthUser): Prisma.ExamWhereInput {
+  private async buildVisibleExamWhere(user: AuthUser): Promise<Prisma.ExamWhereInput> {
     const where: Prisma.ExamWhereInput = {
       contestId: null,
       type: ExamType.PRACTICE,
@@ -746,6 +751,22 @@ export class PracticeBrowseService {
         ];
       } else {
         where.examCourses = { none: {} };
+      }
+      // Phase 2 (Level axis) — cùng logic thu hẹp theo Level như exams.service.
+      const userLevelId = user.courseId
+        ? await this.levels.getUserCourseLevel(user.id, user.courseId)
+        : null;
+      if (userLevelId) {
+        where.AND = [
+          {
+            OR: [
+              { examLevels: { none: {} } },
+              { examLevels: { some: { levelId: userLevelId } } },
+            ],
+          },
+        ];
+      } else {
+        where.examLevels = { none: {} };
       }
     }
     return where;

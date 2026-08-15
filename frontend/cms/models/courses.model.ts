@@ -47,6 +47,15 @@ export type ClassDetail = ClassRow & {
 };
 
 export type CourseDetail = CourseRow & {
-  users: { id: string; fullName: string; email: string; role: string; status: string; createdAt: string }[];
+  users: {
+    id: string;
+    fullName: string;
+    email: string;
+    role: string;
+    status: string;
+    createdAt: string;
+    /** Phase 2 (Level axis) — Level hiện tại của user trong khoá này, null nếu chưa gán. */
+    level: { id: string; code: string; name: string; orderIndex: number } | null;
+  }[];
   classes: ClassRow[];
 };

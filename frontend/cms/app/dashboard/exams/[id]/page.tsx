@@ -4,6 +4,7 @@ import {
   AimOutlined,
   ArrowLeftOutlined,
   AppstoreOutlined,
+  BarChartOutlined,
   CalendarTwoTone,
   DeleteOutlined,
   EditOutlined,
@@ -178,6 +179,8 @@ type ExamDetail = {
   reviewedAt?: string | null;
   reviewComment?: string | null;
   examCourses?: { course: Course }[];
+  /** Phase 2 (Level axis) — Level được phép thi trong khoá. */
+  examLevels?: { level: { id: string; code: string; name: string; orderIndex: number } }[];
   sections: ExamSection[];
   examQuestions: {
     id: string;
@@ -2157,6 +2160,7 @@ export default function ExamDetailPage() {
   const [basicForm] = Form.useForm<{ title: string; instruction?: string | null; displayMode: string }>();
   const [settingsForm] = Form.useForm<{
     courseIds?: string[];
+    levelIds?: string[];
     maxAttemptsPerUser?: number | null;
     availability?: [Dayjs, Dayjs] | null;
     revealAnswersAfterSubmit?: boolean;
@@ -2394,6 +2398,7 @@ export default function ExamDetailPage() {
         : undefined;
     return {
       courseIds: exam.examCourses?.map((x) => x.course.id) ?? [],
+      levelIds: exam.examLevels?.map((x) => x.level.id) ?? [],
       maxAttemptsPerUser: exam.maxAttemptsPerUser ?? undefined,
       availability: range,
       revealAnswersAfterSubmit: exam.revealAnswersAfterSubmit ?? true,
@@ -2603,6 +2608,7 @@ export default function ExamDetailPage() {
         method: 'PATCH',
         body: JSON.stringify({
           courseIds: v.courseIds ?? [],
+          levelIds: v.levelIds ?? [],
           maxAttemptsPerUser:
             v.maxAttemptsPerUser === undefined || v.maxAttemptsPerUser === null ? null : v.maxAttemptsPerUser,
           availableFrom: range?.[0] ? range[0].toISOString() : null,
@@ -3414,6 +3420,25 @@ export default function ExamDetailPage() {
                           options={courses.map((d) => ({ value: d.id, label: d.name }))}
                         />
                       </Form.Item>
+                      <Form.Item
+                        name="levelIds"
+                        label={
+                          <Space size={6}>
+                            <BarChartOutlined style={{ color: C.primary }} />
+                            Level được phép thi
+                          </Space>
+                        }
+                        extra="Không chọn Level nào = mọi Level trong khoá. Chọn để giới hạn đề chỉ mở cho đúng Level đó (Phase 2)."
+                      >
+                        <Select
+                          mode="multiple"
+                          allowClear
+                          showSearch
+                          placeholder="Tất cả Level"
+                          optionFilterProp="label"
+                          options={levels.map((l) => ({ value: l.id, label: `${l.code} — ${l.name}` }))}
+                        />
+                      </Form.Item>
                       <Row gutter={[12, 0]}>
                         <Col xs={24} lg={8}>
                           <Form.Item
@@ -3569,6 +3594,12 @@ export default function ExamDetailPage() {
                         {exam.examCourses?.length
                           ? exam.examCourses.map((x) => x.course.name).join(', ')
                           : 'Tất cả khoá học'}
+                      </Typography.Text>
+                      <Typography.Text>
+                        <strong>Level được phép thi:</strong>{' '}
+                        {exam.examLevels?.length
+                          ? exam.examLevels.map((x) => `${x.level.code} — ${x.level.name}`).join(', ')
+                          : 'Tất cả Level'}
                       </Typography.Text>
                       <Typography.Text>
                         <strong>Tối đa lượt / user:</strong>{' '}

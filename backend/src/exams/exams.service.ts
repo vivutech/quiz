@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ExamStatus, ExamType, Prisma, QuestionLifecycleState } from '@prisma/client';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { userCanAccessExamByCourses } from '../common/utils/exam-access.util';
+import { userCanAccessExamByCourses, userCanAccessExamByLevels } from '../common/utils/exam-access.util';
 // Phase X — parseMatrixRows removed; matrix-config legacy gone.
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -13,6 +13,7 @@ import { UpdateExamDto } from './dto/update-exam.dto';
 import { UpdateExamSectionDto } from './dto/update-section.dto';
 import { ExamSubjectStatsService } from './exam-topic-stats.service';
 import { ExamCompositionService } from './exam-composition.service';
+import { LevelsService } from '../levels/levels.service';
 
 /**
  * Phase C — Ngưỡng share% để xếp 1 đề vào "đề liên quan" của topic.
@@ -103,6 +104,8 @@ export class ExamsService {
      * và để publish validate toàn bộ section (đủ pool, đủ mix).
      */
     private readonly examComposition: ExamCompositionService,
+    /** Phase 2 (Level axis) — resolve Level hiện tại của user + validate levelIds khi gán scope. */
+    private readonly levels: LevelsService,
   ) {}
 
   private async assertCourseIdsExist(ids: string[]) {
@@ -110,6 +113,13 @@ export class ExamsService {
     const uniq = [...new Set(ids)];
     const n = await this.prisma.course.count({ where: { id: { in: uniq } } });
     if (n !== uniq.length) throw new BadRequestException('Một hoặc nhiều khoá học không tồn tại');
+  }
+
+  private async assertLevelIdsExist(ids: string[]) {
+    if (!ids.length) return;
+    const uniq = [...new Set(ids)];
+    const n = await this.prisma.level.count({ where: { id: { in: uniq } } });
+    if (n !== uniq.length) throw new BadRequestException('Một hoặc nhiều Level không tồn tại');
   }
 
   async findAllForUser(
@@ -146,6 +156,23 @@ export class ExamsService {
         ];
       } else {
         where.examCourses = { none: {} };
+      }
+      // Phase 2 (Level axis) — thu hẹp thêm theo Level trong khoá. Đề không
+      // gắn Level nào vẫn thấy được (giữ hành vi cũ làm mặc định).
+      const userLevelId = user.courseId
+        ? await this.levels.getUserCourseLevel(user.id, user.courseId)
+        : null;
+      if (userLevelId) {
+        where.AND = [
+          {
+            OR: [
+              { examLevels: { none: {} } },
+              { examLevels: { some: { levelId: userLevelId } } },
+            ],
+          },
+        ];
+      } else {
+        where.examLevels = { none: {} };
       }
       // Học viên chỉ xem được PRACTICE + MOCK. CONTEST-type exams giờ là
       // internal (đã bị filter ở contestId=null phía trên), nên nhánh này
@@ -258,7 +285,7 @@ export class ExamsService {
     );
     const skip = (page - 1) * pageSize;
 
-    const baseWhere = this.buildVisibilityWhere(user);
+    const baseWhere = await this.buildVisibilityWhere(user);
 
     if (as === 'primary') {
       const where: Prisma.ExamWhereInput = {
@@ -413,7 +440,7 @@ export class ExamsService {
    */
   async statsForTopic(args: { user: AuthUser; topicId: string }) {
     const { user, topicId } = args;
-    const baseWhere = this.buildVisibilityWhere(user);
+    const baseWhere = await this.buildVisibilityWhere(user);
 
     const [primaryCount, relatedCount, questionAgg, bankCount] = await Promise.all([
       this.prisma.exam.count({
@@ -458,7 +485,7 @@ export class ExamsService {
    * only cho STUDENT, loại đề internal contest, USER_CUSTOM private, v.v.).
    * KHÔNG áp dụng `followedOnly` ở đây — caller tự xử lý nếu cần.
    */
-  private buildVisibilityWhere(user: AuthUser): Prisma.ExamWhereInput {
+  private async buildVisibilityWhere(user: AuthUser): Promise<Prisma.ExamWhereInput> {
     const where: Prisma.ExamWhereInput = { contestId: null };
     if (user.role === 'STUDENT') {
       where.status = ExamStatus.PUBLISHED;
@@ -469,6 +496,22 @@ export class ExamsService {
         ];
       } else {
         where.examCourses = { none: {} };
+      }
+      // Phase 2 (Level axis) — cùng logic thu hẹp theo Level như findAllForUser.
+      const userLevelId = user.courseId
+        ? await this.levels.getUserCourseLevel(user.id, user.courseId)
+        : null;
+      if (userLevelId) {
+        where.AND = [
+          {
+            OR: [
+              { examLevels: { none: {} } },
+              { examLevels: { some: { levelId: userLevelId } } },
+            ],
+          },
+        ];
+      } else {
+        where.examLevels = { none: {} };
       }
       where.type = { in: [ExamType.PRACTICE, ExamType.MOCK] };
       where.visibility = { in: ['PUBLIC', 'COURSE'] as const };
@@ -562,6 +605,29 @@ export class ExamsService {
           : { examCourses: { none: {} } }
         : {};
 
+    // Phase 2 (Level axis) — cùng logic thu hẹp theo Level. Key khác với
+    // `courseFilter` (AND/examLevels vs OR/examCourses) nên spread chung
+    // vào 1 where object không đụng nhau.
+    const userLevelId =
+      user.role === 'STUDENT' && user.courseId
+        ? await this.levels.getUserCourseLevel(user.id, user.courseId)
+        : null;
+    const levelFilter: Prisma.ExamWhereInput =
+      user.role === 'STUDENT'
+        ? userLevelId
+          ? {
+              AND: [
+                {
+                  OR: [
+                    { examLevels: { none: {} } },
+                    { examLevels: { some: { levelId: userLevelId } } },
+                  ],
+                },
+              ],
+            }
+          : { examLevels: { none: {} } }
+        : {};
+
     const rows = await this.prisma.examBookmark.findMany({
       where: {
         userId: user.id,
@@ -569,6 +635,7 @@ export class ExamsService {
           contestId: null,
           ...(user.role === 'STUDENT' ? { status: ExamStatus.PUBLISHED } : {}),
           ...courseFilter,
+          ...levelFilter,
         },
       },
       orderBy: { createdAt: 'desc' },
@@ -610,6 +677,7 @@ export class ExamsService {
       where: { id },
       include: {
         examCourses: { include: { course: { select: { id: true, name: true } } } },
+        examLevels: { include: { level: { select: { id: true, code: true, name: true, orderIndex: true } } } },
         createdBy: { select: { id: true, fullName: true, email: true } },
         sections: {
           orderBy: { orderIndex: 'asc' },
@@ -638,6 +706,12 @@ export class ExamsService {
       if (!userCanAccessExamByCourses(user.courseId, exam.examCourses)) {
         throw new ForbiddenException('Bạn không thuộc khoá học được phép thi đề này');
       }
+      const userLevelId = user.courseId
+        ? await this.levels.getUserCourseLevel(user.id, user.courseId)
+        : null;
+      if (!userCanAccessExamByLevels(userLevelId, exam.examLevels)) {
+        throw new ForbiddenException('Bạn không ở đúng Level được phép thi đề này');
+      }
     }
     // Phase X — questionCount là expected count theo mode (single source of
     // truth cho UI). examQuestions.length sai cho RANDOM_SUBJECT sections.
@@ -647,7 +721,9 @@ export class ExamsService {
 
   async create(dto: CreateExamDto, createdById: string) {
     const courseIds = [...new Set(dto.courseIds ?? [])];
+    const levelIds = [...new Set(dto.levelIds ?? [])];
     await this.assertCourseIdsExist(courseIds);
+    await this.assertLevelIdsExist(levelIds);
     return this.prisma.exam.create({
       data: {
         title: dto.title,
@@ -668,9 +744,13 @@ export class ExamsService {
         examCourses: courseIds.length
           ? { create: courseIds.map((courseId) => ({ courseId })) }
           : undefined,
+        examLevels: levelIds.length
+          ? { create: levelIds.map((levelId) => ({ levelId })) }
+          : undefined,
       },
       include: {
         examCourses: { include: { course: { select: { id: true, name: true } } } },
+        examLevels: { include: { level: { select: { id: true, code: true, name: true, orderIndex: true } } } },
       },
     });
   }
@@ -825,6 +905,10 @@ export class ExamsService {
       const courseIds = [...new Set(dto.courseIds)];
       await this.assertCourseIdsExist(courseIds);
     }
+    if (dto.levelIds !== undefined) {
+      const levelIds = [...new Set(dto.levelIds)];
+      await this.assertLevelIdsExist(levelIds);
+    }
 
     // Phase B — primarySubjectId:
     //   - null  → admin chọn "Hệ thống tự chọn"; recompute sẽ auto-pick.
@@ -900,6 +984,16 @@ export class ExamsService {
           });
         }
       }
+
+      if (dto.levelIds !== undefined) {
+        const levelIds = [...new Set(dto.levelIds)];
+        await tx.examLevelScope.deleteMany({ where: { examId: id } });
+        if (levelIds.length) {
+          await tx.examLevelScope.createMany({
+            data: levelIds.map((levelId) => ({ examId: id, levelId })),
+          });
+        }
+      }
     });
     // Phase X — turningOffDynamic / ensureDefaultDynamicSection paths đã xoá.
     // Section + Mode là composition system duy nhất; không có "AUTO section".
@@ -915,6 +1009,7 @@ export class ExamsService {
       where: { id },
       include: {
         examCourses: { include: { course: { select: { id: true, name: true } } } },
+        examLevels: { include: { level: { select: { id: true, code: true, name: true, orderIndex: true } } } },
         createdBy: { select: { id: true, fullName: true, email: true } },
         sections: {
           orderBy: { orderIndex: 'asc' },

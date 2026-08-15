@@ -30,7 +30,22 @@ export class CoursesService {
         _count: { select: { users: true, classes: true } },
         users: {
           orderBy: { createdAt: 'desc' },
-          select: { id: true, email: true, fullName: true, role: true, status: true, createdAt: true },
+          select: {
+            id: true,
+            email: true,
+            fullName: true,
+            role: true,
+            status: true,
+            createdAt: true,
+            // Phase 2 (Level axis) — Level hiện tại của user TRONG course này.
+            // Filter theo courseId + take 1 vì PK (userId, courseId) đảm bảo
+            // tối đa 1 row khớp.
+            courseLevels: {
+              where: { courseId: id },
+              take: 1,
+              select: { level: { select: { id: true, code: true, name: true, orderIndex: true } } },
+            },
+          },
         },
         classes: {
           orderBy: { createdAt: 'desc' },
@@ -39,7 +54,13 @@ export class CoursesService {
       },
     });
     if (!c) throw new NotFoundException();
-    return c;
+    return {
+      ...c,
+      users: c.users.map((u) => {
+        const { courseLevels, ...rest } = u;
+        return { ...rest, level: courseLevels[0]?.level ?? null };
+      }),
+    };
   }
 
   create(dto: CreateCourseDto) {

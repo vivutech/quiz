@@ -1,9 +1,11 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { LevelsService } from '../levels/levels.service';
 import { AddCourseUsersDto } from './dto/add-users.dto';
+import { AssignMemberLevelDto } from './dto/assign-member-level.dto';
 import { CreateCourseDto } from './dto/create-course.dto';
 import { UpdateCourseDto } from './dto/update-course.dto';
 import { CoursesService } from './courses.service';
@@ -18,7 +20,11 @@ import { CoursesService } from './courses.service';
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth()
 export class CoursesController {
-  constructor(private readonly courses: CoursesService) {}
+  constructor(
+    private readonly courses: CoursesService,
+    /** Phase 2 — gán Level cho thành viên khoá học. */
+    private readonly levels: LevelsService,
+  ) {}
 
   @Get()
   @Permissions('departments:read')
@@ -69,5 +75,20 @@ export class CoursesController {
   })
   removeUsers(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AddCourseUsersDto) {
     return this.courses.removeUsers(id, dto.userIds);
+  }
+
+  // ── Phase 2 (Level axis) — gán Level cho 1 thành viên trong khoá ────────
+
+  @Put(':id/members/:userId/level')
+  @Permissions('departments:write')
+  @ApiOperation({
+    summary: 'Gán/đổi Level cho 1 học viên trong khoá — dùng để gate đề theo ExamLevelScope',
+  })
+  assignMemberLevel(
+    @Param('id', ParseUUIDPipe) courseId: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: AssignMemberLevelDto,
+  ) {
+    return this.levels.setUserCourseLevel(userId, courseId, dto.levelId);
   }
 }

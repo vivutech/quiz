@@ -55,6 +55,15 @@ export class CreateExamDto {
   @IsUUID('4', { each: true })
   courseIds?: string[];
 
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Phase 2 (Level axis) — Level được phép thi trong khoá. Rỗng/không gửi = mọi Level.',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  levelIds?: string[];
+
   @ApiPropertyOptional({ description: 'null = không giới hạn số lượt / user' })
   @IsOptional()
   @IsInt()

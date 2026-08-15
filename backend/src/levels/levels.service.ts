@@ -111,4 +111,42 @@ export class LevelsService {
     await this.prisma.level.delete({ where: { id } });
     return { ok: true };
   }
+
+  // ── Phase 2 — Level hiện tại của học viên trong 1 khoá học ────────────
+  // KHÔNG nhúng vào JWT: Level có thể đổi giữa phiên đăng nhập (Phase 3
+  // promote/demote), nên mọi gate quyền phải đọc trực tiếp bảng này.
+
+  /** Trả levelId hiện tại của user trong course, hoặc null nếu chưa gán. */
+  async getUserCourseLevel(userId: string, courseId: string): Promise<string | null> {
+    const row = await this.prisma.userCourseLevel.findUnique({
+      where: { userId_courseId: { userId, courseId } },
+      select: { levelId: true },
+    });
+    return row?.levelId ?? null;
+  }
+
+  /**
+   * Gán/đổi Level cho 1 học viên trong khoá (HR/giáo viên thao tác tay).
+   * Yêu cầu học viên đang thuộc đúng khoá đó (User.courseId === courseId)
+   * — cùng phạm vi mà ExamCourse/ExamLevelScope dùng để gate quyền thi.
+   */
+  async setUserCourseLevel(userId: string, courseId: string, levelId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, courseId: true },
+    });
+    if (!user) throw new NotFoundException('Không tìm thấy học viên');
+    if (user.courseId !== courseId) {
+      throw new BadRequestException('Học viên không thuộc khoá học này');
+    }
+    const level = await this.prisma.level.findUnique({ where: { id: levelId }, select: { id: true } });
+    if (!level) throw new NotFoundException('Không tìm thấy Level');
+
+    return this.prisma.userCourseLevel.upsert({
+      where: { userId_courseId: { userId, courseId } },
+      create: { userId, courseId, levelId },
+      update: { levelId },
+      include: { level: { select: { id: true, code: true, name: true, orderIndex: true } } },
+    });
+  }
 }
