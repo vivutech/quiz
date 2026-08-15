@@ -1,9 +1,13 @@
 // Course/Class domain models — đổi tên từ departments.model.
 
+/** Phase 1 (Level axis, D6) — CLASS (mặc định, khối ngoại ngữ) | LEVEL (khối dùng trục Level). */
+export type CourseProgressionMode = 'CLASS' | 'LEVEL';
+
 export type CourseRow = {
   id: string;
   name: string;
   description?: string | null;
+  progressionMode?: CourseProgressionMode;
   createdAt?: string;
   updatedAt?: string;
   _count: { users: number; classes: number };

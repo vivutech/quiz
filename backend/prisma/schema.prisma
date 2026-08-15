@@ -127,6 +127,18 @@ enum QuestionLifecycleState {
   @@map("question_lifecycle_state")
 }
 
+/**
+ * Phase 5 (AI authoring) — nguồn gốc câu hỏi. AI_GENERATED luôn vào
+ * lifecycleState=IN_REVIEW (không bao giờ APPROVED thẳng), giữ nguyên bất
+ * biến "chỉ câu APPROVED mới ra học viên" cho mọi origin.
+ */
+enum QuestionOrigin {
+  HUMAN
+  AI_GENERATED
+
+  @@map("question_origin")
+}
+
 enum ExamAttemptStatus {
   IN_PROGRESS
   SUBMITTED
@@ -1041,12 +1053,31 @@ model Question {
    */
   shuffleOptions Boolean @default(true) @map("shuffle_options")
 
+  // ── Phase 5 (AI authoring) — sinh biến thể AI + kiểm duyệt 2 lớp ────────
+  /**
+   * Nguồn gốc câu hỏi. AI_GENERATED luôn vào IN_REVIEW (không bao giờ
+   * APPROVED thẳng) — bất biến "chỉ câu APPROVED ra học viên" áp dụng như cũ.
+   */
+  origin QuestionOrigin @default(HUMAN)
+  /**
+   * Câu gốc mà AI dùng để sinh biến thể này — null nếu origin=HUMAN.
+   */
+  parentQuestionId String? @map("parent_question_id") @db.Uuid
+  /**
+   * Kết quả kiểm duyệt Lớp 1 (AI độc lập giải lại câu, không thấy đáp án
+   * gốc): {model, agreed, aiAnswer, reason, verifiedAt}. Null = chưa verify.
+   * Lệch đáp án chỉ cảnh báo (agreed=false) — KHÔNG auto-reject.
+   */
+  aiVerification Json? @map("ai_verification") @db.JsonB
+
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   chapter                  Chapter                   @relation(fields: [chapterId], references: [id], onDelete: Restrict)
   level                    Level?                    @relation(fields: [levelId], references: [id], onDelete: SetNull)
   reviewedBy               User?                     @relation("QuestionReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  parentQuestion           Question?                 @relation("QuestionVariants", fields: [parentQuestionId], references: [id], onDelete: SetNull)
+  variants                 Question[]                @relation("QuestionVariants")
   questionTags             QuestionTag[]
   examQuestions            ExamQuestion[]
   examAttemptQuestions     ExamAttemptQuestion[]
@@ -1059,6 +1090,8 @@ model Question {
   @@index([type])
   @@index([lifecycleState])
   @@index([levelId])
+  @@index([parentQuestionId])
+  @@index([origin])
   @@map("questions")
 }
 

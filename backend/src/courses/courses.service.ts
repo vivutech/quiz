@@ -65,7 +65,11 @@ export class CoursesService {
 
   create(dto: CreateCourseDto) {
     return this.prisma.course.create({
-      data: { name: dto.name, description: dto.description ?? null },
+      data: {
+        name: dto.name,
+        description: dto.description ?? null,
+        ...(dto.progressionMode !== undefined ? { progressionMode: dto.progressionMode } : {}),
+      },
     });
   }
 
@@ -76,6 +80,7 @@ export class CoursesService {
       data: {
         ...(dto.name !== undefined ? { name: dto.name } : {}),
         ...(dto.description !== undefined ? { description: dto.description } : {}),
+        ...(dto.progressionMode !== undefined ? { progressionMode: dto.progressionMode } : {}),
       },
     });
   }

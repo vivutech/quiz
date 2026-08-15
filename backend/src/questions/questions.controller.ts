@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { QuestionOrigin } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Permissions } from '../common/decorators/permissions.decorator';
@@ -23,15 +24,17 @@ export class QuestionsController {
   @Get()
   @Permissions('questions:read')
   @ApiOperation({
-    summary: 'Danh sách câu hỏi (?subjectId= hoặc ?topicId= legacy alias)',
+    summary: 'Danh sách câu hỏi (?subjectId= hoặc ?topicId= legacy alias, ?origin=)',
     description:
-      'Filter theo môn học. Hỗ trợ cả `subjectId` (chuẩn mới) và `topicId` (legacy — đồng nghĩa).',
+      'Filter theo môn học. Hỗ trợ cả `subjectId` (chuẩn mới) và `topicId` (legacy — đồng nghĩa). ' +
+      '`origin=AI_GENERATED` (Phase 5) cho tab "AI chờ duyệt" trong CMS.',
   })
   findAll(
     @Query('subjectId') subjectId?: string,
     @Query('topicId') topicIdLegacy?: string,
+    @Query('origin') origin?: QuestionOrigin,
   ) {
-    return this.questions.findAll(subjectId ?? topicIdLegacy);
+    return this.questions.findAll(subjectId ?? topicIdLegacy, origin);
   }
 
   @Get('stats')

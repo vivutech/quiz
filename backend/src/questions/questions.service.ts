@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { ExamStatus, Prisma, QuestionDifficulty, QuestionType } from '@prisma/client';
+import { ExamStatus, Prisma, QuestionDifficulty, QuestionOrigin, QuestionType } from '@prisma/client';
 import { ExamSubjectStatsService } from '../exams/exam-topic-stats.service';
 import { sanitizeRichHtml } from '../common/utils/sanitize-rich-html.util';
 import { PrismaService } from '../prisma/prisma.service';
@@ -290,13 +290,17 @@ export class QuestionsService {
     }
   }
 
-  findAll(subjectFilter?: string) {
+  findAll(subjectFilter?: string, origin?: QuestionOrigin) {
     // �� Param đặt tên theo nghĩa thật: filter Question theo subject (môn học)
     // qua chain chapter.subjectId. Controller accept cả `?subjectId=` lẫn legacy
     // `?topicId=` để FE không vỡ.
+    // Phase 5 (AI authoring) — `origin` lọc HUMAN/AI_GENERATED cho tab "AI chờ duyệt".
+    const where: Prisma.QuestionWhereInput = {};
+    if (subjectFilter) where.chapter = { subjectId: subjectFilter };
+    if (origin) where.origin = origin;
     return this.prisma
       .question.findMany({
-      where: subjectFilter ? { chapter: { subjectId: subjectFilter } } : undefined,
+      where: Object.keys(where).length ? where : undefined,
       orderBy: { createdAt: 'desc' },
       include: questionInclude,
     })

@@ -9,15 +9,18 @@
  *
  * State priority (highest first):
  *   1. RESUME           — has an in-progress practice attempt
- *   2. WEAK_REVIEW      — has a topic with accuracy < 60% & ≥5 attempts
- *   3. QUICK_TEST       — Quick Test not done today
- *   4. STREAK_KEEP      — has streak but no activity today
- *   5. NEW_EXAM         — featured exam never attempted
- *   6. GENERIC_PRACTICE — fallback
+ *   2. PLACEMENT        — course uses Level axis, user has no Level yet,
+ *                         and an open LEVEL_ASSESSMENT exam is available
+ *   3. WEAK_REVIEW      — has a topic with accuracy < 60% & ≥5 attempts
+ *   4. QUICK_TEST       — Quick Test not done today
+ *   5. STREAK_KEEP      — has streak but no activity today
+ *   6. NEW_EXAM         — featured exam never attempted
+ *   7. GENERIC_PRACTICE — fallback
  */
 
 import {
   AimOutlined,
+  BarChartOutlined,
   FileTextOutlined,
   FireOutlined,
   PlayCircleOutlined,
@@ -39,7 +42,14 @@ export interface TodayHeroInput {
   /** First in-progress attempt (if any) — drives state 1. */
   inProgress?: { attemptId: string; examTitle: string } | null;
 
-  /** Top weak topic 30d (if any, accuracy < 60% with ≥5 attempts) — state 2. */
+  /**
+   * Phase 4 — open placement/assessment exam when the user has no Level yet
+   * in a course that uses the Level axis (`Course.progressionMode=LEVEL`).
+   * `null` when not applicable (no open exam, or user already has a Level).
+   */
+  placement?: { examId: string; examTitle: string } | null;
+
+  /** Top weak topic 30d (if any, accuracy < 60% with ≥5 attempts) — state 3. */
   weakTopic?: { topicId: string; topicName: string; accuracy: number } | null;
 
   /** Quick Test status today — state 3 / status banner. */
@@ -83,7 +93,22 @@ function pickAction(state: TodayHeroInput): ActionShape {
     };
   }
 
-  // 2. Weak-topic review — most learning value
+  // 2. Placement/assessment — foundational, but never interrupts a resume
+  if (state.placement) {
+    return {
+      eyebrow: 'BÀI XẾP LEVEL',
+      title: 'Làm bài xếp Level của bạn',
+      description: 'Chỉ mất vài phút — hệ thống sẽ gợi ý đề và câu hỏi vừa sức hơn sau khi biết Level của bạn.',
+      cta: {
+        label: 'Bắt đầu ngay',
+        href: `/learn/attempt/start?examId=${state.placement.examId}`,
+      },
+      variant: 'brand',
+      icon: <BarChartOutlined />,
+    };
+  }
+
+  // 3. Weak-topic review — most learning value
   if (state.weakTopic) {
     return {
       eyebrow: 'ÔN ĐIỂM YẾU',
@@ -98,7 +123,7 @@ function pickAction(state: TodayHeroInput): ActionShape {
     };
   }
 
-  // 3. Quick Test if not done today
+  // 4. Quick Test if not done today
   if (state.quickTest?.state === 'notStarted') {
     return {
       eyebrow: 'QUICK TEST HÔM NAY',
@@ -124,7 +149,7 @@ function pickAction(state: TodayHeroInput): ActionShape {
     };
   }
 
-  // 4. Streak-keeping practice if streak alive but no activity today
+  // 5. Streak-keeping practice if streak alive but no activity today
   if (state.streakDays > 0 && state.hasActivityToday === false) {
     return {
       eyebrow: `🔥 GIỮ STREAK ${state.streakDays} NGÀY`,
@@ -139,7 +164,7 @@ function pickAction(state: TodayHeroInput): ActionShape {
     };
   }
 
-  // 5. New exam never attempted
+  // 6. New exam never attempted
   if (state.newExam) {
     return {
       eyebrow: 'ĐỀ MỚI',
@@ -154,7 +179,7 @@ function pickAction(state: TodayHeroInput): ActionShape {
     };
   }
 
-  // 6. Generic fallback
+  // 7. Generic fallback
   return {
     eyebrow: 'GỢI Ý',
     title: 'Tạo phiên ôn 10 câu',
@@ -180,6 +205,7 @@ export function TodayHero(props: TodayHeroInput) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       props.inProgress?.attemptId,
+      props.placement?.examId,
       props.weakTopic?.topicId,
       props.weakTopic?.accuracy,
       props.quickTest?.state,

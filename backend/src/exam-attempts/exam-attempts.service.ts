@@ -1097,6 +1097,7 @@ export class ExamAttemptsService {
           select: {
             id: true,
             title: true,
+            type: true,
             status: true,
             displayMode: true,
             timeLimitMins: true,
@@ -1146,11 +1147,38 @@ export class ExamAttemptsService {
       role === 'STUDENT' &&
       (att.status === ExamAttemptStatus.IN_PROGRESS || revealGateClosed === true);
     const presented = this.presentAttempt(att, stripCorrect);
+
+    // Phase 4 (Placement Test UX) — đề LEVEL_ASSESSMENT đã COMPLETED thì đính
+    // kèm kết quả lên/xuống Level (nếu có) để màn kết quả hiển thị "Level đạt
+    // được" mà không cần FE gọi thêm request riêng.
+    let levelResult: {
+      changeType: string;
+      fromLevel: { id: string; code: string; name: string } | null;
+      toLevel: { id: string; code: string; name: string };
+    } | null = null;
+    if (exam?.type === 'LEVEL_ASSESSMENT' && att.status === ExamAttemptStatus.COMPLETED) {
+      const history = await this.prisma.userCourseLevelHistory.findFirst({
+        where: { attemptId },
+        include: {
+          fromLevel: { select: { id: true, code: true, name: true } },
+          toLevel: { select: { id: true, code: true, name: true } },
+        },
+      });
+      if (history) {
+        levelResult = {
+          changeType: history.changeType,
+          fromLevel: history.fromLevel,
+          toLevel: history.toLevel,
+        };
+      }
+    }
+
     return {
       ...presented,
       // Expose flag cho FE biết hiển thị banner "Đáp án sẽ công bố sau" khi gate closed
       answersHidden: stripCorrect && att.status !== ExamAttemptStatus.IN_PROGRESS,
       startTime: att.startTime.toISOString(),
+      levelResult,
     };
   }
 

@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { CourseProgressionMode } from '@prisma/client';
+import { IsEnum, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 export class CreateCourseDto {
   @ApiProperty()
@@ -12,4 +13,9 @@ export class CreateCourseDto {
   @IsOptional()
   @IsString()
   description?: string;
+
+  @ApiPropertyOptional({ enum: CourseProgressionMode, default: 'CLASS' })
+  @IsOptional()
+  @IsEnum(CourseProgressionMode)
+  progressionMode?: CourseProgressionMode;
 }

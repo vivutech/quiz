@@ -10,7 +10,7 @@ import { DashboardActionBar } from '@/components/DashboardActionBar';
 import { apiFetch } from '@/lib/api';
 import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
-import type { CourseDetail, CourseRow, CourseUserOpt } from '@/models';
+import type { CourseDetail, CourseProgressionMode, CourseRow, CourseUserOpt } from '@/models';
 
 const C = {
   primary: '#1d8fcf',
@@ -56,7 +56,7 @@ export default function CoursesPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<CourseRow | null>(null);
   const [saving, setSaving] = useState(false);
-  const [form] = Form.useForm<{ name: string; description?: string }>();
+  const [form] = Form.useForm<{ name: string; description?: string; progressionMode?: CourseProgressionMode }>();
   const { hasPerms } = useSessionPermissions();
   // RBAC permission keys (`departments:*`) are persisted in DB; keep unchanged.
   const canWrite = hasPerms(['departments:write']);
@@ -124,7 +124,11 @@ export default function CoursesPage() {
     if (!open) return;
     if (editing) {
       form.resetFields();
-      form.setFieldsValue({ name: editing.name, description: editing.description ?? '' });
+      form.setFieldsValue({
+        name: editing.name,
+        description: editing.description ?? '',
+        progressionMode: editing.progressionMode ?? 'CLASS',
+      });
     } else {
       form.resetFields();
     }
@@ -557,6 +561,19 @@ export default function CoursesPage() {
               rows={3}
               placeholder="Mô tả ngắn về khoá học (tuỳ chọn)"
               style={{ borderRadius: 10 }}
+            />
+          </Form.Item>
+          <Form.Item
+            name="progressionMode"
+            label="Chế độ tiến trình"
+            tooltip="LEVEL bật trục Level (thi Kiểm tra Level, xếp/lên/xuống bậc) thay cho Lớp. Đổi được sau, không mất dữ liệu Lớp hiện có."
+            initialValue="CLASS"
+          >
+            <Select
+              options={[
+                { value: 'CLASS', label: 'Lớp (mặc định — khối ngoại ngữ)' },
+                { value: 'LEVEL', label: 'Level (khối dùng trục Level)' },
+              ]}
             />
           </Form.Item>
         </Form>

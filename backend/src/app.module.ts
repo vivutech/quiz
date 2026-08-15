@@ -17,6 +17,7 @@ import { TopicsModule } from './topics/topics.module';
 import { ChaptersModule } from './chapters/chapters.module';
 import { LevelsModule } from './levels/levels.module';
 import { LevelAssessmentModule } from './level-assessment/level-assessment.module';
+import { PlacementModule } from './placement/placement.module';
 import { ExamsModule } from './exams/exams.module';
 import { ExamAttemptsModule } from './exam-attempts/exam-attempts.module';
 import { ContestsModule } from './contests/contests.module';
@@ -42,6 +43,7 @@ import { DailyQuestsModule } from './daily-quests/daily-quests.module';
 import { PredictionsModule } from './predictions/predictions.module';
 import { QuickTestModule } from './quick-test/quick-test.module';
 import { AiGradingModule } from './ai-grading/ai-grading.module';
+import { AiAuthoringModule } from './ai-authoring/ai-authoring.module';
 import { ReportsModule } from './reports/reports.module';
 
 @Module({
@@ -75,6 +77,7 @@ import { ReportsModule } from './reports/reports.module';
     LearningProfileModule,
     ExamsModule,
     ExamAttemptsModule,
+    PlacementModule,
     ContestsModule,
     FeedbacksModule,
     UsersModule,
@@ -99,6 +102,7 @@ import { ReportsModule } from './reports/reports.module';
     PredictionsModule,
     QuickTestModule,
     AiGradingModule,
+    AiAuthoringModule,
     ReportsModule,
   ],
 })

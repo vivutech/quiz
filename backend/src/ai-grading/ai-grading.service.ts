@@ -23,6 +23,21 @@ export interface AiProviderConfig {
   baseUrl?: string;
 }
 
+export type AiProviderName = 'anthropic' | 'openai' | 'google' | 'gemma';
+
+/** Raw text completion from a provider, before JSON parsing. */
+interface RawCompletion {
+  text: string;
+  model: string;
+}
+
+/** Phase 5 (AI authoring) — generic result shape for `completeJson()`. */
+export interface CompleteJsonResult<T> {
+  data: T;
+  model: string;
+  provider: AiProviderName;
+}
+
 export interface AiGradingConfig {
   defaultProvider: 'anthropic' | 'openai' | 'google' | 'gemma';
   providers: {
@@ -120,30 +135,31 @@ export class AiGradingService {
   // ── Public grading API ──────────────────────────────────────────────────────
 
   /**
-   * Grade a single essay question using the configured AI provider.
-   * Falls back to the next available provider if the primary fails.
+   * Resolve which provider + config to use for a call.
+   * Resolution order:
+   *   1. Explicit `explicit` param (caller chỉ định)
+   *   2. config.defaultProvider (admin set)
+   *   3. Auto-pick: provider ĐẦU TIÊN có apiKey hợp lệ (không masked)
+   * Bước 3 quan trọng: config cũ có thể thiếu defaultProvider (undefined) →
+   * trước đây providers[undefined] = undefined → fail dù có key. Giờ auto-fall
+   * back để AI vẫn chạy được.
    */
-  async gradeEssay(params: GradeEssayParams): Promise<GradeEssayResult> {
+  private async resolveProvider(
+    explicit?: AiProviderName,
+  ): Promise<{ provider: AiProviderName; cfg: AiProviderConfig }> {
     const config = await this.getConfig();
     if (!config) {
       throw new BadRequestException(
-        'Chưa cấu hình AI grading. Vui lòng vào Settings → AI Chấm bài để thêm API key.',
+        'Chưa cấu hình AI. Vui lòng vào Settings → AI Chấm bài để thêm API key.',
       );
     }
 
-    // Provider resolution order:
-    //   1. Explicit param.provider (caller chỉ định)
-    //   2. config.defaultProvider (admin set)
-    //   3. Auto-pick: provider ĐẦU TIÊN có apiKey hợp lệ (không masked)
-    // Bước 3 quan trọng: config cũ có thể thiếu defaultProvider (undefined) →
-    // trước đây providers[undefined] = undefined → fail dù có key. Giờ auto-fall
-    // back để AI vẫn chấm được.
     const isUsableKey = (k: string | undefined): boolean =>
       typeof k === 'string' && k.trim().length > 0 && !/\*{3,}/.test(k);
 
     const configuredProviders = Object.entries(config.providers)
       .filter(([, cfg]) => isUsableKey(cfg?.apiKey))
-      .map(([k]) => k as 'anthropic' | 'openai' | 'google' | 'gemma');
+      .map(([k]) => k as AiProviderName);
 
     if (configuredProviders.length === 0) {
       throw new BadRequestException(
@@ -151,13 +167,13 @@ export class AiGradingService {
       );
     }
 
-    let provider = params.provider ?? config.defaultProvider;
+    let provider = explicit ?? config.defaultProvider;
     // defaultProvider thiếu/không có key → auto-pick provider có key đầu tiên.
     if (!provider || !isUsableKey(config.providers[provider]?.apiKey)) {
       provider = configuredProviders[0];
     }
-    const providerCfg = config.providers[provider];
-    if (!providerCfg?.apiKey) {
+    const cfg = config.providers[provider];
+    if (!cfg?.apiKey) {
       throw new BadRequestException(
         `Provider "${provider}" chưa có API key. Đã có key cho: ${configuredProviders.join(', ')}.`,
       );
@@ -165,26 +181,60 @@ export class AiGradingService {
 
     // Sanity check — masked key shouldn't reach here, but if DB has stale data
     // from before the masked-key fix, fail fast with clear message.
-    if (/\*{3,}/.test(providerCfg.apiKey)) {
+    if (/\*{3,}/.test(cfg.apiKey)) {
       throw new BadRequestException(
         `Provider "${provider}" có API key bị hỏng (chứa ký tự ẩn ****). Vào Settings → AI Chấm bài để nhập lại key thật.`,
       );
     }
 
-    const prompt = this.buildPrompt(params);
+    return { provider, cfg };
+  }
 
+  private async callProviderRaw(
+    provider: AiProviderName,
+    prompt: string,
+    cfg: AiProviderConfig,
+  ): Promise<RawCompletion> {
     switch (provider) {
       case 'anthropic':
-        return this.callAnthropic(prompt, providerCfg);
+        return this.callAnthropicRaw(prompt, cfg);
       case 'openai':
-        return this.callOpenAI(prompt, providerCfg);
+        return this.callOpenAiRaw(prompt, cfg);
       case 'google':
-        return this.callGoogle(prompt, providerCfg);
+        return this.callGoogleRaw(prompt, cfg);
       case 'gemma':
-        return this.callGemma(prompt, providerCfg);
+        return this.callGemmaRaw(prompt, cfg);
       default:
         throw new BadRequestException(`Provider không hợp lệ: ${provider}`);
     }
+  }
+
+  /**
+   * Phase 5 (AI authoring) — generic "gọi AI, nhận JSON" dùng chung cho mọi
+   * caller (chấm essay, sinh biến thể câu hỏi, verify đáp án…). Trước đây
+   * `parseJsonResponse` hardcode shape `{score, comment}` (chỉ chấm essay
+   * dùng được) — giờ nhận `parse` tuỳ caller, mặc định vẫn parse {score,comment}
+   * để `gradeEssay()` không đổi hành vi.
+   */
+  async completeJson<T = { score: number; comment: string }>(
+    prompt: string,
+    opts?: { provider?: AiProviderName; parse?: (raw: string) => T },
+  ): Promise<CompleteJsonResult<T>> {
+    const { provider, cfg } = await this.resolveProvider(opts?.provider);
+    const { text, model } = await this.callProviderRaw(provider, prompt, cfg);
+    const parse = opts?.parse ?? ((raw: string) => this.parseJsonResponse(raw) as unknown as T);
+    return { data: parse(text), model, provider };
+  }
+
+  /**
+   * Grade a single essay question using the configured AI provider.
+   */
+  async gradeEssay(params: GradeEssayParams): Promise<GradeEssayResult> {
+    const prompt = this.buildPrompt(params);
+    const { data, model, provider } = await this.completeJson(prompt, {
+      provider: params.provider,
+    });
+    return { ...data, model, provider };
   }
 
   /**
@@ -458,10 +508,7 @@ Chỉ trả về JSON, KHÔNG markdown, KHÔNG giải thích thêm:
 
   // ── Provider implementations ────────────────────────────────────────────────
 
-  private async callAnthropic(
-    prompt: string,
-    cfg: AiProviderConfig,
-  ): Promise<GradeEssayResult> {
+  private async callAnthropicRaw(prompt: string, cfg: AiProviderConfig): Promise<RawCompletion> {
     const model = cfg.model || 'claude-3-5-sonnet-20241022';
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
@@ -487,13 +534,10 @@ Chỉ trả về JSON, KHÔNG markdown, KHÔNG giải thích thêm:
       content: Array<{ type: string; text: string }>;
     };
     const text = json.content.find((b) => b.type === 'text')?.text ?? '';
-    return { ...this.parseJsonResponse(text), model, provider: 'anthropic' };
+    return { text, model };
   }
 
-  private async callOpenAI(
-    prompt: string,
-    cfg: AiProviderConfig,
-  ): Promise<GradeEssayResult> {
+  private async callOpenAiRaw(prompt: string, cfg: AiProviderConfig): Promise<RawCompletion> {
     // gpt-4o-mini: rẻ hơn ~30× gpt-4o, đủ tốt cho chấm essay theo rubric.
     const model = cfg.model || 'gpt-4o-mini';
     const baseUrl = cfg.baseUrl || 'https://api.openai.com';
@@ -531,13 +575,10 @@ Chỉ trả về JSON, KHÔNG markdown, KHÔNG giải thích thêm:
       choices: Array<{ message: { content: string } }>;
     };
     const text = json.choices[0]?.message?.content ?? '';
-    return { ...this.parseJsonResponse(text), model, provider: 'openai' };
+    return { text, model };
   }
 
-  private async callGoogle(
-    prompt: string,
-    cfg: AiProviderConfig,
-  ): Promise<GradeEssayResult> {
+  private async callGoogleRaw(prompt: string, cfg: AiProviderConfig): Promise<RawCompletion> {
     // gemini-1.5-pro đã bị Google gỡ khỏi v1beta (404 NOT_FOUND). Default mới
     // gemini-2.0-flash — nhanh, rẻ, ổn định cho chấm essay. Free tier có quota
     // riêng cho từng model nhỏ; flash-lite quota cao nhất.
@@ -569,13 +610,10 @@ Chỉ trả về JSON, KHÔNG markdown, KHÔNG giải thích thêm:
       }>;
     };
     const text = json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-    return { ...this.parseJsonResponse(text), model, provider: 'google' };
+    return { text, model };
   }
 
-  private async callGemma(
-    prompt: string,
-    cfg: AiProviderConfig,
-  ): Promise<GradeEssayResult> {
+  private async callGemmaRaw(prompt: string, cfg: AiProviderConfig): Promise<RawCompletion> {
     // Compatible with Ollama / LM Studio / any OpenAI-compatible local server
     const model = cfg.model || 'gemma2:9b';
     const baseUrl = cfg.baseUrl || 'http://localhost:11434';
@@ -616,7 +654,7 @@ Chỉ trả về JSON, KHÔNG markdown, KHÔNG giải thích thêm:
     };
     const text =
       json.choices?.[0]?.message?.content ?? json.message?.content ?? '';
-    return { ...this.parseJsonResponse(text), model, provider: 'gemma' };
+    return { text, model };
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -659,19 +697,13 @@ Chỉ trả về JSON, KHÔNG markdown, KHÔNG giải thích thêm:
 
   /** Quick connection test — just validates the API key with a minimal request */
   async testProvider(
-    provider: 'anthropic' | 'openai' | 'google' | 'gemma',
+    provider: AiProviderName,
     cfg: AiProviderConfig,
   ): Promise<{ ok: boolean; model: string; error?: string }> {
     const testPrompt = 'Reply with exactly this JSON: {"score":1,"comment":"ok"}';
     try {
-      let result: GradeEssayResult;
-      switch (provider) {
-        case 'anthropic': result = await this.callAnthropic(testPrompt, cfg); break;
-        case 'openai':    result = await this.callOpenAI(testPrompt, cfg); break;
-        case 'google':    result = await this.callGoogle(testPrompt, cfg); break;
-        case 'gemma':     result = await this.callGemma(testPrompt, cfg); break;
-      }
-      return { ok: true, model: result!.model };
+      const { model } = await this.callProviderRaw(provider, testPrompt, cfg);
+      return { ok: true, model };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       return { ok: false, model: cfg.model, error: msg };

@@ -60,6 +60,13 @@ type UserProfile = {
   courses?: { course: { id: string; name: string } }[];
 };
 
+/** Phase 4 (Placement Test UX) — GET /placement/status shape. */
+type PlacementStatus = {
+  hasLevel: boolean;
+  currentLevel: { id: string; code: string; name: string; orderIndex: number } | null;
+  openAssessmentExams: { id: string; title: string }[];
+};
+
 type ContestBrief = {
   id: string;
   title: string;
@@ -431,6 +438,9 @@ export default function LearnDashboardPage() {
   // Recommended topics for "Môn học bạn nên ôn tiếp" tile (real data, 30d history).
   const [recommendedTopics, setRecommendedTopics] = useState<RecommendedTopic[]>([]);
 
+  // Phase 4 — Placement Test UX: null = not applicable / not loaded yet.
+  const [placementStatus, setPlacementStatus] = useState<PlacementStatus | null>(null);
+
   // Phase 4 — Topic follow personalization on home.
   // - examsFollowedOnly: segmented filter on "Đề thi nổi bật" tile.
   // - followedTopics: list backing the "Tôi follow" tab on the topics tile.
@@ -470,13 +480,17 @@ export default function LearnDashboardPage() {
         | { state: 'inProgress'; sessionId: string }
         | { state: 'completed'; sessionId: string; correctCount: number; totalQuestions: number; bonusXp: number }
       >('/quick-test/today'),
+      apiFetch<PlacementStatus>('/placement/status'),
     ]);
-    const [examsRes, attemptsRes, userRes, gamRes, qtRes] = criticalPath;
+    const [examsRes, attemptsRes, userRes, gamRes, qtRes, placementRes] = criticalPath;
     setExams(examsRes.status === 'fulfilled' ? examsRes.value : []);
     setAttempts(attemptsRes.status === 'fulfilled' ? attemptsRes.value : []);
     setUser(userRes.status === 'fulfilled' ? userRes.value : null);
     setGamification(gamRes.status === 'fulfilled' ? gamRes.value : null);
     setQuickTest(qtRes.status === 'fulfilled' ? qtRes.value : null);
+    // Best-effort — course may not use the Level axis at all (older backend
+    // or non-STUDENT role would also 404/err here); just hide the banner.
+    setPlacementStatus(placementRes.status === 'fulfilled' ? placementRes.value : null);
     setLoading(false); // unblock above-the-fold render
 
     // BACKGROUND PATH — secondary widgets (contest countdown, daily quest
@@ -665,6 +679,15 @@ export default function LearnDashboardPage() {
     return { attemptId: a.id, examTitle: a.exam.title };
   }, [attempts]);
 
+  // Phase 4 — placement banner input: only when the user has no Level yet
+  // AND at least one LEVEL_ASSESSMENT exam is open for their course.
+  const placementForHero = useMemo(() => {
+    if (!placementStatus || placementStatus.hasLevel) return null;
+    const first = placementStatus.openAssessmentExams[0];
+    if (!first) return null;
+    return { examId: first.id, examTitle: first.title };
+  }, [placementStatus]);
+
   // Top weak topic — accuracy < 60% with ≥5 attempts
   const topWeakTopic = useMemo(() => {
     const w = recommendedTopics.find((t) => t.weak && t.accuracy < 60 && t.doneCount >= 5);
@@ -828,6 +851,7 @@ export default function LearnDashboardPage() {
             totalXp={gamification?.totalXp ?? 0}
             streakDays={gamification?.streakDays ?? 0}
             inProgress={firstInProgress}
+            placement={placementForHero}
             weakTopic={topWeakTopic}
             quickTest={quickTest}
             hasActivityToday={hasActivityToday}

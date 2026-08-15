@@ -19,6 +19,7 @@ import {
   ReloadOutlined,
   SendOutlined,
   StopOutlined,
+  ThunderboltOutlined,
 } from '@ant-design/icons';
 import {
   App,
@@ -31,6 +32,7 @@ import {
   Empty,
   Form,
   Input,
+  InputNumber,
   Collapse,
   Descriptions,
   Modal,
@@ -397,6 +399,10 @@ export default function QuestionsPage() {
   const [filterLevelId, setFilterLevelId] = useState<string | undefined>();
   const [filterTagIds, setFilterTagIds] = useState<string[]>([]);
   const [filterAssigned, setFilterAssigned] = useState<'assigned' | 'unassigned' | undefined>();
+  /** Phase 5 (AI authoring) — Nguồn: Người soạn / AI sinh. */
+  const [filterOrigin, setFilterOrigin] = useState<'HUMAN' | 'AI_GENERATED' | undefined>();
+  /** Phase 5 — preset tab "AI chờ duyệt" bật cả filterOrigin=AI_GENERATED lẫn lifecycleState=IN_REVIEW. */
+  const [aiPendingOnly, setAiPendingOnly] = useState(false);
   const [tablePg, setTablePg] = useState({ current: 1, pageSize: 12 });
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [importOpen, setImportOpen] = useState(false);
@@ -915,21 +921,56 @@ export default function QuestionsPage() {
       }
       if (filterAssigned === 'assigned' && !r.isLockedNow) return false;
       if (filterAssigned === 'unassigned' && r.isLockedNow) return false;
+      // Phase 5 (AI authoring) — tab "AI chờ duyệt" ưu tiên hơn filterOrigin
+      // thường (bật cả 2 điều kiện origin=AI_GENERATED và lifecycleState=IN_REVIEW).
+      if (aiPendingOnly) {
+        if ((r.origin ?? 'HUMAN') !== 'AI_GENERATED') return false;
+        if (r.lifecycleState !== 'IN_REVIEW') return false;
+      } else if (filterOrigin && (r.origin ?? 'HUMAN') !== filterOrigin) {
+        return false;
+      }
       return true;
     });
-  }, [rows, searchText, filterCategoryId, filterTopicId, filterChapterId, filterType, filterDifficulty, filterLevelId, filterTagIds, filterAssigned]);
+  }, [
+    rows,
+    searchText,
+    filterCategoryId,
+    filterTopicId,
+    filterChapterId,
+    filterType,
+    filterDifficulty,
+    filterLevelId,
+    filterTagIds,
+    filterAssigned,
+    filterOrigin,
+    aiPendingOnly,
+  ]);
 
   /** Thống kê nhanh trên toàn bộ `rows` (không phụ thuộc bộ lọc) — dùng để hiển thị pill clickable. */
   const stats = useMemo(() => {
     const byType = new Map<string, number>();
     const byDifficulty = new Map<string, number>();
     let assigned = 0;
+    let aiGenerated = 0;
+    let aiPending = 0;
     for (const r of rows) {
       byType.set(r.type, (byType.get(r.type) || 0) + 1);
       byDifficulty.set(r.difficulty, (byDifficulty.get(r.difficulty) || 0) + 1);
       if (r.isLockedNow) assigned += 1;
+      if (r.origin === 'AI_GENERATED') {
+        aiGenerated += 1;
+        if (r.lifecycleState === 'IN_REVIEW') aiPending += 1;
+      }
     }
-    return { total: rows.length, byType, byDifficulty, assigned, unassigned: rows.length - assigned };
+    return {
+      total: rows.length,
+      byType,
+      byDifficulty,
+      assigned,
+      unassigned: rows.length - assigned,
+      aiGenerated,
+      aiPending,
+    };
   }, [rows]);
 
   const rowById = useMemo(() => {
@@ -1021,6 +1062,8 @@ export default function QuestionsPage() {
     filterLevelId ||
     filterTagIds.length ||
     filterAssigned ||
+    filterOrigin ||
+    aiPendingOnly ||
     searchText.trim()
   );
 
@@ -1033,6 +1076,8 @@ export default function QuestionsPage() {
     setFilterLevelId(undefined);
     setFilterTagIds([]);
     setFilterAssigned(undefined);
+    setFilterOrigin(undefined);
+    setAiPendingOnly(false);
   };
 
   const openCreate = () => {
@@ -1470,6 +1515,44 @@ export default function QuestionsPage() {
     });
   };
 
+  // ── Phase 5 (AI authoring) — sinh biến thể AI từ câu đã APPROVED ────────
+  const [generateVariantsTarget, setGenerateVariantsTarget] = useState<QuestionRow | null>(null);
+  const [generateVariantsCount, setGenerateVariantsCount] = useState(3);
+  const [generateVariantsProvider, setGenerateVariantsProvider] = useState<string | undefined>();
+  const [generateVariantsLoading, setGenerateVariantsLoading] = useState(false);
+
+  const openGenerateVariants = (r: QuestionRow) => {
+    setGenerateVariantsTarget(r);
+    setGenerateVariantsCount(3);
+    setGenerateVariantsProvider(undefined);
+  };
+
+  const runGenerateVariants = async () => {
+    if (!generateVariantsTarget) return;
+    setGenerateVariantsLoading(true);
+    try {
+      const res = await apiFetch<{ createdCount: number; questionIds: string[]; skipped: { reason: string }[] }>(
+        `/questions/${generateVariantsTarget.id}/generate-variants`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ count: generateVariantsCount, provider: generateVariantsProvider }),
+        },
+      );
+      if (res.createdCount > 0) {
+        message.success(`Đã sinh ${res.createdCount} biến thể — vào hàng đợi "AI chờ duyệt" để xem`);
+      }
+      if (res.skipped.length > 0) {
+        message.warning(`Bỏ qua ${res.skipped.length} biến thể: ${res.skipped.map((s) => s.reason).join('; ')}`);
+      }
+      setGenerateVariantsTarget(null);
+      await load();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Không sinh được biến thể');
+    } finally {
+      setGenerateVariantsLoading(false);
+    }
+  };
+
   const categoryOptions = useMemo(
     () => categories.map((c) => ({ value: c.id, label: c.name })),
     [categories],
@@ -1690,6 +1773,38 @@ export default function QuestionsPage() {
                     setFilterAssigned(filterAssigned === 'unassigned' ? undefined : 'unassigned'),
                 })}
               </div>
+
+              {stats.aiGenerated > 0 && (
+                <>
+                  <span className="qb-statgroup-sep" aria-hidden />
+                  <div className="qb-statgroup">
+                    <span className="qb-statgroup-label">Nguồn</span>
+                    {statPill({
+                      key: 'origin-ai',
+                      label: 'AI sinh',
+                      count: stats.aiGenerated,
+                      active: filterOrigin === 'AI_GENERATED' && !aiPendingOnly,
+                      color: '#7c3aed',
+                      onClick: () => {
+                        setAiPendingOnly(false);
+                        setFilterOrigin(filterOrigin === 'AI_GENERATED' ? undefined : 'AI_GENERATED');
+                      },
+                    })}
+                    {stats.aiPending > 0 &&
+                      statPill({
+                        key: 'ai-pending',
+                        label: 'AI chờ duyệt',
+                        count: stats.aiPending,
+                        active: aiPendingOnly,
+                        color: '#faad14',
+                        onClick: () => {
+                          setFilterOrigin(undefined);
+                          setAiPendingOnly(!aiPendingOnly);
+                        },
+                      })}
+                  </div>
+                </>
+              )}
             </div>
           </>
         )}
@@ -1950,6 +2065,26 @@ export default function QuestionsPage() {
                   {filterAssigned === 'assigned' ? 'Đã gán đề' : 'Chưa gán đề'}
                 </Tag>
               )}
+              {filterOrigin && !aiPendingOnly && (
+                <Tag
+                  closable
+                  onClose={() => setFilterOrigin(undefined)}
+                  color="purple"
+                  style={{ borderRadius: 6, margin: 0 }}
+                >
+                  Nguồn: {filterOrigin === 'AI_GENERATED' ? 'AI sinh' : 'Người soạn'}
+                </Tag>
+              )}
+              {aiPendingOnly && (
+                <Tag
+                  closable
+                  onClose={() => setAiPendingOnly(false)}
+                  color="gold"
+                  style={{ borderRadius: 6, margin: 0 }}
+                >
+                  AI chờ duyệt
+                </Tag>
+              )}
             </div>
           )}
         </Space>
@@ -2124,6 +2259,55 @@ export default function QuestionsPage() {
               },
             },
             {
+              // Phase 5 (AI authoring) — nguồn gốc + kết quả kiểm duyệt Lớp 1.
+              title: 'Nguồn',
+              key: 'origin',
+              width: 130,
+              render: (_: unknown, r: QuestionRow) => {
+                if ((r.origin ?? 'HUMAN') !== 'AI_GENERATED') {
+                  return (
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      Người soạn
+                    </Typography.Text>
+                  );
+                }
+                const v = r.aiVerification;
+                return (
+                  <Space direction="vertical" size={2}>
+                    <Tag color="purple" style={{ margin: 0, fontSize: 11 }}>
+                      🤖 AI sinh
+                    </Tag>
+                    {v ? (
+                      <Tooltip title={v.reason}>
+                        <Tag
+                          color={v.agreed ? 'success' : 'warning'}
+                          style={{ margin: 0, fontSize: 11, cursor: 'default' }}
+                        >
+                          {v.agreed ? '✓ AI đồng thuận' : '⚠ Lệch đáp án'}
+                        </Tag>
+                      </Tooltip>
+                    ) : (
+                      <Tag style={{ margin: 0, fontSize: 11 }}>Chưa verify</Tag>
+                    )}
+                    {r.parentQuestionId && (
+                      <Button
+                        type="link"
+                        size="small"
+                        style={{ padding: 0, height: 'auto', fontSize: 11 }}
+                        onClick={() => {
+                          const parent = rowById.get(r.parentQuestionId!);
+                          if (parent) openDetail(parent);
+                          else message.warning('Không tìm thấy câu gốc trong danh sách hiện tại');
+                        }}
+                      >
+                        Xem câu gốc
+                      </Button>
+                    )}
+                  </Space>
+                );
+              },
+            },
+            {
               title: 'Tags',
               key: 'tags',
               width: 160,
@@ -2249,6 +2433,20 @@ export default function QuestionsPage() {
                                 icon: <StopOutlined style={{ fontSize: 15 }} />,
                                 onClick: () => rejectOrRetire(r, 'retire'),
                                 tone: 'neutral' as const,
+                                hideInPrimary: true,
+                              },
+                            ]
+                          : []),
+                        // Phase 5 (AI authoring) — chỉ sinh biến thể từ câu đã APPROVED
+                        // (đảm bảo câu gốc đáng tin cậy để AI dùng làm mẫu).
+                        ...(canWrite && r.lifecycleState === 'APPROVED'
+                          ? [
+                              {
+                                key: 'generate-variants',
+                                tooltip: 'Sinh biến thể AI',
+                                icon: <ThunderboltOutlined style={{ fontSize: 15 }} />,
+                                onClick: () => openGenerateVariants(r),
+                                tone: 'violet' as const,
                                 hideInPrimary: true,
                               },
                             ]
@@ -4080,6 +4278,48 @@ export default function QuestionsPage() {
               options={moveChapterOptions}
               placeholder={moveChapterLoading ? 'Đang tải chương...' : 'Chọn chương đích'}
               disabled={moveChapterLoading}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      {/* Phase 5 (AI authoring) — modal sinh biến thể AI */}
+      <Modal
+        title="Sinh biến thể AI"
+        open={!!generateVariantsTarget}
+        onCancel={() => setGenerateVariantsTarget(null)}
+        onOk={runGenerateVariants}
+        okText="Sinh biến thể"
+        okButtonProps={{ loading: generateVariantsLoading }}
+        destroyOnHidden
+      >
+        <Typography.Paragraph type="secondary" style={{ fontSize: 13 }}>
+          AI sẽ diễn đạt lại câu hỏi gốc, giữ nguyên dữ kiện nghiệp vụ và đáp án đúng. Biến thể
+          mới vào hàng đợi <strong>IN_REVIEW</strong> ("AI chờ duyệt") — không bao giờ tự động
+          duyệt thẳng.
+        </Typography.Paragraph>
+        <Form layout="vertical">
+          <Form.Item label="Số biến thể">
+            <InputNumber
+              min={1}
+              max={10}
+              value={generateVariantsCount}
+              onChange={(v) => setGenerateVariantsCount(v ?? 3)}
+              style={{ width: '100%' }}
+            />
+          </Form.Item>
+          <Form.Item label="Provider (tuỳ chọn — bỏ trống dùng mặc định)">
+            <Select
+              allowClear
+              placeholder="Mặc định hệ thống"
+              value={generateVariantsProvider}
+              onChange={setGenerateVariantsProvider}
+              options={[
+                { value: 'anthropic', label: 'Claude (Anthropic)' },
+                { value: 'openai', label: 'ChatGPT (OpenAI)' },
+                { value: 'google', label: 'Gemini (Google)' },
+                { value: 'gemma', label: 'Gemma / Ollama' },
+              ]}
             />
           </Form.Item>
         </Form>

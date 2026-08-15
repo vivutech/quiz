@@ -28,15 +28,23 @@ type Eaq = {
   } | null;
 };
 
+/** Phase 4 — kết quả lên/xuống Level, đính kèm khi exam.type = LEVEL_ASSESSMENT. */
+type LevelResult = {
+  changeType: 'PLACEMENT' | 'PROMOTE' | 'DEMOTE' | 'KEEP' | 'MANUAL' | string;
+  fromLevel: { id: string; code: string; name: string } | null;
+  toLevel: { id: string; code: string; name: string };
+};
+
 type AttemptRes = {
   id: string;
   status: string;
   startTime?: string;
   endTime?: string | null;
   answersState: Record<string, unknown>;
-  exam: { title: string; displayMode: string; timeLimitMins?: number | null };
+  exam: { title: string; type?: string; displayMode: string; timeLimitMins?: number | null };
   examAttemptQuestions: Eaq[];
   totalScore?: string | null;
+  levelResult?: LevelResult | null;
   attemptDetails?: {
     id: string;
     questionId: string;
@@ -83,6 +91,14 @@ function durationMins(start?: string, end?: string | null): string {
   const mins = Math.round((b - a) / 60000);
   return `${mins} phút`;
 }
+
+const LEVEL_CHANGE_META: Record<string, { label: string; emoji: string; color: string; bg: string }> = {
+  PLACEMENT: { label: 'Xếp Level lần đầu', emoji: '🎯', color: '#1d8fcf', bg: 'linear-gradient(135deg, rgba(29,143,207,0.10), rgba(255,255,255,0.98))' },
+  PROMOTE: { label: 'Lên Level', emoji: '🚀', color: '#16a34a', bg: 'linear-gradient(135deg, rgba(34,197,94,0.10), rgba(255,255,255,0.98))' },
+  DEMOTE: { label: 'Xuống Level', emoji: '📉', color: '#dc2626', bg: 'linear-gradient(135deg, rgba(239,68,68,0.08), rgba(255,255,255,0.98))' },
+  KEEP: { label: 'Giữ nguyên Level', emoji: '✅', color: '#64748b', bg: 'linear-gradient(135deg, rgba(100,116,139,0.08), rgba(255,255,255,0.98))' },
+  MANUAL: { label: 'HR gán Level', emoji: '🛠️', color: '#7c3aed', bg: 'linear-gradient(135deg, rgba(124,58,237,0.08), rgba(255,255,255,0.98))' },
+};
 
 function statusLabel(s: string): { text: string; color?: string } {
   if (s === 'COMPLETED') return { text: 'Hoàn thành', color: 'green' };
@@ -295,6 +311,41 @@ export default function AttemptHistoryDetailPage() {
         subtitle="Báo cáo kết quả: tổng quan, tiến độ, đáp án và nhận xét theo từng phần."
         actions={<Button onClick={() => setTocOpen(true)}>Mục lục</Button>}
       />
+
+      {/* Phase 4 — kết quả Level (chỉ hiện khi đề Kiểm tra Level đã áp dụng xong) */}
+      {data.levelResult && (() => {
+        const meta = LEVEL_CHANGE_META[data.levelResult.changeType] ?? LEVEL_CHANGE_META.KEEP;
+        const { fromLevel, toLevel } = data.levelResult;
+        return (
+          <Card
+            variant="borderless"
+            style={{
+              borderRadius: 18,
+              marginBottom: 16,
+              border: `1px solid ${meta.color}33`,
+              background: meta.bg,
+              textAlign: 'center',
+            }}
+            styles={{ body: { padding: screens.md ? 24 : 16 } }}
+          >
+            <div style={{ fontSize: 40, lineHeight: 1, marginBottom: 6 }}>{meta.emoji}</div>
+            <Typography.Text style={{ fontSize: 13, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: meta.color }}>
+              {meta.label}
+            </Typography.Text>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 8 }}>
+              {fromLevel && (
+                <>
+                  <Tag style={{ borderRadius: 999, fontSize: 14, padding: '4px 12px' }}>{fromLevel.code}</Tag>
+                  <span style={{ color: 'var(--ink-400, #94a3b8)' }}>→</span>
+                </>
+              )}
+              <Tag color="blue" style={{ borderRadius: 999, fontSize: 16, fontWeight: 700, padding: '6px 16px' }}>
+                {toLevel.code} — {toLevel.name}
+              </Tag>
+            </div>
+          </Card>
+        );
+      })()}
 
       <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
         <Col xs={24} lg={14}>

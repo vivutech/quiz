@@ -12,6 +12,18 @@ export type QuestionLifecycleState = 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'RETIR
 /** Phase 1 (Level axis) — trục năng lực gắn trên câu hỏi, độc lập difficulty. */
 export type LevelOption = { id: string; code: string; name: string; orderIndex: number };
 
+/** Phase 5 (AI authoring) — nguồn gốc câu hỏi. */
+export type QuestionOrigin = 'HUMAN' | 'AI_GENERATED';
+
+/** Phase 5 (AI authoring) — kết quả kiểm duyệt Lớp 1 (AI giải lại, đối chiếu đáp án). */
+export type AiVerification = {
+  model: string;
+  agreed: boolean;
+  aiAnswer: unknown;
+  reason: string;
+  verifiedAt: string;
+};
+
 export type QuestionRow = {
   id: string;
   topicId: string;
@@ -36,4 +48,8 @@ export type QuestionRow = {
   lifecycleState?: QuestionLifecycleState;
   reviewedAt?: string | null;
   reviewComment?: string | null;
+  /** Phase 5 (AI authoring) — nguồn gốc + liên kết câu gốc + kết quả verify. */
+  origin?: QuestionOrigin;
+  parentQuestionId?: string | null;
+  aiVerification?: AiVerification | null;
 };
