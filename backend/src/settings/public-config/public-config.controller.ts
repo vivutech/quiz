@@ -29,7 +29,7 @@ export class PublicConfigController {
   @ApiOperation({ summary: 'Bundled public config (no auth)' })
   async getConfig() {
     const tenantId = getCurrentTenantId();
-    const [tenant, general, branding, seo, maintenance, themes, header, footer, auth] =
+    const [tenant, general, branding, seo, maintenance, themes, header, footer, auth, taxonomy] =
       await Promise.all([
         this.prisma.tenant.findUnique({
           where: { id: tenantId },
@@ -43,6 +43,7 @@ export class PublicConfigController {
         this.settings.findByCategory('header'),
         this.settings.findByCategory('footer'),
         this.settings.findByCategory('auth'),
+        this.settings.findByCategory('taxonomy'),
       ]);
 
     return {
@@ -99,6 +100,15 @@ export class PublicConfigController {
         'termsHref',
         'privacyHref',
       ]),
+      // Nhãn 3 tầng phân loại. Chưa cấu hình → giữ nguyên tên mặc định, nên
+      // các deployment cũ không đổi gì. Khối bảo hiểm set thành
+      // Lĩnh vực / Nghiệp vụ / Loại hình.
+      taxonomy: {
+        tier1Label: 'Lĩnh vực',
+        tier2Label: 'Môn học',
+        tier3Label: 'Chương',
+        ...pickShape(taxonomy, 'taxonomy', ['tier1Label', 'tier2Label', 'tier3Label']),
+      },
     };
   }
 

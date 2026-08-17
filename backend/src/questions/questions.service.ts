@@ -857,6 +857,66 @@ export class QuestionsService {
   }
 
   /**
+   * Gán Level hàng loạt cho nhiều câu hỏi — cùng pattern atomic + audit log
+   * với `bulkMoveChapter`.
+   *
+   * Vì sao cần: khách yêu cầu mỗi câu phân loại theo Nghiệp vụ + Loại hình +
+   * Level. Kho hiện có hàng trăm câu chưa gán Level; sửa tay từng câu qua form
+   * là không khả thi. `levelId = null` để GỠ Level (cho phép sửa sai).
+   */
+  async bulkAssignLevel(questionIds: string[], levelId: string | null, userId: string) {
+    if (!questionIds?.length) {
+      throw new BadRequestException('Danh sách câu hỏi rỗng');
+    }
+    if (questionIds.length > 500) {
+      throw new BadRequestException('Tối đa 500 câu hỏi mỗi lần gán Level');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      if (levelId) {
+        const level = await tx.level.findUnique({
+          where: { id: levelId },
+          select: { id: true, isActive: true },
+        });
+        if (!level) throw new NotFoundException('Level không tồn tại');
+        if (!level.isActive) {
+          throw new BadRequestException('Không thể gán Level đang tắt');
+        }
+      }
+
+      const existing = await tx.question.findMany({
+        where: { id: { in: questionIds } },
+        select: { id: true, levelId: true },
+      });
+      const missing = questionIds.length - existing.length;
+      if (missing > 0) {
+        throw new NotFoundException(`Không tìm thấy ${missing} câu hỏi`);
+      }
+
+      // Idempotent — bỏ qua câu đã đúng Level đích.
+      const toUpdate = existing.filter((q) => q.levelId !== levelId);
+      if (toUpdate.length === 0) {
+        return { ok: true, updated: 0, total: questionIds.length };
+      }
+
+      await tx.question.updateMany({
+        where: { id: { in: toUpdate.map((q) => q.id) } },
+        data: { levelId },
+      });
+
+      await tx.systemLog.createMany({
+        data: toUpdate.map((q) => ({
+          userId,
+          action: 'QUESTION_LEVEL_ASSIGNED',
+          endpoint: `POST /api/questions/bulk-level (${q.id} → ${levelId ?? 'null'})`,
+        })),
+      });
+
+      return { ok: true, updated: toUpdate.length, total: questionIds.length };
+    });
+  }
+
+  /**
    * Liệt kê đề đang dùng câu hỏi này:
    *   - STATIC sections: ExamQuestion(questionId)
    *   - RANDOM_CURATED candidates: cùng table — ExamQuestion(questionId)

@@ -6,6 +6,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { GovernanceService } from '../exams/governance.service';
+import { BulkAssignLevelDto } from './dto/bulk-assign-level.dto';
 import { CreateQuestionDto } from './dto/create-question.dto';
 import { UpdateQuestionDto } from './dto/update-question.dto';
 import { QuestionsService } from './questions.service';
@@ -158,6 +159,20 @@ export class QuestionsController {
     @CurrentUser('id') userId: string,
   ) {
     return this.questions.bulkMoveChapter(dto.questionIds, dto.targetChapterId, userId);
+  }
+
+  @Post('bulk-level')
+  @Permissions('questions:write')
+  @ApiOperation({
+    summary: 'Gán Level hàng loạt cho nhiều câu hỏi — atomic',
+    description:
+      'Dùng để phân loại nhanh kho câu hỏi theo Level. Gửi levelId = null để gỡ Level.',
+  })
+  bulkLevel(
+    @Body() dto: BulkAssignLevelDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.questions.bulkAssignLevel(dto.questionIds, dto.levelId ?? null, userId);
   }
 
   // ── Phase 5 — Question lifecycle (governance) ──────────────────────────

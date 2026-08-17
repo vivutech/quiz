@@ -7,6 +7,11 @@ import { getCurrentTenantId } from '../../common/utils/tenant.util';
 const SUPPORTED_CATEGORIES = [
   'general', 'branding', 'seo', 'maintenance', 'misc',
   'header', 'footer', 'auth',
+  // Nhãn hiển thị 3 tầng phân loại câu hỏi. Mỗi deployment tự đặt tên theo
+  // nghiệp vụ của mình (khối bảo hiểm: Lĩnh vực / Nghiệp vụ / Loại hình;
+  // khối đào tạo chung: Lĩnh vực / Môn học / Chương). Đổi tên gọi KHÔNG cần
+  // sửa code — đúng yêu cầu "bổ sung sau này không phải sửa cấu trúc".
+  'taxonomy',
 ] as const;
 export type SystemSettingCategory = (typeof SUPPORTED_CATEGORIES)[number];
 

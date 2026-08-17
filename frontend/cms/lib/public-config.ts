@@ -83,6 +83,23 @@ export type PublicConfig = {
     termsHref: string;
     privacyHref: string;
   };
+  /**
+   * Nhãn 3 tầng phân loại câu hỏi. Đặt tên theo nghiệp vụ của từng deployment
+   * (bảo hiểm: Lĩnh vực / Nghiệp vụ / Loại hình) mà không phải sửa code.
+   */
+  taxonomy: TaxonomyLabels;
+};
+
+export type TaxonomyLabels = {
+  tier1Label: string;
+  tier2Label: string;
+  tier3Label: string;
+};
+
+export const DEFAULT_TAXONOMY_LABELS: TaxonomyLabels = {
+  tier1Label: 'Lĩnh vực',
+  tier2Label: 'Môn học',
+  tier3Label: 'Chương',
 };
 
 let cache: { at: number; data: PublicConfig } | null = null;
@@ -158,6 +175,7 @@ export async function fetchPublicConfig(force = false): Promise<PublicConfig> {
         termsHref: '/terms',
         privacyHref: '/privacy',
       },
+      taxonomy: { ...DEFAULT_TAXONOMY_LABELS },
     };
   }
 }
@@ -208,6 +226,35 @@ export function useExamThemes(): { themes: ThemePreset[]; loading: boolean } {
  *
  * SSR-safe: trả về fallback shape ngay lập tức, refetch sau khi mount.
  */
+/**
+ * Nhãn 3 tầng phân loại — dùng ở mọi chỗ hiển thị "Môn học"/"Chương" trong CMS.
+ *
+ * Trả nhãn mặc định ngay lần render đầu (tránh nháy chữ), rồi thay bằng nhãn
+ * admin cấu hình sau khi fetch xong. Không có cấu hình → giữ tên mặc định, nên
+ * các deployment khác không bị đổi chữ ngoài ý muốn.
+ */
+export function useTaxonomyLabels(): TaxonomyLabels {
+  const [labels, setLabels] = useState<TaxonomyLabels>(DEFAULT_TAXONOMY_LABELS);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchPublicConfig()
+      .then((cfg) => {
+        if (!cancelled && cfg.taxonomy) {
+          setLabels({ ...DEFAULT_TAXONOMY_LABELS, ...cfg.taxonomy });
+        }
+      })
+      .catch(() => {
+        /* giữ nhãn mặc định */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return labels;
+}
+
 export function useSiteConfig(): { config: PublicConfig | null; loading: boolean } {
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [loading, setLoading] = useState(true);

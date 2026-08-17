@@ -70,6 +70,7 @@ import { bindAntTablePagination, createSttColumn } from '@/lib/table-stt';
 import { useSessionPermissions } from '@/hooks/use-session-permissions';
 import { parseTsktExcel, TSKT_EXCEL_COLUMN_MAP, type TsktParseResult } from '@/lib/excel-tskt-import';
 import { topicSelectOptions, topicsInCategory } from '@/lib/topic-select-options';
+import { useTaxonomyLabels } from '@/lib/public-config';
 import type { CategoryRow, LevelOption, QuestionRow, TagRow, TopicOption } from '@/models';
 
 type QuestionDetail = QuestionRow & {
@@ -316,6 +317,8 @@ function mcFieldsFromApi(type: string, options: unknown, correctAnswer: unknown)
 export default function QuestionsPage() {
   const { message } = App.useApp();
   const searchParams = useSearchParams();
+  /** Nhãn 3 tầng phân loại — bảo hiểm: Lĩnh vực / Nghiệp vụ / Loại hình. */
+  const tax = useTaxonomyLabels();
 
   // Reset table horizontal scroll on mount — prevent browser scroll restoration
   // from leaving the table mid-scroll on page revisit.
@@ -1019,7 +1022,7 @@ export default function QuestionsPage() {
         </Space>
         {topicLabel ? (
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            Môn học: {topicLabel}
+            {tax.tier2Label}: {topicLabel}
           </Typography.Text>
         ) : null}
       </Space>
@@ -1515,6 +1518,44 @@ export default function QuestionsPage() {
     });
   };
 
+  // ── Gán Level hàng loạt ─────────────────────────────────────────────────
+  // Kho câu hỏi cần phân loại theo Nghiệp vụ + Loại hình + Level; sửa tay từng
+  // câu qua form là không khả thi với hàng trăm câu.
+  const [bulkLevelOpen, setBulkLevelOpen] = useState(false);
+  const [bulkLevelValue, setBulkLevelValue] = useState<string | undefined>();
+  const [bulkLevelSaving, setBulkLevelSaving] = useState(false);
+
+  const submitBulkLevel = async () => {
+    if (!selectedRowKeys.length) return;
+    setBulkLevelSaving(true);
+    try {
+      const res = await apiFetch<{ ok: boolean; updated: number; total: number }>(
+        '/questions/bulk-level',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            questionIds: selectedRowKeys,
+            // '__NONE__' = gỡ Level khỏi câu đã chọn.
+            levelId: bulkLevelValue === '__NONE__' ? null : bulkLevelValue,
+          }),
+        },
+      );
+      message.success(
+        res.updated === 0
+          ? 'Các câu đã ở đúng Level này rồi — không có gì thay đổi'
+          : `Đã gán Level cho ${res.updated}/${res.total} câu`,
+      );
+      setBulkLevelOpen(false);
+      setBulkLevelValue(undefined);
+      setSelectedRowKeys([]);
+      await load();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Gán Level thất bại');
+    } finally {
+      setBulkLevelSaving(false);
+    }
+  };
+
   // ── Phase 5 (AI authoring) — sinh biến thể AI từ câu đã APPROVED ────────
   const [generateVariantsTarget, setGenerateVariantsTarget] = useState<QuestionRow | null>(null);
   const [generateVariantsCount, setGenerateVariantsCount] = useState(3);
@@ -1870,7 +1911,7 @@ export default function QuestionsPage() {
             <Col xs={12} sm={12} md={8} lg={5}>
               <Select
                 allowClear
-                placeholder="Danh mục"
+                placeholder={tax.tier1Label}
                 style={{ width: '100%' }}
                 options={categoryOptions}
                 value={filterCategoryId}
@@ -1885,7 +1926,7 @@ export default function QuestionsPage() {
             <Col xs={12} sm={12} md={8} lg={5}>
               <Select
                 allowClear
-                placeholder={filterCategoryId ? 'Môn học' : 'Chọn Lĩnh vực trước'}
+                placeholder={filterCategoryId ? tax.tier2Label : `Chọn ${tax.tier1Label} trước`}
                 style={{ width: '100%' }}
                 options={topicOptionsForFilter}
                 value={filterTopicId}
@@ -1901,7 +1942,7 @@ export default function QuestionsPage() {
             <Col xs={12} sm={12} md={8} lg={5}>
               <Select
                 allowClear
-                placeholder={filterTopicId ? 'Chương' : 'Chọn Môn học trước'}
+                placeholder={filterTopicId ? tax.tier3Label : `Chọn ${tax.tier2Label} trước`}
                 style={{ width: '100%' }}
                 options={filterChapterOptions}
                 value={filterChapterId}
@@ -2002,7 +2043,7 @@ export default function QuestionsPage() {
                   color="geekblue"
                   style={{ borderRadius: 6, margin: 0 }}
                 >
-                  Môn học: {String(topicLabelForChip ?? filterTopicId)}
+                  {tax.tier2Label}: {String(topicLabelForChip ?? filterTopicId)}
                 </Tag>
               )}
               {filterType && (
@@ -2116,11 +2157,19 @@ export default function QuestionsPage() {
             }}
             style={{ background: '#10b981', borderColor: '#10b981' }}
           >
-            Chuyển chương ({selectedRowKeys.length})
+            Chuyển {tax.tier3Label} ({selectedRowKeys.length})
+          </Button>
+          <Button
+            type="primary"
+            icon={<BarChartOutlined />}
+            onClick={() => setBulkLevelOpen(true)}
+            style={{ background: '#0891b2', borderColor: '#0891b2' }}
+          >
+            Gán Level ({selectedRowKeys.length})
           </Button>
           <Button onClick={() => setSelectedRowKeys([])}>Bỏ chọn</Button>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            Lưu ý: chỉ có thể bulk-move câu hỏi cùng môn học
+            Lưu ý: chuyển {tax.tier3Label} chỉ áp dụng cho câu cùng {tax.tier2Label}; gán Level thì không giới hạn.
           </Typography.Text>
         </div>
       )}
@@ -2349,7 +2398,7 @@ export default function QuestionsPage() {
               },
             },
             {
-              title: 'Môn học',
+              title: tax.tier2Label,
               key: 'topic',
               ellipsis: true,
               width: 220,
@@ -2602,15 +2651,15 @@ export default function QuestionsPage() {
             <Col xs={24} md={12}>
               <Form.Item
                 name="topicId"
-                label={<span style={{ fontWeight: 500 }}>Môn học</span>}
-                rules={[{ required: true, message: 'Chọn môn học' }]}
+                label={<span style={{ fontWeight: 500 }}>{tax.tier2Label}</span>}
+                rules={[{ required: true, message: `Chọn ${tax.tier2Label}` }]}
               >
                 <Select
                   size="large"
                   showSearch
                   optionFilterProp="label"
                   options={topicOptionsForForm}
-                  placeholder={formCategoryId ? 'Chọn môn học' : 'Chọn danh mục trước'}
+                  placeholder={formCategoryId ? `Chọn ${tax.tier2Label}` : `Chọn ${tax.tier1Label} trước`}
                   disabled={!formCategoryId}
                 />
               </Form.Item>
@@ -2618,8 +2667,8 @@ export default function QuestionsPage() {
             <Col xs={24} md={12}>
               <Form.Item
                 name="chapterId"
-                label={<span style={{ fontWeight: 500 }}>Chương <Typography.Text type="secondary">(tuỳ chọn — để trống = Chưa phân loại)</Typography.Text></span>}
-                tooltip='Trống → tự gán vào chương "Chưa phân loại" của môn học'
+                label={<span style={{ fontWeight: 500 }}>{tax.tier3Label} <Typography.Text type="secondary">(tuỳ chọn — để trống = Chưa phân loại)</Typography.Text></span>}
+                tooltip={`Trống → tự gán vào mục "Chưa phân loại" của ${tax.tier2Label}`}
               >
                 <Select
                   size="large"
@@ -2627,7 +2676,7 @@ export default function QuestionsPage() {
                   allowClear
                   optionFilterProp="label"
                   options={chapterOptions}
-                  placeholder={formTopicId ? (chaptersLoading ? 'Đang tải chương...' : 'Chọn chương') : 'Chọn môn học trước'}
+                  placeholder={formTopicId ? (chaptersLoading ? 'Đang tải…' : `Chọn ${tax.tier3Label}`) : `Chọn ${tax.tier2Label} trước`}
                   disabled={!formTopicId || chaptersLoading}
                 />
               </Form.Item>
@@ -4278,6 +4327,35 @@ export default function QuestionsPage() {
               options={moveChapterOptions}
               placeholder={moveChapterLoading ? 'Đang tải chương...' : 'Chọn chương đích'}
               disabled={moveChapterLoading}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      {/* Gán Level hàng loạt */}
+      <Modal
+        title={`Gán Level — ${selectedRowKeys.length} câu hỏi`}
+        open={bulkLevelOpen}
+        onCancel={() => setBulkLevelOpen(false)}
+        onOk={submitBulkLevel}
+        okText="Gán Level"
+        okButtonProps={{ disabled: !bulkLevelValue, loading: bulkLevelSaving }}
+        destroyOnHidden
+      >
+        <Typography.Paragraph type="secondary" style={{ fontSize: 13 }}>
+          Level dùng để lọc câu khi tạo đề (chọn {tax.tier2Label} + Level → hệ thống tự bốc câu phù hợp).
+          Câu chưa có Level sẽ không được bốc vào đề có lọc theo Level.
+        </Typography.Paragraph>
+        <Form layout="vertical">
+          <Form.Item label="Level áp dụng cho tất cả câu đã chọn" required>
+            <Select
+              value={bulkLevelValue}
+              onChange={setBulkLevelValue}
+              placeholder="Chọn Level"
+              options={[
+                ...levels.map((l) => ({ value: l.id, label: `${l.code} — ${l.name}` })),
+                { value: '__NONE__', label: 'Gỡ Level (để trống)' },
+              ]}
             />
           </Form.Item>
         </Form>

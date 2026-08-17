@@ -106,6 +106,8 @@ export default function CourseDetailPage() {
 
   const [course, setCourse] = useState<CourseDetail | null>(null);
   const [loading, setLoading] = useState(false);
+  /** Khoá dùng trục Level thay cho Lớp → ẩn toàn bộ UI Lớp học của khoá này. */
+  const isLevelMode = course?.progressionMode === 'LEVEL';
 
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [classesLoading, setClassesLoading] = useState(false);
@@ -576,7 +578,12 @@ export default function CourseDetailPage() {
       <DashboardListShell
         icon={<ApartmentOutlined />}
         title={course ? course.name : 'Khoá học'}
-        description={course?.description || 'Quản lý lớp học và thành viên trong khoá.'}
+        description={
+          course?.description ||
+          (isLevelMode
+            ? 'Quản lý Level và thành viên trong khoá.'
+            : 'Quản lý lớp học và thành viên trong khoá.')
+        }
         headerExtra={headerExtra}
       >
         {!course && loading ? (
@@ -609,26 +616,47 @@ export default function CourseDetailPage() {
                 >
                   {course._count.users} học viên
                 </Tag>
-                <Tag
-                  style={{
-                    margin: 0,
-                    borderRadius: 999,
-                    padding: '4px 14px',
-                    fontWeight: 600,
-                    border: 'none',
-                    background: 'rgba(124, 58, 237, 0.12)',
-                    color: C.violet,
-                  }}
-                >
-                  {course._count.classes} lớp
-                </Tag>
+                {isLevelMode ? (
+                  <Tag
+                    style={{
+                      margin: 0,
+                      borderRadius: 999,
+                      padding: '4px 14px',
+                      fontWeight: 600,
+                      border: 'none',
+                      background: 'rgba(8, 145, 178, 0.12)',
+                      color: '#0891b2',
+                    }}
+                  >
+                    Khoá chạy theo Level
+                  </Tag>
+                ) : (
+                  <Tag
+                    style={{
+                      margin: 0,
+                      borderRadius: 999,
+                      padding: '4px 14px',
+                      fontWeight: 600,
+                      border: 'none',
+                      background: 'rgba(124, 58, 237, 0.12)',
+                      color: C.violet,
+                    }}
+                  >
+                    {course._count.classes} lớp
+                  </Tag>
+                )}
               </Space>
             </Card>
 
             <Tabs
-              defaultActiveKey="classes"
+              defaultActiveKey={isLevelMode ? 'members' : 'classes'}
               items={[
-                {
+                // Khoá chạy theo trục Level thì Level THAY THẾ vai trò của Lớp
+                // — ẩn hẳn tab Lớp học khỏi khoá đó. Dữ liệu Lớp vẫn giữ
+                // nguyên trong hệ thống cho các khối còn dùng Lớp thật.
+                ...(isLevelMode
+                  ? []
+                  : [{
                   key: 'classes',
                   label: (
                     <Space size={6}>
@@ -680,7 +708,7 @@ export default function CourseDetailPage() {
                       />
                     </>
                   ),
-                },
+                }]),
                 {
                   key: 'content',
                   label: (
